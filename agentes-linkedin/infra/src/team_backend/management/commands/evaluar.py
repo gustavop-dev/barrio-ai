@@ -14,7 +14,8 @@ class Command(BaseCommand):
           'los casos y estima el coste por agente y modelo sin llamar a la API. --ejecutar paga, dentro de --max-usd y EVAL_LIMIT_USD.')
 
     def add_arguments(self,parser):
-        parser.add_argument('--agentes',default=','.join(evaluaciones.AGENTS),help='Lista separada por comas: '+', '.join(evaluaciones.AGENTS))
+        parser.add_argument('--agentes',default=','.join(evaluaciones.AGENTS),help='Lista separada por comas: '+', '.join(evaluaciones.AGENTS)
+                            +'; y solo si se pide: '+', '.join(evaluaciones.OPTIONAL_AGENTS))
         parser.add_argument('--desde',type=date.fromisoformat,default=evaluaciones.GO_LIVE,help='Primer día del historial (AAAA-MM-DD)')
         parser.add_argument('--limite',type=int,default=evaluaciones.TARGET[1],help='Casos por agente como máximo')
         parser.add_argument('--modelo',action='append',default=[],help='Modelo a evaluar (repetible); «jev» solo para el clasificador')

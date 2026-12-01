@@ -42,6 +42,8 @@ El circuito que prepara, verifica y publica la pieza diaria de Gustavo en Linked
 | [EDI-29](#edi-29) | La semana GASP: un tipo por día y el plan del domingo | app · backend | implementado |
 | [EDI-30](#edi-30) | El tipo del día en la pieza y sus comprobaciones | backend | implementado |
 | [EDI-31](#edi-31) | El molde de un referente: la variante A sobre él, la B libre | backend | implementado |
+| [EDI-32](#edi-32) | Caché de prompts en cada etapa | backend | implementado |
+| [EDI-33](#edi-33) | Memoria de la pieza para las etapas posteriores al director | backend | implementado (apagado) |
 
 ---
 
@@ -552,6 +554,141 @@ La semana GASP ([`plan-estrategia-semanal.md`](../plan-estrategia-semanal.md)): 
   4. **Dado** `REFERENTES_MOLDE=false`, **cuando** se prepara la pieza, **entonces** las instrucciones del director y de los redactores, el esquema del brief y los pedidos son los de antes, aunque el plan guarde un molde.
 - **Brechas:** A y B siguen en una sola llamada `redactor` (el grafo la cuenta una vez): la B no es una ejecución independiente. Separarlas costaría una llamada pagada más por pieza.
 - **Cobertura QA:** `tests/test_moldes.py` (`MoldFlowTests`, `SwitchPromptTests`, `CatalogTests`). La suite completa, en CI.
+
+## Contexto compartido y caché
+
+Preparar un post cuesta unos 1,4–1,5 USD, casi todo en tokens de entrada de Opus 5.5. Esta sección explica qué lee cada etapa, qué se cachea y qué se deja de mandar. Las dos piezas son independientes: la caché ([EDI-32](#edi-32)) no cambia lo que leen los modelos y no tiene interruptor; la memoria de la pieza ([EDI-33](#edi-33)) sí cambia lo que leen y va detrás de `EDITORIAL_MEMORIA_PIEZA`, apagado.
+
+### Qué lee cada etapa
+
+`manage.py medir_contexto` (`team_backend/medicion_contexto.py`) mide sin llamar a ningún proveedor cuántos tokens lee cada etapa, bloque por bloque: instrucciones, dirección y voz, esquema de salida, unidades del curso, memoria, historial, señales, ideas, investigación, brief, variantes… Por defecto mide las últimas piezas preparadas de la base donde corre (`--pieza <id>` para una concreta, `--ejemplo` para el ejemplo sintético y `--memoria` para el ejemplo con la memoria encendida). Los tokens son una **estimación**: tiktoken (cl100k) ×1,2, el mismo factor que `evaluar`. La cifra exacta es la del endpoint gratuito `count_tokens` o, después, la del ledger. El total de cada etapa es la suma de sus bloques. El hash de cada bloque dice qué es idéntico byte a byte entre etapas y entre piezas.
+
+Tabla de noviembre de 2026: tokens de entrada por llamada (entrada + lectura + escritura de caché) del ledger de producción. Las partes fijas se midieron en local con el corpus real. El resto es lo que queda hasta el total. El desglose por clave de ese resto sale de `medir_contexto` en el servidor.
+
+| Etapa | Total por llamada (ledger) | Instrucciones + esquema (ledger) | Unidades del curso (estimado) | Resto: memoria, contexto de la pieza, evidencia |
+| --- | --- | --- | --- | --- |
+| director | 81.754 | 6.608 | 29.700 (13 unidades) | ~45.400: memoria, señales (12 posts), historial (20 piezas), ideas, comentarios, investigaciones de todas las ideas ofrecidas, plan, galería (las imágenes aparte) |
+| redactor A+B | 77.963 | 9.947 (con su voz, 5.800) | 48.700 (20 fijas + el enfoque) | ~19.300: memoria, brief, fuentes, toda la investigación de la pieza, molde |
+| selección | 38.377 | 9.275 (con su voz) | 13.500 (5) | ~15.600: memoria, brief, variantes, panel, fuentes, investigación |
+| verificador | 27.896 | 2.142 | 13.200 (5) | ~12.600: memoria, texto, brief, afirmaciones, fuentes, investigación |
+| lectores | 10.347 | 2.244 | 5.700 (2) | ~2.400: brief reducido, borradores, comunidad |
+
+Qué es idéntico byte a byte:
+
+- **Entre etapas de una pieza:** la dirección y el posicionamiento (~840) en director, redactor y selección. Su voz (~5.800) en redactor y selección. Su memoria (`public_facts`, `private_guidance`, `orientation`) en director, redactor, selección y verificador. El brief congelado, las fuentes y la investigación en redactor, selección y verificador. Ocho unidades del curso aparecen en dos o más etapas (~21.000 en total; las cinco de la selección y del verificador están todas en otra etapa). **Nada de eso se puede leer de la caché de otra etapa:** cada etapa empieza por sus propias instrucciones y pide su propio esquema de salida, y la documentación de *structured outputs* dice que cambiar `output_config.format` invalida la caché.
+- **Entre piezas de la misma persona:** todo lo que va antes de la parte de la pieza. Son las instrucciones con su esquema, las unidades fijas de la etapa y su memoria, hasta que cambie un hecho, su orientación, su voz o el corpus.
+
+### EDI-32 · Caché de prompts en cada etapa <a id="edi-32"></a>
+
+- **Dónde:** backend
+- **Estado:** implementado (01/12/2026); sin medir aún en producción.
+- **Qué hace para Gustavo:** cada etapa empieza cada día con lo mismo: sus instrucciones, las unidades del curso de la etapa y su memoria. Esa parte va primero, siempre en el mismo orden y con los mismos bytes, y lleva puntos de caché. Cuando la misma etapa se repite con ese comienzo dentro de los 5 minutos, Claude lo cobra a 0,05× en vez de 1×. Pasa con otra pieza suya, con la segunda llamada del director después de investigar y con la segunda revisión del verificador. Lo que leen los modelos no cambia: solo cambia el orden.
+- **Código:** `editorial.stage_message`, `editorial.stage_units`, `editorial.stage_payload`, `providers.Blocks`, `providers.message_content`, `providers.cache_control`, `providers.cache_ttl`, `providers.cache_write_multiplier`, `providers.cache_written_1h`, `knowledge/retrieval.unit` (relaciones ordenadas), `imagenes.previews` (orden fijo), `evaluaciones.stage_request` (el mismo formato). Variable: `ANTHROPIC_CACHE_TTL` (`5m` por defecto, o `1h`).
+- **Criterios de aceptación:**
+  1. **Dado** el mensaje de una etapa, **cuando** se envía, **entonces** es el mismo objeto JSON de antes: mismas claves y valores, distinto orden. Primero van las unidades fijas de la etapa, luego la unidad elegida para la pieza (el enfoque del redactor, que antes iba primero), luego su memoria y al final lo de la pieza.
+  2. **Dado** cualquier etapa, **cuando** se arma la llamada, **entonces** lleva un punto de caché al final de las instrucciones, otro al final de las unidades fijas y otro al final de su memoria. El redactor no lleva el último, porque su enfoque va antes de la memoria. Son 3 de los 4 que permite la API, y más de 4 se rechaza antes de contar tokens.
+  3. **Dado** un ciclo reanudado, que lee su contexto congelado de JSONB y le cambia el orden de las claves, **cuando** reenvía una etapa, **entonces** el comienzo cacheado tiene los mismos bytes. Lo cacheado va con claves ordenadas, las relaciones de cada unidad salen ordenadas y las fotos de la galería van en el orden de la galería.
+  4. **Dado** un cambio en la parte de la pieza (brief, texto, fuentes, investigación, día), **cuando** se arma el mensaje, **entonces** el comienzo cacheado no cambia. Un hecho nuevo suyo cambia solo la parte de su memoria.
+  5. **Dado** cualquier llamada, **cuando** se reserva, **entonces** la reserva sigue suponiendo que no se lee nada de la caché. Toda la entrada cuenta como escritura (1,25× con `5m`, 2× con `1h`) y se suma todo `max_tokens`.
+  6. **Dado** `ANTHROPIC_CACHE_TTL=1h`, **cuando** se liquida, **entonces** lo escrito a 1 h cuesta 2× (`usage.cache_creation.ephemeral_1h_input_tokens`; sin ese desglose, la duración configurada). El ledger guarda `cache_ttl` en la reserva y `cache_creation_1h_input_tokens` en el uso.
+- **Brechas:** no se comparte caché entre etapas (ver arriba). El editor visual (Sonnet 5.5) es una caché aparte y no se tocó. La segunda llamada del director solo lee la parte cacheada si llega antes de 5 minutos.
+- **Cobertura QA:** `tests/test_contexto_compartido.py` (`StageMessageTests`, `ProviderCacheTests`, `PieceMemoryCircuitTests`). La suite completa, en CI.
+
+### EDI-33 · Memoria de la pieza para las etapas posteriores al director <a id="edi-33"></a>
+
+- **Dónde:** backend
+- **Estado:** implementado (01/12/2026), detrás de `EDITORIAL_MEMORIA_PIEZA` (apagado por defecto). Antes de encenderlo, medir con `manage.py evaluar --agentes memoria`.
+- **Qué hace para Gustavo:** el director ya leyó todo y eligió: sus hechos, las señales, las ideas, las unidades del curso y las investigaciones que sostienen la pieza. Las etapas siguientes reciben esa elección (`memoria_pieza`) y solo el material que de verdad necesitan, en vez de todo otra vez. El verificador sigue leyendo todo lo que comprueba.
+- **Código:** `team_backend/memoria_pieza.py` (`build`, `payload`, `kept_investigations`, `clean`), `editorial._run` (`later`), `editorial._check`, `editorial._repair_round`, `editorial._context` (congela el interruptor), `evaluaciones` (`memoria`).
+- **La memoria** se arma en código a partir del brief final y del contexto congelado, sin llamada pagada. Completa el brief congelado, que ya lleva la tesis, el lector, la evidencia y qué evitar, sin repetirlo. Añade:
+  - `hechos_elegidos`: las keys de `public_facts` que cita `brief.evidence`;
+  - `senales_usadas` e `ideas_usadas`;
+  - `unidades_del_director`: sus citas;
+  - `investigaciones`: pregunta, estado e ids de fuentes de las que sostienen la pieza;
+  - `investigaciones_descartadas`;
+  - `molde_en_variante_a`;
+  - una nota que dice si `public_facts` lleva los hechos elegidos o todos.
+- **Qué recibe cada etapa con el interruptor encendido:**
+
+| Etapa | Memoria | `public_facts` | `private_guidance` y `orientation` | Brief y fuentes | Investigación web | Por qué |
+| --- | --- | --- | --- | --- | --- | --- |
+| director (1.ª y 2.ª llamada) | no | igual | igual | — | igual | Es quien lee y elige. Recortar su propia entrada queda fuera de este cambio. |
+| redactor A+B | sí | **sustituidos** por los que eligió el director (todos si no eligió ninguno) | igual | igual | **sustituida** por las que sostienen la pieza | Escribe desde el brief. La regla «solo hechos de `public_facts`» sigue valiendo, sobre la elección. |
+| lectores | no | — | — | igual (brief reducido) | — | El panel no ve su memoria ni la autoría, a propósito. |
+| selección | sí | **sustituidos** (como el redactor) | igual | igual | **sustituida** (como el redactor) | Solo elige o funde variantes escritas con ese material. |
+| verificador | sí | **igual: todos** | igual | igual | **todas**, sin sus metadatos | Comprueba afirmaciones y fugas contra todo lo confirmado. |
+| reparación | sí | igual: todos | igual | igual | todas, sin sus metadatos | Puede necesitar otro respaldo para un hallazgo. |
+| retoque (EDI-22) | no | igual | igual | igual | igual | Es otro flujo; no cambia. |
+
+  - **Las investigaciones que sostienen la pieza** son la investigación propia de la pieza (la historia P o la de la tesis), las de las ideas usadas y cualquiera cuyas fuentes cite el brief. Si el brief cita una fuente que ninguna tiene, se quedan todas.
+  - **«Sin metadatos»** quiere decir sin `usage`, `diagnostic` ni `schema_version`, que son recuentos y errores, nunca evidencia. En el redactor y la selección también se quita el hallazgo que solo repite palabra por palabra la cita de su única fuente: la fuente conserva el texto.
+- **Criterios de aceptación:**
+  1. **Dado** `EDITORIAL_MEMORIA_PIEZA=false`, o una pieza cuyo contexto se congeló antes de que existiera, **cuando** se prepara, **entonces** cada etapa recibe exactamente lo de antes.
+  2. **Dado** el interruptor encendido, **cuando** se prepara la pieza, **entonces** cada etapa recibe la memoria y el material de la tabla, y nada más.
+  3. **Dado** el interruptor encendido, **cuando** verifica, **entonces** el verificador recibe todos sus hechos, su guía privada, su orientación, el brief, las fuentes y todas las investigaciones.
+  4. **Dado** el interruptor cambiado a mitad de una preparación, **cuando** el ciclo se reanuda, **entonces** sigue con el valor congelado en su contexto (`editorial_context.memoria_pieza`).
+  5. **Dado** el interruptor, **cuando** se prepara, **entonces** ninguna instrucción cambia: los hashes fijados de los prompts siguen iguales.
+- **Brechas:** sin medir en producción. Con el interruptor encendido, la memoria de la selección lleva los hechos elegidos de la pieza, así que ese bloque cacheado deja de repetirse entre piezas (las unidades, sí). El verificador suma unos 300 tokens de memoria y resta los metadatos: queda casi igual.
+- **Cobertura QA:** `tests/test_contexto_compartido.py` (`PieceMemoryCircuitTests`, `MemoryUnitTests`, `MemoryEvaluationTests`).
+
+### Punto de equilibrio, duración y ahorro estimado
+
+Precios de Opus 5.5 (`knowledge/providers.py` y la documentación de precios): entrada 4 USD/M; escribir en caché 1,25× (5 min) o 2× (1 h); leer 0,05×.
+
+- **Cuándo compensa un punto de caché.** Al fallo se paga 0,25× de más; al acierto se ahorra 0,95×. Con `h` la probabilidad de encontrar el comienzo en caché, compensa si `0,95·h > 0,25·(1−h)`, es decir `h > 0,21`. Dicho de otro modo: 0,26 lecturas por escritura.
+- **Cuánto se repite hoy.** El ledger de noviembre ya lo dice para las instrucciones, que tenían su punto de caché: lectura/(lectura+escritura) da director 51%, redactor 41%, selección 41%, verificador 43% y lectores 41%. Las unidades fijas y su memoria van justo después y son iguales en cada pieza suya, así que deberían acertar a la misma tasa. **Eso es una suposición:** se confirma después del despliegue.
+- **Por qué 5 minutos y no 1 hora.** Con 1 h, una escritura necesita 1,05 lecturas para compensar (`h > 0,51` frente a no cachear). Para ganarle a 5 min, con `h ≈ 0,45` a 5 min, haría falta `h > 0,66` a 1 h. Las piezas de un mismo día no suelen estar a menos de una hora y las de días distintos nunca. Si el ledger muestra la misma etapa repetida entre 5 y 60 minutos, `ANTHROPIC_CACHE_TTL=1h` lo aprovecha sin tocar código.
+- **No hay punto de caché para la parte de la pieza.** La segunda llamada del director ocurre en un 8–18% de las piezas (26 llamadas del director para 22 piezas) y la segunda revisión del verificador en ~5%. Las dos están por debajo de 0,21 y ya leen lo cacheado de antes.
+
+Ahorro estimado por post, **sin medir en producción**. Supone que lo cacheado nuevo acierta a la tasa de noviembre. Los tokens de las unidades son tiktoken ×1,2.
+
+| Etapa | Llamadas por pieza | Tokens nuevos en caché por llamada | Caché sola: USD por pieza (tasa de nov.) | Si no acierta nunca | Memoria de la pieza: tokens que deja de leer por llamada | Memoria: USD por pieza |
+| --- | --- | --- | --- | --- | --- | --- |
+| director | 1,18 | ~29.700 | −0,051 | +0,035 | 0 | 0 |
+| redactor | 1 | ~46.700 | −0,045 | +0,047 | investigaciones de ideas no usadas, metadatos y hechos no elegidos: −2.300 en el ejemplo; ~3.000–8.000 estimado | −0,009 a −0,032 |
+| selección | 1 | ~13.500 | −0,013 | +0,014 | igual que el redactor | −0,009 a −0,032 |
+| verificador | 1,05 | ~13.200 | −0,015 | +0,014 | +150 (memoria menos metadatos) | +0,001 |
+| lectores | 1 | ~5.700 | −0,006 | +0,006 | 0 | 0 |
+| **Total** | | | **−0,13 (≈9%)** | **+0,12** | | **−0,02 a −0,06 (≈1–4%)** |
+
+Caché y memoria juntas: unos −0,15 a −0,19 USD por post, sobre ~1,45. La memoria quita tokens de la parte no cacheada, que se paga entera, así que los dos ahorros se suman.
+
+**Lo que no se tocó y ahorraría más:**
+
+- **El modelo por etapa** ([EDI-19](#edi-19)): por ejemplo, lectores o selección en Sonnet 5.5, a la mitad de precio. Necesita su evaluación.
+- **Recortar la entrada del director:**
+  - 12 señales de 700 caracteres;
+  - 20 piezas de historial;
+  - el texto de las ideas, hasta 6.000 caracteres cada una;
+  - las investigaciones de todas las ideas ofrecidas.
+  
+  Sus ~45.000 tokens no cacheables son la mitad de su coste.
+- **Una segunda llamada del director más corta,** con el brief provisional y la investigación.
+- **La API de lotes** (−50%), con su espera.
+- **El editor visual (Sonnet)** tiene su propia caché y quedó como estaba.
+
+### Cómo confirmarlo en producción
+
+Después del despliegue, en el ledger (`usage_ledger`, `provider='anthropic'`, `purpose LIKE 'editorial-%'`), por etapa:
+
+- `usage->>'cache_read_input_tokens'`: en una llamada que acierta tiene que subir de ~3–10k (solo las instrucciones) a instrucciones + unidades + memoria (~35k en el director, ~55k en el redactor, ~20k en la selección y ~15k en el verificador).
+- `usage->>'cache_creation_input_tokens'` en las llamadas que fallan y, con 1 h, `usage->>'cache_creation_1h_input_tokens'`.
+- `usage->>'input_tokens'`: lo que no se cacheó, que es la parte de la pieza.
+- `actual_usd` por pieza frente a noviembre, y `usage->>'cache_ttl'` de la reserva.
+- La tasa de acierto por etapa: `sum(cache_read)/(sum(cache_read)+sum(cache_creation))`. Por debajo de 0,21 sostenido, el punto de las unidades cuesta más de lo que ahorra.
+
+```sql
+SELECT purpose, count(*) AS llamadas,
+       round(avg((usage->>'input_tokens')::numeric)) AS entrada,
+       round(avg((usage->>'cache_read_input_tokens')::numeric)) AS lectura,
+       round(avg((usage->>'cache_creation_input_tokens')::numeric)) AS escritura,
+       round(sum((usage->>'cache_read_input_tokens')::numeric)
+             / nullif(sum((usage->>'cache_read_input_tokens')::numeric + (usage->>'cache_creation_input_tokens')::numeric), 0), 2) AS acierto,
+       round(avg(actual_usd), 4) AS usd
+FROM usage_ledger
+WHERE provider = 'anthropic' AND purpose LIKE 'editorial-%' AND status = 'complete' AND created_at >= '2026-12-01'
+GROUP BY 1 ORDER BY 1;
+```
 
 ## Retiradas
 

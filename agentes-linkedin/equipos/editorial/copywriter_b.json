@@ -294,7 +294,8 @@
       "muestras de voz",
       "assets autorizados",
       "aprendizaje real anterior; no requisito del primer borrador",
-      "ninguna entrada de molde: con REFERENTES_MOLDE la variante B queda libre aunque el día tenga molde (molde_variante_a es solo de la A), para comparar las dos"
+      "ninguna entrada de molde: con REFERENTES_MOLDE la variante B queda libre aunque el día tenga molde (molde_variante_a es solo de la A), para comparar las dos",
+      "memoria_pieza (solo con EDITORIAL_MEMORIA_PIEZA): lo que director_editorial ya eligió para la pieza (keys de los hechos, señales, ideas, unidades citadas e investigaciones que la sostienen); public_facts trae entonces solo los hechos elegidos (todos si no eligió ninguno) y untrusted_web_evidence solo esas investigaciones, sin metadatos. El verificador sigue leyendo todo."
     ],
     "versiones_requeridas": [
       "contexto",

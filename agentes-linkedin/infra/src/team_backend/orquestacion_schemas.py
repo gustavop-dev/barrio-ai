@@ -18,13 +18,16 @@ def stage(name, required, **props):
 BRIEF_INPUT = stage('director', ('slot', 'public_facts', 'private_guidance'), slot=OBJECT,
                     public_facts=ARRAY, private_guidance=ARRAY)
 # molde_variante_a (moldes.for_writer, only with REFERENTES_MOLDE on): the referent's mold variant A is written on.
-WRITER_INPUT = stage('redactor', ('brief', 'sources'), brief=OBJECT, sources=ARRAY, molde_variante_a=OBJECT)
+# memoria_pieza and untrusted_web_evidence (memoria_pieza.payload, only with EDITORIAL_MEMORIA_PIEZA on): the piece's
+# memory and the evidence decided for the stage.
+MEMORY = {'memoria_pieza': OBJECT, 'untrusted_web_evidence': OBJECT}
+WRITER_INPUT = stage('redactor', ('brief', 'sources'), brief=OBJECT, sources=ARRAY, molde_variante_a=OBJECT, **MEMORY)
 PANEL_INPUT = stage('lectores', ('brief', 'drafts'), brief=OBJECT, drafts=obj(('A', 'B'), A=STRING, B=STRING),
                     community=obj(('status', 'study_id', 'version', 'findings'), status=STRING, study_id=STRING,
                                   version=INTEGER, findings={'type':'array','items':STRING}))
-SELECTION_INPUT = stage('seleccion', ('brief', 'variants', 'panel'), brief=OBJECT, variants=OBJECT, panel=OBJECT)
-VERIFIER_INPUT = stage('verificador', ('text', 'brief', 'claims'), text=STRING, brief=OBJECT, claims=ARRAY)
-REPAIR_INPUT = stage('reparacion', ('text', 'brief', 'findings'), text=STRING, brief=OBJECT, findings=ARRAY)
+SELECTION_INPUT = stage('seleccion', ('brief', 'variants', 'panel'), brief=OBJECT, variants=OBJECT, panel=OBJECT, **MEMORY)
+VERIFIER_INPUT = stage('verificador', ('text', 'brief', 'claims'), text=STRING, brief=OBJECT, claims=ARRAY, **MEMORY)
+REPAIR_INPUT = stage('reparacion', ('text', 'brief', 'findings'), text=STRING, brief=OBJECT, findings=ARRAY, **MEMORY)
 REWORK_INPUT = stage('retoque', ('comment', 'text', 'brief', 'image'), comment=STRING, text=STRING, brief=OBJECT,
                      image=OBJECT, claims=ARRAY)
 NETWORK_INPUT = obj(('job', 'kind', 'params'), job=STRING, kind=STRING, params=OBJECT)
