@@ -31,6 +31,10 @@ class GeneralBudgetTests(TransactionTestCase):
         self.assertEqual(presupuesto.status()['today_usd'], 7.5)
 
     def test_the_month_counts_every_provider_together(self):
+        # Only the monthly limit is under test. On the 1st of a month the month's spend is also today's, so the daily
+        # fuse is lifted to the monthly limit here; otherwise it would stop the reservation first on that day.
+        fuse = patch.dict(os.environ, {'AI_DAILY_FUSE_USD': '100'})
+        fuse.start(); self.addCleanup(fuse.stop)
         start = presupuesto.month_start()
         self.spend(60, start + timedelta(hours=1))
         self.spend(38, start + timedelta(hours=2), provider='openai', purpose='image-edit')

@@ -21,6 +21,7 @@ El historial empieza el 6 de noviembre de 2026, cuando la máquina entró en pro
 | clasificador | Personas clasificadas con una señal posterior. No encajan: Gustavo las descartó o vetó una acción, o el líder la descartó por un riesgo de la persona (`riesgo` hasta el 14/11/2026; después `falsa`, `empresa`, `reclutador` y `prospector` y `proveedor`). Encajan: aceptaron la invitación o comentaron con sustancia una publicación propia | Se reclasifica en lotes de 10, con el mismo corte de confianza que `red.classify` | Acuerdo de encaje frente a la línea base (lo que se decidió en su día) |
 | lectores | Piezas con variantes, panel y selección guardados | Ablación: la selección se repite con el panel guardado y sin panel. La diferencia se compara con el ruido entre corridas (con panel frente a la selección guardada) | Cambio de decisión, ruido, similitud de textos y reglas violadas. El veredicto dice si el panel cambia la selección más que el ruido; con menos de 20 casos es solo orientativo |
 | director | Días con pieza escrita o saltada | Descriptivo: no hay un desenlace correcto conocido, así que no se llama al modelo ni hay juez | Días, saltos, mezcla de pilares y modalidades, destino de lo escrito y métricas (24 h, 72 h, 7 días) por pilar y modalidad cuando existen |
+| memoria (solo con `--agentes memoria`) | Piezas escritas con variantes, panel y selección guardados | Comparación A/B de la memoria de la pieza (`EDITORIAL_MEMORIA_PIEZA`, [EDI-33](../../../docs/funcionalidades/motor-editorial.md#edi-33)). El redactor, la selección (sobre las variantes y el panel guardados) y el verificador (sobre el texto que llegó a la compuerta) corren dos veces con las mismas entradas: interruptor apagado y encendido. El contexto del director sale del ciclo guardado de la pieza | La selección decide igual, el verificador decide igual, similitud de variantes y del texto final, reglas violadas con y sin memoria, esquema válido y tokens de entrada estimados de cada lado. No hay línea de ruido entre corridas: una diferencia incluye ese ruido |
 
 En comentarios, `--catalogo` elige las unidades del curso que recibe el borrador: por defecto, las que carga producción (el núcleo del catálogo activo para «comentar» o, si no hay, la lista fija); `--catalogo fijas` fuerza la lista fija, y `--catalogo <versión>` mide una versión cargada en sombra, sin activarla. El informe dice qué unidades usó. Ver [catálogo de la biblioteca](catalogo-biblioteca.md).
 
@@ -83,8 +84,9 @@ Calculado con los tamaños reales de las unidades del curso y los prompts:
 | clasificador (Sonnet 5.5) | ~$0,05 por lote de 10 | ~$0,15 |
 | lectores (dos selecciones por caso) | ~$0,40 | ~$12 |
 | director | $0 | $0 |
+| memoria (solo si se pide; seis llamadas a Opus por caso: redactor, selección y verificador, con y sin memoria) | ~$1,5 (redactor ~$0,39, selección ~$0,21 y verificador ~$0,15, cada uno dos veces) | ~$45; con `--limite 10`, ~$15 |
 
-Una corrida completa con los modelos de producción ronda los **$20** (estimación conservadora). Con Sonnet 5.5 cuesta la mitad, y con Haiku 5.5 unas 40 veces menos.
+Una corrida completa con los modelos de producción ronda los **$20** (estimación conservadora). `memoria` no entra en la corrida por defecto: se pide aparte y el ensayo da su coste para la base del servidor. Con Sonnet 5.5 cuesta la mitad, y con Haiku 5.5 unas 40 veces menos.
 
 Con el historial corto de hoy hay muchos menos casos y cuesta unos pocos dólares; el ensayo da la cifra exacta para la base del servidor. Para que una corrida completa no se corte, `--max-usd` necesita margen sobre el gasto real (el peor caso de una llamada a Opus con 16k de `max_tokens` es ~$0,40).
 

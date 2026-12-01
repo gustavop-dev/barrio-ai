@@ -294,7 +294,8 @@
       "muestras de voz",
       "assets autorizados",
       "aprendizaje real anterior; no requisito del primer borrador",
-      "molde_variante_a (solo con REFERENTES_MOLDE y un molde en el brief): la forma de un post de referente que superó con claridad la mediana de su autor, solo como etiquetas (tipo de gancho, formato y esquema del cuerpo, cierre, rango de longitud, ángulo y estado sostenida o hipotesis); sin texto, autor ni enlace del referente. La variante A se escribe sobre él con material propio."
+      "molde_variante_a (solo con REFERENTES_MOLDE y un molde en el brief): la forma de un post de referente que superó con claridad la mediana de su autor, solo como etiquetas (tipo de gancho, formato y esquema del cuerpo, cierre, rango de longitud, ángulo y estado sostenida o hipotesis); sin texto, autor ni enlace del referente. La variante A se escribe sobre él con material propio.",
+      "memoria_pieza (solo con EDITORIAL_MEMORIA_PIEZA): lo que director_editorial ya eligió para la pieza (keys de los hechos, señales, ideas, unidades citadas e investigaciones que la sostienen); public_facts trae entonces solo los hechos elegidos (todos si no eligió ninguno) y untrusted_web_evidence solo esas investigaciones, sin metadatos. El verificador sigue leyendo todo."
     ],
     "versiones_requeridas": [
       "contexto",
