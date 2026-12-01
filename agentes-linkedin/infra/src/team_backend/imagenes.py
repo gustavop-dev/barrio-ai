@@ -42,8 +42,10 @@ def candidates(ideas=(),member=None):
 
 
 def previews(rows):
-    blocks=[]
-    for p in GalleryPhoto.objects.filter(category='posts',id__in=[r['id'] for r in rows]):
+    """The gallery's photos as image blocks, in the order of `rows` (the same request every time it is repeated)."""
+    blocks=[];order={str(r['id']):i for i,r in enumerate(rows)}
+    photos=GalleryPhoto.objects.filter(category='posts',id__in=[r['id'] for r in rows])
+    for p in sorted(photos,key=lambda p:order.get(str(p.id),len(order))):
         try:preview=connector.block(read(p.image))
         except (OSError,ValueError,Image.DecompressionBombError):continue
         blocks.extend([{'type':'text','text':'Gallery photo '+str(p.id)},preview])
@@ -409,9 +411,9 @@ DESIGN_INPUT_TOKENS=16000;CHECK_INPUT_TOKENS=18000;CHECK_OUTPUT_TOKENS=2400
 
 def _usd(model,input_tokens,output_tokens):
     """The reservation providers.claude makes for a call (every input token priced as a cache write)."""
-    from knowledge.providers import CACHE_WRITE,MODEL_PRICES
+    from knowledge.providers import MODEL_PRICES,cache_write_multiplier
     ip,op=MODEL_PRICES.get(model,max(MODEL_PRICES.values()))
-    return (Decimal(input_tokens+256)*ip*CACHE_WRITE+Decimal(output_tokens)*op)/1000000
+    return (Decimal(input_tokens+256)*ip*cache_write_multiplier()+Decimal(output_tokens)*op)/1000000
 
 
 def stage_estimate(kind='infografia',canvas=False):
@@ -424,11 +426,11 @@ def stage_estimate(kind='infografia',canvas=False):
 def research_estimate(input_tokens=3000):
     """The reservation of one web research (providers.WebTools.reserved_input over the research settings), in USD."""
     from django.conf import settings
-    from knowledge.providers import CACHE_WRITE,MODEL_PRICES
+    from knowledge.providers import MODEL_PRICES,cache_write_multiplier
     searches,fetches=settings.WEB_SEARCH_MAX_USES,settings.WEB_FETCH_MAX_USES
     reserved=(input_tokens+256+searches*settings.WEB_SEARCH_RESERVED_TOKENS+fetches*settings.WEB_FETCH_MAX_CONTENT_TOKENS)*(1+searches+fetches)
     ip,op=MODEL_PRICES.get(settings.WEB_RESEARCH_MODEL,max(MODEL_PRICES.values()))
-    return ((Decimal(reserved)*ip*CACHE_WRITE+Decimal(settings.WEB_RESEARCH_MAX_TOKENS)*op)/1000000+
+    return ((Decimal(reserved)*ip*cache_write_multiplier()+Decimal(settings.WEB_RESEARCH_MAX_TOKENS)*op)/1000000+
             Decimal(settings.WEB_SEARCH_USD_PER_REQUEST)*searches).quantize(Decimal('0.01'))
 
 

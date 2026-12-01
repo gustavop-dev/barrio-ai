@@ -26,8 +26,9 @@ def unit(uid,clases=CLASES_AGENTES):
         row=c.execute('SELECT * FROM units WHERE id=%s AND active',(uid,)).fetchone()
         if not row:raise ValueError('Unidad no encontrada')
         row['sources']=c.execute('SELECT e.key,e.original FROM evidence e JOIN unit_evidence ue ON e.key=ue.source_key WHERE ue.unit_id=%s ORDER BY e.key',(uid,)).fetchall()
-        row['relations']=c.execute('SELECT * FROM edges WHERE (source_id=%(uid)s OR target_id=%(uid)s) AND '+RELACIONES_EN_CLASES,
-                                   {'uid':uid,'clases':clases}).fetchall()
+        # Ordered: the units go to the prompts as a cached prefix, which must be the same bytes on every call.
+        row['relations']=c.execute('SELECT * FROM edges WHERE (source_id=%(uid)s OR target_id=%(uid)s) AND '+RELACIONES_EN_CLASES
+                                   +' ORDER BY source_id,target_id,kind',{'uid':uid,'clases':clases}).fetchall()
         return row
 
 def search(query,agent=None,limit=6,mode='lexical',clases=None):

@@ -22,10 +22,40 @@ MODEL_PRICES={'claude-opus-5-5':(Decimal('4'),Decimal('20')),'claude-sonnet-5-5'
               'claude-haiku-5-5':(Decimal('0.10'),Decimal('0.50')),'claude-sonnet-4-6':(Decimal('3'),Decimal('15'))}
 DEFAULT_CLAUDE_MODEL='claude-opus-5-5'
 CACHE_WRITE=Decimal('1.25');CACHE_READ=Decimal('0.1')
+# A 1-hour cache entry is written at 2x input (5-minute ones at 1.25x); reads cost the same with either duration.
+CACHE_WRITE_1H=Decimal('2')
 CACHE_READ_BY_MODEL={'claude-opus-5-5':Decimal('0.05')}
+# ANTHROPIC_CACHE_TTL: how long every cache breakpoint written by `claude` lives, 5m (default) or 1h. One duration for
+# every breakpoint of a request, so the API's rule (longer entries before shorter ones) always holds.
+CACHE_TTLS=('5m','1h')
 
 def cache_read_multiplier(model):
     return CACHE_READ_BY_MODEL.get(model,CACHE_READ)
+
+def cache_ttl():
+    value=os.environ.get('ANTHROPIC_CACHE_TTL','5m').strip().lower() or '5m'
+    if value not in CACHE_TTLS:raise ValueError('ANTHROPIC_CACHE_TTL inválido: usa 5m o 1h.')
+    return value
+
+def cache_control():
+    """The marker of one cache breakpoint: 5 minutes is the API's default (no ttl field, the request of always)."""
+    return {'type':'ephemeral'} if cache_ttl()=='5m' else {'type':'ephemeral','ttl':'1h'}
+
+def cache_write_multiplier():
+    """What writing an input token to the cache costs, as a multiple of its input price, at the configured duration.
+    Reservations use it as their worst case: every input token written, none read."""
+    return CACHE_WRITE_1H if cache_ttl()=='1h' else CACHE_WRITE
+
+def cache_written_1h(usage,written):
+    """How many of the `written` cache tokens went to 1-hour entries: the API's breakdown (usage.cache_creation) when
+    it sends one, otherwise the configured duration for all of them (what the request asked for)."""
+    breakdown=getattr(usage,'cache_creation',None)
+    if breakdown is None:return written if cache_ttl()=='1h' else 0
+    value=getattr(breakdown,'ephemeral_1h_input_tokens',None)
+    if value is None and isinstance(breakdown,dict):value=breakdown.get('ephemeral_1h_input_tokens')
+    value=validate_token_count(value or 0)
+    if value>written:raise ValueError('Conteo de tokens inválido')
+    return value
 DIMENSIONS=1536
 REQUEST_SIZE=128
 
@@ -76,7 +106,7 @@ def reservation_usd(model,input_tokens,max_tokens,web_tools=None):
     ip,op=MODEL_PRICES[model]
     reserved_input=web_tools.reserved_input(input_tokens) if web_tools else input_tokens+256
     tool_cost=web_tools.search_price*web_tools.searches if web_tools else Decimal(0)
-    return (Decimal(reserved_input)*ip*CACHE_WRITE+Decimal(max_tokens)*op)/1000000+tool_cost
+    return (Decimal(reserved_input)*ip*cache_write_multiplier()+Decimal(max_tokens)*op)/1000000+tool_cost
 
 def embedding_model():
     model=os.environ.get('EMBEDDING_MODEL','text-embedding-3-small')
@@ -261,8 +291,49 @@ def system_blocks(system,context=None):
     repeat them read them at the cache price."""
     extra=[context] if isinstance(context,str) else list(context or [])
     blocks=[{'type':'text','text':system}]+[{'type':'text','text':text} for text in extra if text]
-    for block in (blocks[0],blocks[-1]):block['cache_control']={'type':'ephemeral'}
+    for block in (blocks[0],blocks[-1]):block['cache_control']=cache_control()
     return blocks
+
+
+MAX_BREAKPOINTS=4  # the API's limit per request (tools, system and messages together)
+
+
+class Blocks(str):
+    """A user message that is plain text to every reader (callers, the OpenAI fallback, test fakes doing json.loads)
+    and, to Claude, a list of text blocks: the parts, in order. A part marked cached ends with a cache breakpoint, so a
+    later call that repeats the message up to there reads it at the cache price. Parts are concatenated exactly, so
+    the text is the same whether or not it is split."""
+    def __new__(cls,parts):
+        parts=tuple((str(text),bool(cached)) for text,cached in parts if text)
+        value=super().__new__(cls,''.join(text for text,_ in parts))
+        value.parts=parts
+        return value
+
+    def breakpoints(self):
+        return sum(cached for _,cached in self.parts)
+
+
+def message_content(message):
+    """User content for the Messages API. A Blocks message becomes its text blocks (with their breakpoints); a list of
+    blocks keeps its order and expands the Blocks text inside it; any other str goes as is."""
+    def expand(text):
+        return [dict({'type':'text','text':part},**({'cache_control':cache_control()} if cached else {}))
+                for part,cached in text.parts]
+    if isinstance(message,Blocks):return expand(message)
+    if isinstance(message,str):return message
+    content=[]
+    for block in message:
+        text=block.get('text') if isinstance(block,dict) and block.get('type')=='text' else None
+        content.extend(expand(text) if isinstance(text,Blocks) and set(block)=={'type','text'} else [block])
+    return content
+
+
+def breakpoints(params):
+    """Cache breakpoints in a request, counted where the API counts them."""
+    blocks=list(params.get('system') or [])+list(params.get('tools') or [])
+    for item in params.get('messages') or []:
+        if isinstance(item.get('content'),list):blocks+=item['content']
+    return sum(isinstance(block,dict) and 'cache_control' in block for block in blocks)
 
 class _Fallback(Exception):
     """Anthropic refused or dropped the call (account, availability or a connection cut); OpenAI may answer it."""
@@ -315,8 +386,10 @@ def _claude(system,message,max_tokens,output_schema,effort,purpose,model,context
     client=anthropic_client(key)
     from .cycle_context import current, timeout
     if current():client=client.with_options(timeout=timeout(120))
-    # Stable instructions and context first so they can be cached; the variable task goes in messages.
-    params={'model':model,'system':system_blocks(system,context),'messages':[{'role':'user','content':message}]}
+    # Stable instructions and context first so they can be cached; the variable task goes in messages (a Blocks
+    # message adds its own breakpoints for the stable start of the message).
+    params={'model':model,'system':system_blocks(system,context),'messages':[{'role':'user','content':message_content(message)}]}
+    if breakpoints(params)>MAX_BREAKPOINTS:raise ValueError('Demasiados puntos de caché en la solicitud (máximo 4).')
     if web_tools is not None:
         if not isinstance(web_tools,WebTools) or purpose not in RESEARCH_PURPOSES:
             raise ValueError('Herramientas web fuera del contrato de investigación')
@@ -341,7 +414,7 @@ def _claude(system,message,max_tokens,output_schema,effort,purpose,model,context
     reserved_input=web_tools.reserved_input(input_tokens) if web_tools else input_tokens+256
     metadata={'research':True,'reserved_web_search_requests':web_tools.searches,'reserved_web_fetch_requests':web_tools.fetches,
               'reserved_input_tokens':reserved_input,'model':model} if web_tools else None
-    metadata=dict(metadata or {},model=model,effort=effort)
+    metadata=dict(metadata or {},model=model,effort=effort,cache_ttl=cache_ttl())
     rid=reserve('anthropic',purpose,reservation_usd(model,input_tokens,max_tokens,web_tools),request_hash,metadata=metadata)
     request_id=None
     try:
@@ -379,7 +452,10 @@ def _claude(system,message,max_tokens,output_schema,effort,purpose,model,context
         tokens={'input_tokens':validate_token_count(usage.input_tokens),'output_tokens':validate_token_count(usage.output_tokens),
                 'cache_creation_input_tokens':validate_token_count(getattr(usage,'cache_creation_input_tokens',None) or 0),
                 'cache_read_input_tokens':validate_token_count(getattr(usage,'cache_read_input_tokens',None) or 0)}
-        cost=(Decimal(tokens['input_tokens'])*ip+Decimal(tokens['cache_creation_input_tokens'])*ip*CACHE_WRITE
+        written_1h=cache_written_1h(usage,tokens['cache_creation_input_tokens'])
+        if written_1h:tokens['cache_creation_1h_input_tokens']=written_1h
+        written_5m=tokens['cache_creation_input_tokens']-written_1h
+        cost=(Decimal(tokens['input_tokens'])*ip+Decimal(written_5m)*ip*CACHE_WRITE+Decimal(written_1h)*ip*CACHE_WRITE_1H
               +Decimal(tokens['cache_read_input_tokens'])*ip*cache_read_multiplier(model)+Decimal(tokens['output_tokens'])*op)/1000000
         content=None
         if web_tools:
