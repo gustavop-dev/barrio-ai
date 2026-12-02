@@ -322,7 +322,8 @@ class EditorialCircuitTests(EditorialBase):
         self.assertEqual(len(director['signals']['observed_posts']),2)
         self.assertEqual(len(piece.signals),1)  # the observed post the director used reaches writers and verifier as a source
         self.assertEqual(self.calls[1][1]['sources'],piece.signals);self.assertEqual(self.calls[4][1]['sources'],piece.signals)
-        self.assertEqual(self.calls[1][1]['course_units'][0]['unit_id'],'LI-05-M001-K02')  # the chosen approach grounds the writers
+        # The chosen approach grounds the writers; it is shown after the stage's fixed units, which stay a cacheable prefix.
+        self.assertEqual(self.calls[1][1]['course_units'][-1]['unit_id'],'LI-05-M001-K02')
         self.assertNotIn('LI-99-X',piece.citations)
         self.assertEqual(piece.verification['text_sha256'],__import__('hashlib').sha256(GOOD_POST.encode()).hexdigest())
         proposal=ActionProposal.objects.get(piece=piece)

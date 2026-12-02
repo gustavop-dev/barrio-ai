@@ -278,6 +278,9 @@ export function TuTurnoScreen() {
         data={turno.data ? rows : []}
         keyExtractor={(row: Row) => row.key}
         keyboardShouldPersistTaps="handled"
+        // iOS only (Android ignores it): the answer fields of a question card sit in the list itself, not in a sheet, and
+        // iOS never shrinks the screen for the keyboard. The list pads itself by the keyboard and keeps the field above it.
+        automaticallyAdjustKeyboardInsets
         // With reduced motion nothing animates in or moves: the rows mounted later (the folds after the first
         // batch, a group counter that changes) were left invisible on Android with the system animations off.
         itemLayoutAnimation={reduced ? undefined : turnoLayout.listMove()}

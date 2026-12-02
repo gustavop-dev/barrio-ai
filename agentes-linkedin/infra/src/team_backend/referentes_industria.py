@@ -235,7 +235,7 @@ def web_reservation():
                              settings.WEB_FETCH_MAX_USES, settings.WEB_FETCH_MAX_CONTENT_TOKENS,
                              settings.WEB_SEARCH_RESERVED_TOKENS, Decimal(settings.WEB_SEARCH_USD_PER_REQUEST))
     ip, op = providers.MODEL_PRICES[settings.WEB_RESEARCH_MODEL]
-    usd = (Decimal(web.reserved_input(PROMPT_TOKENS)) * ip * providers.CACHE_WRITE
+    usd = (Decimal(web.reserved_input(PROMPT_TOKENS)) * ip * providers.cache_write_multiplier()
            + Decimal(settings.WEB_RESEARCH_MAX_TOKENS) * op) / 1000000 + web.search_price * web.searches
     return usd.quantize(Decimal('0.01'), rounding=ROUND_UP)
 
@@ -244,7 +244,7 @@ def selection_reservation(chars=SELECTION_MAX_CHARS):
     """Selection call at worst: 3 characters a token (an upper bound for this JSON) plus the system prompt."""
     ip, op = providers.MODEL_PRICES[settings.WEB_RESEARCH_MODEL]
     tokens = Decimal(math.ceil(chars / 3) + 3000)
-    return ((tokens * ip * providers.CACHE_WRITE + Decimal(SELECTION_MAX_TOKENS) * op) / 1000000).quantize(
+    return ((tokens * ip * providers.cache_write_multiplier() + Decimal(SELECTION_MAX_TOKENS) * op) / 1000000).quantize(
         Decimal('0.01'), rounding=ROUND_UP)
 
 

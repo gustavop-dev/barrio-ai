@@ -563,8 +563,8 @@ def estimate():
     from . import editorial
     try:ip,op=providers.MODEL_PRICES[providers.claude_model(editorial.stage_model('director'))]
     except ValueError:ip,op=providers.MODEL_PRICES[providers.DEFAULT_CLAUDE_MODEL]
-    typical=(Decimal(TYPICAL_INPUT_TOKENS)*ip*providers.CACHE_WRITE+Decimal(TYPICAL_OUTPUT_TOKENS)*op)/1000000
-    worst=(Decimal(TYPICAL_INPUT_TOKENS*2)*ip*providers.CACHE_WRITE+Decimal(PLAN_MAX_TOKENS)*op)/1000000
+    typical=(Decimal(TYPICAL_INPUT_TOKENS)*ip*providers.cache_write_multiplier()+Decimal(TYPICAL_OUTPUT_TOKENS)*op)/1000000
+    worst=(Decimal(TYPICAL_INPUT_TOKENS*2)*ip*providers.cache_write_multiplier()+Decimal(PLAN_MAX_TOKENS)*op)/1000000
     return {'estimated_usd':float(round(typical,2)),'max_usd':float(round(worst,2))}
 
 # --------------------------------------------------------------------------- coordination between members (phase 4)

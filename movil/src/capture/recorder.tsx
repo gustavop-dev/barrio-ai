@@ -15,6 +15,7 @@ import {
   useAudioRecorderState,
 } from 'expo-audio';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Platform } from 'react-native';
 import { captureMotion } from '@/theme/motion';
 import type { RecordedAudio } from './types';
 import { CLIP_BARS, LIVE_BARS } from './Wave';
@@ -25,6 +26,14 @@ const IDLE_INTERVAL_MS = 1000;
 /** Metering arrives in dBFS (-160…0): this floor maps to an empty bar. */
 const SILENCE_DB = -60;
 const MIME = 'audio/mp4';
+
+/**
+ * The audio mode while nothing records. On iOS expo-audio's own default is the `ambient` category, which the
+ * ring/silent switch mutes: the audio just recorded, «Lo que enviaste» and the team's voice comments would play
+ * silently on a phone set to silent. `playsInSilentMode` makes it `playback` (still mixed with other apps' sound).
+ * Android has no switch and expo-audio already plays in silent mode there (its default is true).
+ */
+export const PLAYBACK_MODE = { allowsRecording: false, playsInSilentMode: true } as const;
 
 /** granted; explain (ask, with our sentence first); denied (only the system settings can fix it). */
 export type MicState = 'granted' | 'explain' | 'denied';
@@ -112,6 +121,12 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
     setPhase(next);
   }, []);
 
+  // iOS: audio played before the first recording also sounds with the switch on silent (PLAYBACK_MODE). Android keeps
+  // expo-audio's untouched mode until a recording starts, as before.
+  useEffect(() => {
+    if (Platform.OS === 'ios') setAudioModeAsync(PLAYBACK_MODE).catch(() => undefined);
+  }, []);
+
   // The meter: one level per tick while recording.
   useEffect(() => {
     if (phase !== 'recording' || !status.isRecording) return;
@@ -135,7 +150,7 @@ export function RecorderProvider({ children }: { children: ReactNode }) {
       } catch {
         // Already stopped (or never started): use whatever file there is.
       }
-      setAudioModeAsync({ allowsRecording: false }).catch(() => undefined);
+      setAudioModeAsync(PLAYBACK_MODE).catch(() => undefined);
       // expo-audio gives `file:///…/Audio/recording-<uuid>.m4a`; a bare path would not upload.
       const uri = recorder.uri ? nativeUri(recorder.uri) : '';
       const levels = clipLevels(history.current);

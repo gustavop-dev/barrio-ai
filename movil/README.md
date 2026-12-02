@@ -1,6 +1,6 @@
 # 0ff1ce móvil
 
-Es la app nativa de la oficina de 0ff1ce, hecha con Expo SDK 58, React Native 0.88 y Expo Router. Tiene el mismo diseño y las mismas funciones que la PWA (`../oficina`), pero con gestos, vibraciones y avisos nativos. Por ahora se prueba en Android con **Expo Go**, sin compilar nada. iOS saldrá más adelante del mismo código.
+Es la app nativa de la oficina de 0ff1ce, hecha con Expo SDK 58, React Native 0.88 y Expo Router. Tiene el mismo diseño y las mismas funciones que la PWA (`../oficina`), pero con gestos, vibraciones y avisos nativos. Se prueba en Android con **Expo Go**, sin compilar nada, y se instala como APK. Al iPhone llega por TestFlight, del mismo código: [«iPhone (TestFlight)»](#iphone-testflight) y la guía del dueño de la cuenta de Apple, [`docs/testflight.md`](../docs/testflight.md).
 
 En esta fase ya funcionan:
 
@@ -62,6 +62,8 @@ Expo Go sirve para desarrollar. Para tener 0ff1ce en la pantalla de inicio, con 
 - `preview`: un APK para instalar directamente en tu Android.
 - `production`: el `.aab` para Google Play, cuando toque.
 
+En iOS los mismos perfiles compilan para TestFlight: ver [«iPhone (TestFlight)»](#iphone-testflight).
+
 La primera vez, en `movil/`:
 
 ```
@@ -88,6 +90,49 @@ Sin Firebase, Expo no le da al APK su token de push y el servidor no tiene a dó
 2. **La cuenta de servicio de FCM (V1).** Se sube en expo.dev, en Credentials → Android → `co.projectapp.office` → FCM V1 service account key. Expo la usa para entregar las push que el servidor manda por su servicio.
 
 `movil/.fingerprintignore` deja fuera `google-services.json`. Así el fingerprint de un build con Firebase es el mismo que el de uno sin Firebase: `eas update` no ve las variables secretas, y sin esa exclusión las OTA dejarían de llegar al APK con Firebase. Con los dos archivos cargados basta un build nuevo (`--profile preview`), y desde ahí la app pide permiso y registra el token sola.
+
+## iPhone (TestFlight)
+
+La app llega al iPhone por TestFlight, sin publicarla en la App Store. Los pasos que solo puede hacer el dueño de la cuenta de Apple, en orden y sin tecnicismos, están en [`docs/testflight.md`](../docs/testflight.md): inscribirse en el Apple Developer Program, el primer build y el primer envío interactivos, la variable `ASC_APP_ID` e invitar a quien prueba. Aquí está lo que necesita saber quien toca el código.
+
+### `OFFICE_IOS`: iOS sin cambiar el fingerprint de Android
+
+El fingerprint (la `runtimeVersion` de las OTA) se calcula con toda la configuración evaluada, incluido el bloque `ios`, también en Android. Si `app.json` ganara un `bundleIdentifier`, el fingerprint de Android cambiaría y los APK instalados dejarían de recibir OTA hasta compilar otro. Por eso `app.config.js` añade los campos de iOS solo cuando `OFFICE_IOS=1`:
+
+| Campo | Por qué |
+|---|---|
+| `ios.bundleIdentifier` | `co.projectapp.office`, igual que el paquete de Android. Se lee de `submit.production.ios.bundleIdentifier` en `eas.json`, el único sitio donde se cambia (`eas submit` lo lee ahí). Se cambia antes del primer build de iOS: después nombra la app y sus credenciales en Apple. |
+| `ios.config.usesNonExemptEncryption: false` | Escribe `ITSAppUsesNonExemptEncryption`. La app solo cifra con lo del sistema (HTTPS, el Llavero de `expo-secure-store`), sin librerías de cifrado propias, y así App Store Connect no pregunta por la exportación en cada build. Si algún día entra una librería de cifrado, hay que revisarlo. |
+| `ios.infoPlist.CFBundleAllowMixedLocalizations: true` | Las piezas del sistema dentro de la app (la cámara, el menú de texto) hablan el idioma del teléfono y no inglés. |
+| `expo-audio`: `enableBackgroundPlayback: false` | Quita el modo de fondo `audio`. La app no graba ni reproduce con la pantalla apagada, y App Review pregunta por los modos de fondo que no se usan. |
+| `expo-secure-store`: `faceIDPermission: false` | Quita el texto de Face ID, que venía en inglés: la app no pide Face ID. |
+
+Los textos de los permisos del micrófono, la cámara y las fotos ya están en español en las opciones de los plugins de `app.json`, y sirven para las dos plataformas.
+
+- Los perfiles de `eas.json` ponen `OFFICE_IOS=1` solo en su `ios.env`. El paso de iOS de `eas-update.yml` también lo pone.
+- Android, la QA y `npm run export` evalúan la configuración sin la variable: es `app.json` tal cual. `src/appConfig.test.ts` lo comprueba.
+- Cualquier comando de EAS para iOS fuera de un perfil de build, como `eas update`, `eas credentials` o `eas fingerprint:compare`, se corre con `OFFICE_IOS=1` delante. Sin la variable, EAS no ve el `bundleIdentifier` y calcula otro fingerprint.
+- Nunca se corre con `--platform all`: cada plataforma, con su comando.
+
+### Perfiles de iOS
+
+- **`preview`**: `distribution: store`, para TestFlight, con el canal `preview`. Recibe las mismas OTA que el APK.
+  - No es *ad hoc* (`internal`) porque *ad hoc* obliga a registrar cada iPhone (`eas device:create`) y a compilar otra vez por cada teléfono nuevo. TestFlight no pide nada de eso, y las pruebas internas no pasan por la revisión de Apple.
+  - Usa `environment: preview`, igual que el APK. Sin esa línea, una build `store` tomaría las variables de `production`.
+  - `autoIncrement` sube el número de build en EAS (`appVersionSource: remote`).
+- **`production`**: la build para la App Store, cuando toque. Canal `production`; las OTA se publican a mano.
+- **`development`**: en iOS es *ad hoc*. El iPhone se registra antes con `npx eas-cli@latest device:create`.
+
+`submit.preview` extiende `submit.production`, que solo trae el `bundleIdentifier` y el idioma con el que `eas submit` crea la app en App Store Connect (`es-MX`). En el repositorio, que es público, no va ninguna credencial: ni `ascAppId`, ni el Team ID, ni el Apple ID, ni la llave de la API de App Store Connect. EAS guarda el certificado, el perfil, la llave de APNs y la llave de la API en expo.dev desde el primer build y el primer envío interactivos.
+
+### Builds y OTA desde GitHub
+
+- **Build nuevo**: Actions › «iOS a TestFlight (a mano)» › Run workflow (`.github/workflows/eas-ios.yml`), o `gh workflow run eas-ios.yml -f perfil=preview`.
+  - Nunca corre solo.
+  - Si falta `EXPO_TOKEN` o la variable `ASC_APP_ID`, termina en rojo diciendo cuál falta.
+  - Encola `eas build -p ios --auto-submit --no-wait` y escribe el `ascAppId` en `eas.json` solo en el runner. El build y el envío a TestFlight siguen en los servidores de Expo.
+- **OTA**: `eas-update.yml` publica iOS en la rama `preview` después de Android, solo cuando existe la variable `ASC_APP_ID`, es decir, cuando ya hay una build en TestFlight.
+- **Avisos push**: van por el servicio de Expo, como en Android. En iOS lo entrega APNs, con la llave que EAS crea en el primer build. No hace falta Firebase, y el servidor guarda y envía el token igual que en Android.
 
 ## Actualizaciones OTA (sin reinstalar el APK)
 
@@ -119,13 +164,14 @@ npx eas-cli@latest update --branch preview --environment preview --platform andr
 
 - `--environment` es obligatorio desde el SDK 55: elige qué variables de entorno de EAS se usan. Hoy no hay ninguna.
 - `eas update` no lee el `env` de los perfiles de `eas.json`. `EXPO_PUBLIC_API_URL` se queda en su valor por defecto, `https://office.projectapp.co` (`src/api/config.ts`), el mismo que usa el APK. Para cambiarlo en las OTA, crea la variable en expo.dev para el entorno `preview`.
-- Solo Android: todavía no hay build de iOS.
+- iOS se publica en un paso aparte, solo cuando existe la variable `ASC_APP_ID`. Corre lo mismo con `--platform ios` y `OFFICE_IOS=1` ([«iPhone (TestFlight)»](#iphone-testflight)).
 - Sin el secreto `EXPO_TOKEN`, el workflow termina en verde con un aviso y no publica nada.
 
 Producción no publica sola. Cuando haya builds de `production`, se publica a mano desde `movil/`:
 
 ```bash
 npx eas-cli@latest update --channel production --environment production --platform android --message "…"
+OFFICE_IOS=1 npx eas-cli@latest update --channel production --environment production --platform ios --message "…"
 ```
 
 ### `runtimeVersion`: política `fingerprint`
@@ -147,11 +193,11 @@ La otra opción era `appVersion`, donde la `runtimeVersion` es el campo `version
 | Una dependencia solo de JavaScript, sin código nativo | OTA |
 | Instalar, quitar o actualizar un módulo nativo: un `expo-*` con código nativo, un `react-native-*`, Skia… | APK nuevo |
 | Subir el SDK de Expo o la versión de React Native | APK nuevo |
-| Campos nativos de `app.json`: `plugins`, permisos, `android.*`, icono, splash, nombre, `scheme`, `updates`, `runtimeVersion` | APK nuevo |
+| Campos nativos de `app.json`: `plugins`, permisos, `android.*`, `ios.*`, icono, splash, nombre, `scheme`, `updates`, `runtimeVersion`, y lo que añade `app.config.js` | APK nuevo (y build de iOS nueva) |
 | La compilación en `eas.json` (perfiles, `env`, arquitecturas) y las credenciales, como FCM | APK nuevo |
 | Los `scripts` de `package.json` | No cambian el APK, pero sí el fingerprint: las OTA siguientes solo llegan a un APK nuevo |
 
-El hash no cambia con `version` de `app.json`, con el `versionCode` ni con `eas.json` (preset `balanced` de `@expo/fingerprint`). Si dudas, compara el hash del proyecto con el de un build:
+El hash no cambia con `version` de `app.json`, con el `versionCode` o el `buildNumber` ni con `eas.json` (preset `balanced` de `@expo/fingerprint`). Si dudas, compara el hash del proyecto con el de un build:
 
 ```bash
 npx eas-cli@latest fingerprint:compare --build-id <id del build>

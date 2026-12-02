@@ -729,8 +729,8 @@ def estimate():
     past=[float(c) for c in MonthlyReview.objects.exclude(cost_usd=None).values_list('cost_usd',flat=True)[:6]]
     try:ip,op=providers.MODEL_PRICES[providers.claude_model()]
     except ValueError:ip,op=providers.MODEL_PRICES[providers.DEFAULT_CLAUDE_MODEL]  # the call itself refuses an unpriced model
-    typical=(Decimal(TYPICAL_INPUT_TOKENS)*ip*providers.CACHE_WRITE+Decimal(TYPICAL_OUTPUT_TOKENS)*op)/1000000
-    worst=(Decimal(WORST_INPUT_TOKENS)*ip*providers.CACHE_WRITE+Decimal(MAX_TOKENS)*op)/1000000
+    typical=(Decimal(TYPICAL_INPUT_TOKENS)*ip*providers.cache_write_multiplier()+Decimal(TYPICAL_OUTPUT_TOKENS)*op)/1000000
+    worst=(Decimal(WORST_INPUT_TOKENS)*ip*providers.cache_write_multiplier()+Decimal(MAX_TOKENS)*op)/1000000
     return {'estimated_usd':round(statistics.median(past),2) if past else _round(typical,2),'max_usd':_round(worst,2)}
 
 def generation(now=None,member=None):

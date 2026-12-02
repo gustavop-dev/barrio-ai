@@ -30,6 +30,7 @@ from django.db import IntegrityError
 from django.utils import timezone
 from knowledge import providers
 from . import guardas, identidad, miembros, operador, posicionamiento, voz, infografias, imagenes, urgente, research, orquestacion, editor_visual, compuertas
+from . import memoria_pieza
 from .exceptions import Conflict
 from .jobs import enqueue_operation
 from .models import OPEN_PIECE_STATES, EditorialPiece, Job, ObservedPost, TeamQuestion
@@ -668,6 +669,56 @@ def _call_stage(piece,name,payload,unit_ids=None):
     return runtime.call(edge,request,lambda:_stage(piece,name,payload,unit_ids))
 
 
+# Prompt caching (providers.Blocks). Every stage's message is one JSON object laid out stable-first: the stage's own
+# course units (the same for every piece until the library changes), then her memory (the same for every piece of hers
+# until a fact or her orientation changes), then what belongs to this piece. A breakpoint closes the units and another
+# her memory, so a call that repeats them within the cache's life (the same stage of another piece of hers, the
+# director's second call after research, the verifier's second review) reads them at the cache price. The redactor's
+# approach unit changes with the brief: it closes the units list, after their breakpoint, and her memory after it is
+# not cached there. Nothing is shared between stages: each has its own instructions first and its own output schema,
+# and a different schema starts another cache. The cached parts are serialized canonically (sorted keys): a resumed
+# cycle reads its context back from JSONB, which reorders keys, and must still send the same bytes. The content is the
+# same as before; only its order changed.
+MEMORY_KEYS=('public_facts','private_guidance','orientation')
+
+def _canonical(value):
+    return json.dumps(value,ensure_ascii=False,default=str,sort_keys=True)
+
+def _members(items,canonical):
+    dump=_canonical if canonical else lambda v:json.dumps(v,ensure_ascii=False,default=str)
+    return ', '.join(json.dumps(k,ensure_ascii=False)+': '+dump(v) for k,v in items)
+
+def stage_units(name,units):
+    """(units, how many are the stage's fixed ones): the fixed ones first, in their order, then the ones chosen for this
+    piece (the redactor's approach). The fixed ones are a cacheable prefix; the chosen one changes with the brief.
+    course_context keeps the priority order for its token budget; this is only the order they are shown in."""
+    fixed=set(STAGES[name][2])
+    first=[u for u in units if u['unit_id'] in fixed]
+    return first+[u for u in units if u['unit_id'] not in fixed],len(first)
+
+def stage_message(ident,payload,units,fixed=None):
+    """The user message of a stage: the JSON object of before (her keyed names, the payload and course_units) as
+    providers.Blocks: a breakpoint after the first `fixed` course units (all of them by default) and, when no unit of
+    the piece follows them, another after her memory. json.loads of it equals the object of before."""
+    value=ident.keyed(dict(payload,course_units=units),values=False)
+    units=value.pop('course_units');fixed=len(units) if fixed is None else fixed
+    memory=[(k,value.pop(k)) for k in MEMORY_KEYS if k in value]
+    chosen=units[fixed:];rest=(', '+_members(value.items(),False) if value else '')+'}'
+    close=(', ' if fixed and chosen else '')+', '.join(_canonical(u) for u in chosen)+']'+(', '+_members(memory,True) if memory else '')
+    parts=[('{"course_units": ['+', '.join(_canonical(u) for u in units[:fixed]),fixed>0)]
+    parts+=[(close,True),(rest,False)] if memory and not chosen else [(close+rest,False)]
+    return providers.Blocks(parts)
+
+def stage_payload(name,payload,results):
+    """What _stage adds to a stage's payload before sending it: the piece's web evidence (`results`, piece.research),
+    unless the piece's memory already chose what this stage reads (memoria_pieza.py), and the readers' community packet."""
+    if results and name!='lectores' and 'memoria_pieza' not in payload:
+        payload=dict(payload,untrusted_web_evidence=research.evidence(results))
+    if name=='lectores':
+        from . import comunidad
+        payload=dict(payload,community=comunidad.reader_packet(payload.get('community',{})))
+    return payload
+
 def _stage(piece,name,payload,unit_ids=None):
     _,_,default_units,budget,max_tokens,effort=STAGES[name]
     stored_schema=_schema(name)
@@ -679,11 +730,8 @@ def _stage(piece,name,payload,unit_ids=None):
     if missing:raise ValueError(f'Biblioteca no disponible para la etapa {name}.')
     if not units:raise ValueError(f'Sin unidades del curso para la etapa {name}.')
     piece.stage=name;piece.save(update_fields=['stage','updated_at'])
-    if piece.research and name!='lectores':payload=dict(payload,untrusted_web_evidence=research.evidence(piece.research))
-    if name=='lectores':
-        from . import comunidad
-        payload=dict(payload,community=comunidad.reader_packet(payload.get('community',{})))
-    message=json.dumps(ident.keyed(dict(payload,course_units=units),values=False),ensure_ascii=False,default=str)
+    payload=stage_payload(name,payload,piece.research)
+    message=stage_message(ident,payload,*stage_units(name,units))
     if name=='director' and imagenes.connector.available('anthropic') and payload.get('gallery'):
         message=[{'type':'text','text':message}]+imagenes.previews(payload['gallery'])
     from . import oficina_eventos
@@ -862,7 +910,8 @@ def _context(piece,now):
     from . import estrategia
     strategy=estrategia.director_input(piece,ideas,priority,now)
     if strategy is not None:director_input['strategy']=strategy
-    return dict(director_input=director_input,research=piece.research)
+    # The piece's memory switch is frozen with the context: a resumed cycle sends the stages what it sent before.
+    return dict(director_input=director_input,research=piece.research,memoria_pieza=memoria_pieza.enabled())
 
 
 def _run(piece,user,now,origin_job):
@@ -927,12 +976,16 @@ def _run(piece,user,now,origin_job):
     frozen.update({k:brief[k] for k in ('gasp_type','reader_need','audience_evidence','story','sales_purpose') if brief.get(k)})
     # b) Copywriters A and B: two independent variants from the same brief and sources. A day with a referent's mold
     # (moldes.py, REFERENTES_MOLDE) gives it to variant A only, as labels; B stays free. Without one, the request of before.
+    # EDITORIAL_MEMORIA_PIEZA (memoria_pieza.py, frozen in the context): the later stages read the piece's memory and
+    # only the raw material decided for each; off (or a context frozen before it existed), the payloads of before.
+    pieza=memoria_pieza.build(brief,director_input,list(piece.research),public) if context.get('memoria_pieza') is True else None
+    later=lambda stage,base:memoria_pieza.payload(stage,base,pieza,list(piece.research),public)
     writers=dict(memory,brief=frozen,sources=piece.signals)
     if isinstance(brief.get('molde'),dict):
         from . import moldes
         writers['molde_variante_a']=moldes.for_writer(brief['molde'])
-    variants,_=_call_stage(piece,'redactor',writers,
-                      unit_ids=[brief['approach']]+STAGES['redactor'][2])  # the chosen approach first
+    # The chosen approach first for the units' token budget; it is shown after the fixed ones (stage_units).
+    variants,_=_call_stage(piece,'redactor',later('redactor',writers),unit_ids=[brief['approach']]+STAGES['redactor'][2])
     piece.variants=variants;piece.save(update_fields=['variants','updated_at'])
     drafts={'A':variants['variant_a']['text'],'B':variants['variant_b']['text']}
     # c) Readers panel: hypotheses per perspective, no memory or authorship.
@@ -944,7 +997,7 @@ def _run(piece,user,now,origin_job):
     panel=comunidad.trace_panel(panel,comunidad.reader_packet(community))
     piece.panel=panel;piece.save(update_fields=['panel','updated_at'])
     # d) Director: choose or merge and fix the final text.
-    selection,model=_call_stage(piece,'seleccion',dict(memory,brief=frozen,variants=variants,panel=panel,sources=piece.signals))
+    selection,model=_call_stage(piece,'seleccion',later('seleccion',dict(memory,brief=frozen,variants=variants,panel=panel,sources=piece.signals)))
     if isinstance(brief.get('molde'),dict):
         from . import moldes
         selection=dict(selection,molde=moldes.outcome(brief['molde'],selection))  # which variant won: the mold's or the free one
@@ -954,11 +1007,12 @@ def _run(piece,user,now,origin_job):
         return _close(piece,EditorialPiece.State.SKIPPED,'Descartada por el director: '+(selection.get('rationale') or 'sin variante sólida.'))
     # e) R3: the deterministic rules first, then the verifier only for a text they let through.
     claims=selection.get('claims',[])
-    review,reasons,issues=_check(piece,memory,frozen,final,claims,public,private)
+    review,reasons,issues=_check(piece,memory,frozen,final,claims,public,private,later=later)
     # f) R4: concrete findings get one repair round; whatever still blocks after it ends the piece as blocked.
     repair=None
     if reasons and repair_enabled() and _findings(review,issues):
-        repair,final,claims,review,reasons,issues=_repair_round(piece,memory,frozen,final,claims,review,reasons,issues,public,private)
+        repair,final,claims,review,reasons,issues=_repair_round(piece,memory,frozen,final,claims,review,reasons,issues,public,private,
+                                                                later=later)
     # Only hard findings block once the round had its chance; soft ones stay as observations (compuertas.py).
     reasons,observations=settle(piece,review,reasons,issues,claims)
     attempt={'number':compuertas.attempt_number(piece),'of':compuertas.day_attempts()}
@@ -1075,17 +1129,18 @@ def strategy_issues(piece,text,policy=None):
     from . import estrategia
     return compuertas.strategy_split(estrategia.findings(piece,text),policy)
 
-def _check(piece,memory,frozen,text,claims,public,private,second=None):
+def _check(piece,memory,frozen,text,claims,public,private,second=None,later=None):
     """Rules, then verifier: (review or None when the rules stopped the text, blocking reasons, rule issues).
     Each guard runs once per text version; the verdict itself only adds the verifier's reasons. The strategy's hard
     findings are rules; its soft ones join the verifier's review (so the repair round sees them and, if they stay, they
-    settle as observations) or, when the rules stop the text first, travel with the rules to the same repair."""
+    settle as observations) or, when the rules stop the text first, travel with the rules to the same repair.
+    `later` adds the piece's memory to the verifier's payload (EDITORIAL_MEMORIA_PIEZA; None: the payload of before)."""
     policy=compuertas.gate_policy(piece)
     hard,soft=strategy_issues(piece,text,policy)
     issues=text_rules(text,public,private,policy)+hard
     if issues:return None,issues+soft,issues+soft
     payload=verifier_payload(piece,memory,frozen,text,claims,second)
-    review,_=_call_stage(piece,'verificador',payload)
+    review,_=_call_stage(piece,'verificador',later('verificador',payload) if later else payload)
     review=compuertas.with_code_findings(review,soft)
     if payload.get('experience_flags'):review=dict(review,experience_flags=payload['experience_flags'])  # counted as notes
     # An incomplete web citation (a ref not saved, a claim the verifier did not contrast) is a note, never a block
@@ -1127,7 +1182,7 @@ def _findings(review,issues):
     return found+[{'source':'verificador','issue':'unsupported_claim','quote':c.get('text') or '','detail':'Afirmación sin respaldo',
                    'severity':'blanda'} for c in review.get('checked_claims',[]) if c.get('status')=='unsupported']
 
-def _repair_round(piece,memory,frozen,text,claims,review,reasons,issues,public,private):
+def _repair_round(piece,memory,frozen,text,claims,review,reasons,issues,public,private,later=None):
     """R4: one repair pass with the exact findings, then the rules and the verifier once more. Returns the repair record
     and the (text, claims, review, reasons, rule issues) that stand after it. A spent budget, a discard or an unchanged
     text keep the original text and its reasons: the piece ends blocked as it would have without the round."""
@@ -1137,7 +1192,8 @@ def _repair_round(piece,memory,frozen,text,claims,review,reasons,issues,public,p
             if review is not None else None}
     def unrepaired(outcome,note,**extra):
         return dict(record,outcome=outcome,note=note,**extra),text,claims,review,reasons+[f'Ronda de reparación: {note}'],issues
-    try:data,model=_call_stage(piece,'reparacion',dict(memory,brief=frozen,text=text,claims=claims,findings=findings,sources=piece.signals))
+    base=dict(memory,brief=frozen,text=text,claims=claims,findings=findings,sources=piece.signals)
+    try:data,model=_call_stage(piece,'reparacion',later('reparacion',base) if later else base)
     except (BudgetStop,orquestacion.CycleStopped) as exc:
         if isinstance(exc,orquestacion.CycleStopped) and str(exc)!='cost_cap':raise
         return unrepaired('sin_presupuesto','sin presupuesto editorial para repararla hoy')
@@ -1153,7 +1209,7 @@ def _repair_round(piece,memory,frozen,text,claims,review,reasons,issues,public,p
     # The scoped second review: the verifier checks the first findings against the changes and flags only new hard problems.
     second={'previous_findings':[{k:f.get(k) for k in ('source','issue','quote','detail')} for f in findings],
             'changes':record['changes']}
-    try:new_review,new_reasons,new_issues=_check(piece,memory,frozen,repaired,new_claims,public,private,second=second)
+    try:new_review,new_reasons,new_issues=_check(piece,memory,frozen,repaired,new_claims,public,private,second=second,later=later)
     except (BudgetStop,orquestacion.CycleStopped) as exc:
         if isinstance(exc,orquestacion.CycleStopped) and str(exc)!='cost_cap':raise
         return unrepaired('sin_presupuesto','el texto reparado no se pudo verificar: presupuesto agotado',repaired_text=repaired)

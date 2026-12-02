@@ -16,6 +16,11 @@ Per agent, the case and the known outcome it is graded against:
 - lectores      ablation: the selection is re-run with and without the stored panel, and the difference is
                 compared with the run-to-run noise (with panel against the stored selection).
 - director      descriptive only: skipped and written days, pillar and modality against the metrics that exist.
+- memoria       only when asked (--agentes memoria): A/B of the piece's memory (EDITORIAL_MEMORIA_PIEZA, memoria_pieza.py).
+                Pieces that reached the selection: the redactor, the selection (on the stored variants and panel) and the
+                verifier (on the stored gate text) run twice with the same inputs, switch off and on; graded by schema
+                validity, the rules each text breaks, agreement of the selection's decision and of the verdict, text
+                similarity and the input tokens of each request (estimated). About 1.5 USD per piece (6 Opus calls).
 Graders are deterministic (agreement rates, schema validity, guard violations); there is no model judge. One
 would need its own explicit flag.
 
@@ -51,13 +56,14 @@ from .models import ActionProposal, AuditEvent, Contact, EditorialPiece, Library
 GO_LIVE=date(2026,11,6)  # the machine went live in production
 TARGET=(20,30)
 AGENTS=('verificador','comentarios','clasificador','lectores','director')
+OPTIONAL_AGENTS=('memoria',)  # never in the default run: only with --agentes memoria
 FIXED='fijas'  # evaluar --catalogo fijas: the fixed lists in code, whatever catalog is active
 JEV='jev'  # --modelo jev: the classifier judged by Jev (audit C3): the lead's risk questions plus a fit question
 LEAD_RISKS=('riesgo',)+lider.NETWORK_RISKS  # «riesgo»: the single question the lead asked until 14/11/2026, in stored reviews
 TOKEN_FACTOR=1.2  # Claude's tokenizer counts ~15–20% more than cl100k (audit, «Costos»)
 # Typical output tokens (thinking included) when the ledger has no history for the production purpose.
 DEFAULT_OUTPUT={'editorial-verificador':4000,'editorial-seleccion':5000,'editorial-reparacion':5000,'propose-comment':2000,
-                'network-classify':4000}
+                'network-classify':4000,'editorial-redactor':5000}
 REWRITTEN='Reescrito una vez por las reglas fijas'  # risk operador.propose_comment adds after its rules redraft
 FIT_CHECK=('encaja','min',0.6,'no encaja con el barrio')  # the follow threshold the lead used before R2
 CLASSIFY_BATCH=10  # as red.classify
@@ -168,7 +174,13 @@ def director_cases(run):
     return [{'id':str(p.id),'label':'escrito' if (p.brief or {}).get('decision')=='write' else 'saltado','piece':p}
             for p in run.pieces().exclude(brief={})]
 
-CASES={'verificador':verifier_cases,'comentarios':comment_cases,'clasificador':classifier_cases,'lectores':panel_cases,'director':director_cases}
+def memory_cases(run):
+    """Written pieces that reached the selection, with what the memory needs (their brief, variants and panel)."""
+    return [{'id':str(p.id),'label':(p.selection or {}).get('decision') or 'desconocida','piece':p}
+            for p in run.pieces().exclude(variants={}).exclude(panel={}).exclude(selection={}) if (p.brief or {}).get('decision')=='write']
+
+CASES={'verificador':verifier_cases,'comentarios':comment_cases,'clasificador':classifier_cases,'lectores':panel_cases,'director':director_cases,
+       'memoria':memory_cases}
 
 # --------------------------------------------------------------------------- requests (mirror the production calls)
 
@@ -182,7 +194,7 @@ def stage_request(run,name,payload,unit_ids=None):
     units,missing,_=run.context(unit_ids or default_units,budget)
     if missing:raise ValueError(f'Biblioteca no disponible para la etapa {name}.')
     if not units:raise ValueError(f'Sin unidades del curso para la etapa {name}.')
-    message=json.dumps(dict(payload,course_units=units),ensure_ascii=False,default=str)
+    message=editorial.stage_message(run.identity,payload,*editorial.stage_units(name,units))  # the same cacheable layout
     return {'system':system,'message':message,'max_tokens':max_tokens,'output_schema':schema,'effort':effort}
 
 def gate_input(piece):
@@ -201,6 +213,30 @@ def repair_request(run,piece,text,claims,findings):
 def selection_request(run,piece,panel=True):
     extra={'panel':piece.panel} if panel else {}
     return stage_request(run,'seleccion',dict(run.editorial_memory(),brief=_frozen(piece.brief),variants=piece.variants,**extra,sources=piece.signals))
+
+MEMORY_STAGES=('redactor','seleccion','verificador')
+
+def memory_requests(run,piece):
+    """{(stage, 'off'|'on'): request} of one piece with the same inputs, the piece's memory off and on. The director's
+    context is the piece's frozen one (its cycle); without it, every investigation counts as the piece's own (kept)."""
+    from . import memoria_pieza, medicion_contexto
+    context,_=medicion_contexto.stored_cycle(piece)
+    director=(context or {}).get('director_input') or {}
+    memory=run.editorial_memory();public=memory['public_facts'];frozen=_frozen(piece.brief);results=list(piece.research)
+    pieza=memoria_pieza.build(piece.brief,director,results,public)
+    text,claims=gate_input(piece)
+    writers=dict(memory,brief=frozen,sources=piece.signals)
+    if isinstance(piece.brief.get('molde'),dict):
+        from . import moldes
+        writers['molde_variante_a']=moldes.for_writer(piece.brief['molde'])
+    bases={'redactor':writers,'seleccion':dict(memory,brief=frozen,variants=piece.variants,panel=piece.panel,sources=piece.signals),
+           'verificador':editorial.verifier_payload(piece,memory,frozen,text,claims)}
+    units={'redactor':[piece.brief.get('approach')]+editorial.STAGES['redactor'][2]}
+    out={}
+    for stage,base in bases.items():
+        out[(stage,'off')]=stage_request(run,stage,editorial.stage_payload(stage,base,results),units.get(stage))
+        out[(stage,'on')]=stage_request(run,stage,memoria_pieza.payload(stage,base,pieza,results,public),units.get(stage))
+    return out
 
 def comment_request(run,post,revision=None):
     """operador._draft_comment without reading LinkedIn (existing_comments stays empty): instructions, voice and course
@@ -268,14 +304,14 @@ def max_tokens(request):
     return request.get('max_tokens') or int(os.environ.get('ANTHROPIC_MAX_TOKENS','8000'))
 
 def claude_usd(tokens,model,output):
-    """Estimate: every input token a cache write (1.25x) plus the typical output."""
+    """Estimate: every input token a cache write (1.25x, or 2x with ANTHROPIC_CACHE_TTL=1h) plus the typical output."""
     ip,op=providers.MODEL_PRICES[model]
-    return (Decimal(tokens)*ip*providers.CACHE_WRITE+Decimal(output)*op)/MILLION
+    return (Decimal(tokens)*ip*providers.cache_write_multiplier()+Decimal(output)*op)/MILLION
 
 def worst_usd(request,model):
     """What providers.claude reserves: every input token a cache write and the whole max_tokens."""
     ip,op=providers.MODEL_PRICES[model]
-    return (Decimal(input_tokens(request)+256)*ip*providers.CACHE_WRITE+Decimal(max_tokens(request))*op)/MILLION
+    return (Decimal(input_tokens(request)+256)*ip*providers.cache_write_multiplier()+Decimal(max_tokens(request))*op)/MILLION
 
 def jev_model():
     return os.environ.get('TYPESAFE_MODEL',providers.DEFAULT_TYPESAFE_MODEL)
@@ -296,7 +332,7 @@ def typical_outputs():
 
 def production_model(agent):
     if agent=='clasificador':return red.classifier_model()
-    stage={'verificador':'verificador','lectores':'seleccion'}.get(agent)
+    stage={'verificador':'verificador','lectores':'seleccion','memoria':'seleccion'}.get(agent)
     return (stage and editorial.stage_model(stage)) or providers.claude_model()
 
 def repair_model():
@@ -333,6 +369,8 @@ def planned_calls(run,agent,cases):
                 for i in range(0,len(cases),CLASSIFY_BATCH)]
     elif agent=='lectores':
         for c in cases:claude+=[('editorial-seleccion',selection_request(run,c['piece'],panel),None) for panel in (True,False)]
+    elif agent=='memoria':
+        for c in cases:claude+=[('editorial-'+stage,request,None) for (stage,_),request in memory_requests(run,c['piece']).items()]
     return [(p,r,fixed,input_tokens(r)) for p,r,fixed in claude],jev
 
 def estimate(run,agent,cases,outputs):
@@ -515,7 +553,26 @@ def grade_panel(results):
             'reglas_violadas_con_panel':rules_with,'reglas_violadas_sin_panel':rules_without,
             'esquema_valido':rate(not r['esquema'] for r in ok),'veredicto':verdict}
 
-GRADERS={'verificador':grade_verifier,'comentarios':grade_comments,'clasificador':grade_classifier,'lectores':grade_panel}
+def grade_memory(results):
+    """Switch off against on, same inputs. No noise baseline: a difference here also holds the run-to-run noise."""
+    ok=_ok(results)
+    tokens={mode:sum(r['tokens_entrada'][mode] for r in ok) for mode in ('off','on')}
+    rules={mode:sum(len(r['reglas'][mode]) for r in ok) for mode in ('off','on')}
+    if not ok:verdict='Sin casos evaluados.'
+    else:
+        agree=rate(r['seleccion_igual'] for r in ok)['pct'];verdicts=rate(r['veredicto_igual'] for r in ok)['pct']
+        holds=rules['on']<=rules['off'] and verdicts>=90 and not any(r['esquema']['on'] for r in ok)
+        verdict=('Con la memoria las reglas no empeoran y el verificador decide igual: candidata a activarse (mirar las diferencias de texto).'
+                 if holds else 'Con la memoria cambia algo que importa (reglas, veredicto o esquema): revisar los casos antes de activarla.')
+        if len(ok)<TARGET[0]:verdict=f'Orientativo (solo {len(ok)} casos, menos de {TARGET[0]}): '+verdict
+    return {'evaluados':len(ok),'errores':len(results)-len(ok),
+            'seleccion_igual':rate(r['seleccion_igual'] for r in ok),'veredicto_igual':rate(r['veredicto_igual'] for r in ok),
+            'similitud_variantes':mean(r['similitud']['variantes'] for r in ok),'similitud_texto_final':mean(r['similitud']['final'] for r in ok),
+            'reglas_violadas_sin_memoria':rules['off'],'reglas_violadas_con_memoria':rules['on'],
+            'esquema_valido':rate(not r['esquema']['off'] and not r['esquema']['on'] for r in ok),
+            'tokens_entrada_sin_memoria':tokens['off'],'tokens_entrada_con_memoria':tokens['on'],'veredicto':verdict}
+
+GRADERS={'verificador':grade_verifier,'comentarios':grade_comments,'clasificador':grade_classifier,'lectores':grade_panel,'memoria':grade_memory}
 
 # --------------------------------------------------------------------------- paid runs per agent
 
@@ -644,7 +701,23 @@ def run_panel(run,cases,model,results):
                 'esquema':(schema_errors(with_panel,editorial.SELECTION_SCHEMA)+schema_errors(without,editorial.SELECTION_SCHEMA))[:5]}
     _each(cases,results,one)
 
-RUNNERS={'verificador':run_verifier,'comentarios':run_comments,'clasificador':run_classifier,'lectores':run_panel}
+def run_memory(run,cases,model,results):
+    """The redactor, the selection and the verifier of each piece with the memory off and on (same inputs, same model)."""
+    schemas={'redactor':editorial.WRITER_SCHEMA,'seleccion':editorial.SELECTION_SCHEMA,'verificador':editorial.VERIFIER_SCHEMA}
+    def one(case):
+        requests=memory_requests(run,case['piece']);answers={key:run.claude('memoria',request,model) for key,request in requests.items()}
+        rules=lambda text:editorial.text_rules(text,run.public,run.private) if text else []
+        texts={mode:[(answers[('redactor',mode)].get(v) or {}).get('text') or '' for v in ('variant_a','variant_b')] for mode in ('off','on')}
+        final={mode:(answers[('seleccion',mode)].get('final_text') or '').strip() for mode in ('off','on')}
+        return {'seleccion_igual':answers[('seleccion','off')].get('decision')==answers[('seleccion','on')].get('decision'),
+                'veredicto_igual':answers[('verificador','off')].get('verdict')==answers[('verificador','on')].get('verdict'),
+                'similitud':{'variantes':mean(similarity(a,b) for a,b in zip(texts['off'],texts['on'])),'final':similarity(final['off'],final['on'])},
+                'reglas':{mode:[r for text in texts[mode]+[final[mode]] for r in rules(text)] for mode in ('off','on')},
+                'esquema':{mode:[e for stage in MEMORY_STAGES for e in schema_errors(answers[(stage,mode)],schemas[stage])][:5] for mode in ('off','on')},
+                'tokens_entrada':{mode:sum(input_tokens(requests[(stage,mode)]) for stage in MEMORY_STAGES) for mode in ('off','on')}}
+    _each(cases,results,one)
+
+RUNNERS={'verificador':run_verifier,'comentarios':run_comments,'clasificador':run_classifier,'lectores':run_panel,'memoria':run_memory}
 
 # --------------------------------------------------------------------------- director: descriptive
 
@@ -752,7 +825,7 @@ def evaluate(agents=AGENTS,since=None,limit=TARGET[1],models=(),execute=False,ma
     agents=list(agents);models=list(models)
     if catalog not in (None,FIXED) and not LibraryCatalog.objects.filter(version=catalog).exists():
         raise ValueError(f'No hay catálogo {catalog}: usa una versión cargada (manage.py catalogo estado) o «{FIXED}».')
-    unknown=set(agents)-set(AGENTS)
+    unknown=set(agents)-set(AGENTS)-set(OPTIONAL_AGENTS)
     if unknown:raise ValueError('Agentes desconocidos: '+', '.join(sorted(unknown)))
     if limit<1:raise ValueError('--limite debe ser al menos 1.')
     _check_models(models)
@@ -1478,7 +1551,8 @@ def _gap(entry):
         return 'objetivo cubierto' if not entry['faltan']['para_30'] else f'faltan {entry["faltan"]["para_30"]} para 30'
     return f'faltan {entry["faltan"]["para_20"]} para 20 y {entry["faltan"]["para_30"]} para 30'
 
-METRIC_LABELS={'acuerdo_compuerta':'acuerdo de la compuerta (reglas, verificador y reparación)',
+METRIC_LABELS={'seleccion_igual':'la selección decide igual con y sin memoria','veredicto_igual':'el verificador decide igual con y sin memoria',
+               'acuerdo_compuerta':'acuerdo de la compuerta (reglas, verificador y reparación)',
                'acuerdo_modelo':'acuerdo del verificador solo (antes de reparar)',
                'pasa_la_compuerta':'pasa reglas y líder','saltados':'saltados','viola_reglas':'viola reglas','lider_aprueba':'el líder aprueba',
                'acuerdo_con_el_desenlace':'acuerdo con el desenlace','acuerdo_encaje':'acuerdo de encaje','acuerdo_linea_base':'línea base',
@@ -1517,7 +1591,8 @@ def render(report):
             for key in ('matriz_compuerta','matriz'):
                 if key in metrics:out.append(f'    matriz: {_labels(metrics[key])}')
             for key in ('paradas_por_reglas','reparaciones','bloqueadas_antes_pasan_ahora','pasan_con_observaciones','reescritos','mejoras','regresiones','sin_resultado','similitud_con_y_sin_panel','similitud_ruido',
-                        'reglas_violadas_con_panel','reglas_violadas_sin_panel'):
+                        'reglas_violadas_con_panel','reglas_violadas_sin_panel','similitud_variantes','similitud_texto_final',
+                        'reglas_violadas_sin_memoria','reglas_violadas_con_memoria','tokens_entrada_sin_memoria','tokens_entrada_con_memoria'):
                 if key in metrics:out.append(f'    {key.replace("_"," ")}: {metrics[key]}')
             if 'veredicto' in metrics:out.append(f'    {metrics["veredicto"]}')
         out.append('')

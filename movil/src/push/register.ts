@@ -46,9 +46,20 @@ export function pushUnavailableReason(): PushUnavailable | null {
   return null;
 }
 
-/** «Pixel 8 de Gustavo» or the model; the backend shows it in the device list. */
+/**
+ * What iOS 16 and later answer as Device.deviceName without Apple's user-assigned-device-name entitlement: the
+ * family, never the name she gave her phone.
+ */
+const GENERIC_IOS_NAMES = new Set(['iPhone', 'iPad', 'iPod touch']);
+
+/**
+ * «Pixel 8 de Gustavo» or the model; the backend shows it in the device list (login and push). On iOS the name is
+ * just «iPhone», so the model («iPhone 15 Pro») tells two iPhones apart.
+ */
 export function deviceName(): string {
-  return Device.deviceName || [Device.manufacturer, Device.modelName].filter(Boolean).join(' ') || `0ff1ce ${Platform.OS}`;
+  const own = Device.deviceName;
+  if (Platform.OS === 'ios' && (!own || GENERIC_IOS_NAMES.has(own)) && Device.modelName) return Device.modelName;
+  return own || [Device.manufacturer, Device.modelName].filter(Boolean).join(' ') || `0ff1ce ${Platform.OS}`;
 }
 
 /** Asks for permission (the OS prompt), gets the Expo token and registers it with the backend. */
