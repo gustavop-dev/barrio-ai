@@ -2,8 +2,8 @@
 
 Cómo se compila e instala la app nativa de 0ff1ce, a qué servidor se conecta, qué permisos pide y qué falta para que todo funcione en un teléfono real.
 
-- **Código:** `movil/eas.json`, `movil/app.json`, `movil/src/api/config.ts`, `movil/src/api/transport.ts`, `movil/src/api/token.ts`, `movil/package.json`, `movil/jest.config.js`; CI `.github/workflows/barrio-ai.yml` (trabajo `movil`) y `.github/workflows/eas-update.yml`.
-- **Documentación:** [`movil/README.md`](../../movil/README.md), [`movil/AGENTS.md`](../../movil/AGENTS.md), [`app-movil-backend.md`](../../agentes-linkedin/infra/docs/app-movil-backend.md).
+- **Código:** `movil/eas.json`, `movil/app.json`, `movil/app.config.js`, `movil/src/api/config.ts`, `movil/src/api/transport.ts`, `movil/src/api/token.ts`, `movil/package.json`, `movil/jest.config.js`; CI `.github/workflows/barrio-ai.yml` (trabajo `movil`), `.github/workflows/eas-update.yml` y `.github/workflows/eas-ios.yml`.
+- **Documentación:** [`movil/README.md`](../../movil/README.md), [`movil/AGENTS.md`](../../movil/AGENTS.md), [`docs/testflight.md`](../testflight.md), [`app-movil-backend.md`](../../agentes-linkedin/infra/docs/app-movil-backend.md).
 
 ## Resumen
 
@@ -17,7 +17,7 @@ Cómo se compila e instala la app nativa de 0ff1ce, a qué servidor se conecta, 
 | [APP-06](#app-06) | Probar con Expo Go | app | funciona |
 | [APP-07](#app-07) | Build de desarrollo | app | no implementado |
 | [APP-08](#app-08) | Mensajes de error de red en español | app | funciona |
-| [APP-09](#app-09) | App para iPhone | app | no implementado |
+| [APP-09](#app-09) | App para iPhone (TestFlight) | app | implementado; falta la cuenta de Apple |
 | [APP-10](#app-10) | Comprobaciones automáticas de la app | app | funciona |
 | [APP-11](#app-11) | Actualizaciones OTA sin reinstalar | app | funciona |
 
@@ -131,16 +131,44 @@ Cómo se compila e instala la app nativa de 0ff1ce, a qué servidor se conecta, 
 - **Brechas código/docs:** —
 - **Cobertura QA:** APP-08.3 en `movil/.maestro/01-entrada.yaml` (sin conexión, la entrada en español, nunca «fetch failed») · APP-08.1–3 en `movil/src/api/transport.test.ts` (FetchError → NetworkError) · APP-08.4 en `movil/.maestro/02-navegacion.yaml` · 2026-11-08 · pasa
 
-### APP-09 · App para iPhone <a id="app-09"></a>
+### APP-09 · App para iPhone (TestFlight) <a id="app-09"></a>
 
 - **Dónde:** app
-- **Estado:** no implementado
-- **Qué hace para Gustavo:** tendría la app también en su iPhone, «del mismo código», como anuncia el README.
-- **Código:** no existe la configuración. `app.json` solo tiene `ios.supportsTablet: false`, sin `bundleIdentifier`; `eas.json` no tiene ajustes de iOS.
+- **Estado:** implementado; sin compilar todavía, porque falta la cuenta del Apple Developer Program del dueño ([`docs/testflight.md`](../testflight.md)).
+- **Qué hace para Gustavo:** tiene 0ff1ce en su iPhone y en los del equipo por TestFlight, del mismo código que el APK, con las mismas actualizaciones OTA y los avisos push por APNs.
+- **Código:**
+  - `movil/app.config.js` (`withIos`, solo con `OFFICE_IOS=1`): `bundleIdentifier` leído de `eas.json`, `usesNonExemptEncryption: false`, `CFBundleAllowMixedLocalizations`, y en iOS sin el modo de audio en segundo plano ni el texto de Face ID.
+  - `movil/eas.json`: `build.*.ios.env.OFFICE_IOS`; `preview.ios` con `distribution: store`, `environment: preview` y `autoIncrement`; `submit.production.ios` con `bundleIdentifier` y `language`, y `submit.preview`.
+  - `.github/workflows/eas-ios.yml`: build y envío a TestFlight, a mano.
+  - `.github/workflows/eas-update.yml`: el paso de iOS, con la variable `ASC_APP_ID`.
+  - `movil/src/push/register.ts` (`deviceName`): el modelo del iPhone.
+  - `movil/src/capture/recorder.tsx` (`PLAYBACK_MODE`).
+  - `movil/src/turno/TuTurnoScreen.tsx` (`automaticallyAdjustKeyboardInsets`).
+- **Depende de:**
+  - la cuenta del Apple Developer Program;
+  - el primer build y el primer envío, interactivos, hechos por el dueño;
+  - el secreto `EXPO_TOKEN` y la variable del repositorio `ASC_APP_ID`.
 - **Criterios de aceptación:**
-  1. **Dado** la configuración de iOS, **cuando** se compila con EAS, **entonces** produce una build instalable en el iPhone de Gustavo.
-  2. **Dado** esa build, **cuando** la usa, **entonces** cumple las mismas fichas que la app de Android, incluidos los avisos push por APNs.
-- **Brechas código/docs:** `movil/README.md`: «iOS saldrá más adelante del mismo código».
+  1. **Dado** la configuración evaluada sin `OFFICE_IOS` (builds y OTA de Android, QA), **cuando** se calcula, **entonces** es `app.json` tal cual y el fingerprint de Android no cambia. Los APK instalados siguen recibiendo OTA.
+  2. **Dado** el perfil `preview` de iOS, **cuando** el dueño lanza «iOS a TestFlight (a mano)», **entonces** EAS compila una build de tienda con el canal `preview` y un número de build mayor que el anterior. Luego la envía a TestFlight sin preguntar por el cifrado.
+  3. **Dado** que falta `EXPO_TOKEN` o `ASC_APP_ID`, **cuando** se lanza ese workflow, **entonces** termina en rojo sin llamar a EAS y dice «Faltan credenciales de iOS» y cuál falta.
+  4. **Dado** una persona en el grupo interno de TestFlight, **cuando** Apple termina de procesar la build, **entonces** puede instalar 0ff1ce desde TestFlight, sin revisión de Apple.
+  5. **Dado** la variable `ASC_APP_ID` y un push a `main` que cambia la app, **cuando** corre «Actualización OTA (preview)», **entonces** publica también para iOS, con `OFFICE_IOS=1`, y el iPhone la recibe al abrir la app.
+  6. **Dado** un iPhone con sesión y avisos permitidos, **cuando** se registra, **entonces** envía su token de Expo con el nombre de su modelo («iPhone 15 Pro», no «iPhone») y recibe los avisos por APNs. No crea ningún canal de Android.
+  7. **Dado** el interruptor de silencio del iPhone activado, **cuando** se reproduce un audio en la app, **entonces** se oye, igual que en Android.
+  8. **Dado** Tu turno con el teclado abierto en una respuesta, **cuando** escribe, **entonces** el campo queda a la vista por encima del teclado.
+- **Brechas código/docs:**
+  - Todavía no hay ninguna build de iOS.
+  - Solo se puede comprobar en un iPhone real:
+    - los avisos push;
+    - la vista remota de LinkedIn en el navegador de la app;
+    - el teclado en Tu turno y en Ajustes › Mi perfil;
+    - las áreas seguras;
+    - la grabación con interrupciones (una llamada);
+    - la cámara y las fotos HEIC.
+  - Tampoco está comprobado que el fingerprint de iOS calculado en Linux para las OTA coincida con el del build (`eas fingerprint:compare`).
+  - La QA (`qa-movil.yml`) solo compila Android.
+  - APP-09.1 y APP-09.6–7 tienen pruebas de Jest: `src/appConfig.test.ts`, `src/push/push.test.ts` y `src/capture/recorder.test.tsx`.
 - **Cobertura QA:** pendiente
 
 ### APP-10 · Comprobaciones automáticas de la app <a id="app-10"></a>
@@ -163,7 +191,7 @@ Cómo se compila e instala la app nativa de 0ff1ce, a qué servidor se conecta, 
 - **Dónde:** app
 - **Estado:** funciona
 - **Qué hace para Gustavo:** los cambios de pantallas, textos y lógica llegan solos a la app instalada, sin compilar ni reinstalar el APK. Solo los cambios nativos piden un APK nuevo.
-- **Código:** `expo-updates` en `movil/package.json`; `movil/app.json` (`updates.url: https://u.expo.dev/704ea73a-9382-4918-b361-ea6d83bd582e`, `runtimeVersion: { policy: "fingerprint" }`); `movil/eas.json` (`channel: preview` y `channel: production`); `.github/workflows/eas-update.yml` (`eas update --branch preview --environment preview --platform android`).
+- **Código:** `expo-updates` en `movil/package.json`; `movil/app.json` (`updates.url: https://u.expo.dev/704ea73a-9382-4918-b361-ea6d83bd582e`, `runtimeVersion: { policy: "fingerprint" }`); `movil/eas.json` (`channel: preview` y `channel: production`); `.github/workflows/eas-update.yml` (`eas update --branch preview --environment preview --platform android`, y lo mismo con `--platform ios` y `OFFICE_IOS=1` cuando existe la variable `ASC_APP_ID`: [APP-09](#app-09)).
 - **Depende de:** el secreto `EXPO_TOKEN` del repositorio y un APK compilado con este código. Los APK anteriores no tienen `expo-updates` y no reciben nada.
 - **Criterios de aceptación:**
   1. **Dado** un APK del perfil `preview`, **cuando** se compila, **entonces** lleva el canal `preview` y una `runtimeVersion` calculada con la política `fingerprint`. Uno del perfil `production` lleva el canal `production`.

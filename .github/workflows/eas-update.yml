@@ -8,6 +8,11 @@ name: Actualización OTA (preview)
 # (types, lint, tests) on this commit first, and `eas update` bundles the app like `expo export`.
 # Without the EXPO_TOKEN secret it skips with a notice and succeeds.
 #
+# iOS gets the same update once the owner has an iOS build in TestFlight (docs/testflight.md): the step runs only when
+# the repository variable ASC_APP_ID exists, which the owner sets right after the first iOS submission. It evaluates the
+# config with OFFICE_IOS=1, as the iOS build profiles do, so the update's runtime version is the iOS build's fingerprint
+# (movil/app.config.js). The Android step does not set it and publishes exactly as before.
+#
 # It never publishes before the server it talks to: if any backend change (agentes-linkedin/, not docs)
 # lies between the commit the server runs and this one, the app would reach phones first and the server
 # would silently ignore the new fields. So it asks https://office.projectapp.co/health which commit is
@@ -109,7 +114,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         # --environment is required since SDK 55: it picks the EAS environment variables (none today;
         # EXPO_PUBLIC_API_URL falls back to https://office.projectapp.co in src/api/config.ts). The
-        # `env` of eas.json build profiles does not apply to updates. Android only: there is no iOS build.
+        # `env` of eas.json build profiles does not apply to updates. Android here; iOS in the next step.
         run: |
           SUBJECT="$(git log -1 --format=%s)"
           npx eas-cli@latest update --branch preview --environment preview --platform android \
@@ -119,3 +124,15 @@ jobs:
             echo ""
             echo "Rama \`preview\`, Android: «$SUBJECT» (\`${GITHUB_SHA::7}\`). Llega a los APK del perfil \`preview\` con el mismo fingerprint al abrirlos."
           } >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.token.outputs.present == 'true' && steps.deploy.outputs.wait != 'true' && vars.ASC_APP_ID != ''
+        name: Publicar en la rama preview (iOS)
+        working-directory: movil
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          # The iOS fields of app.config.js, as in the iOS build profiles of eas.json: same config, same fingerprint.
+          OFFICE_IOS: '1'
+        run: |
+          SUBJECT="$(git log -1 --format=%s)"
+          npx eas-cli@latest update --branch preview --environment preview --platform ios \
+            --non-interactive --message "$SUBJECT"
+          echo "Rama \`preview\`, iOS: la misma actualización para las builds de TestFlight del perfil \`preview\` con el mismo fingerprint." >> "$GITHUB_STEP_SUMMARY"

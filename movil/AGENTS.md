@@ -46,6 +46,8 @@ Docs: https://docs.expo.dev/eas/index.md
 
 OTA updates are on: `expo-updates`, `runtimeVersion` policy `fingerprint`, channels `preview` and `production` in `eas.json`, and `.github/workflows/eas-update.yml` publishes the `preview` branch on every push to main that touches `movil/` or `compartido/`; when the push carries backend changes the server does not run yet, it first waits for the deploy (it polls `/health`, whose `revision` is the deployed commit). A JavaScript change reaches installed APKs by itself. A native change (adding, removing or upgrading a module with native code, a new config plugin, or native fields in `app.json`) changes the fingerprint and only reaches users with a new APK: say so in the PR. Never run `eas build` or `eas update` yourself unless asked. Details: README, «Actualizaciones OTA».
 
+iOS (TestFlight): its config lives in `app.config.js` behind `OFFICE_IOS=1`, which only the iOS profiles of `eas.json` (`build.*.ios.env`) and the iOS step of `eas-update.yml` set. The fingerprint hashes the whole evaluated config, `ios` included, on both platforms: never add iOS fields to `app.json`, and never set `OFFICE_IOS` for an Android build or update, or the installed APKs stop getting OTAs. `src/appConfig.test.ts` guards this. Details: README, «iPhone (TestFlight)»; owner's steps: `docs/testflight.md`.
+
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
