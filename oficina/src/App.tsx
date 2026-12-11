@@ -19,6 +19,7 @@ import { TuTurno } from './pages/TuTurno';
 import { MapaEquipo } from './pages/MapaEquipo';
 import { NoEncontrada } from './pages/NoEncontrada';
 import { useRecordNavigation } from './lib/navTrail';
+import { useReloadOnNavigation } from './pwa/updates';
 
 /** Old piece URLs (push notifications open /editorial/<id>) go to the piece detail. */
 function PieceRedirect() {
@@ -44,6 +45,7 @@ function AccionesRedirect() {
 
 export function AppRoutes() {
   useRecordNavigation();
+  useReloadOnNavigation();
   return (
     <Routes>
       <Route path="/login" element={<Login />} />

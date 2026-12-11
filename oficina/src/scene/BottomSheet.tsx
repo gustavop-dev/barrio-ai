@@ -63,6 +63,7 @@ export function BottomSheet({ labelledBy, onClose, children, sheetRef }: BottomS
         if (sheetRef) sheetRef.current = node;
       }}
       className={offset ? 'of-sheet dragging' : 'of-sheet'}
+      data-no-pull
       role="dialog"
       aria-modal="false"
       aria-labelledby={labelledBy}

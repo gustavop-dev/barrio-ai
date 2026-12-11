@@ -8,6 +8,7 @@ import { rememberOpenSession, useSession } from '../auth/session';
 import { IconEye, IconEyeOff } from '../components/icons';
 import { errorMessage } from '../components/ui/ErrorRetry';
 import { usePageTitle } from '../components/ui/Page';
+import { InstallHint } from '../push/PushNotes';
 
 /** Only same-app paths are accepted as a destination after login. */
 export function safeNext(value: string | null): string {
@@ -119,6 +120,7 @@ export function Login() {
             <h1 className="page-title">Entrar</h1>
             <p className="page-subtitle">Usa tu usuario y contraseña de Django.</p>
           </div>
+          <InstallHint />
 
           {problem === 'credentials' ? (
             <p className="login-alert" role="alert">

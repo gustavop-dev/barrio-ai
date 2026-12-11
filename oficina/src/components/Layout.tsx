@@ -19,7 +19,9 @@ import {
   IconResultados,
   IconTuTurno,
 } from './icons';
+import { InstallHint, PushPrompt, usePushBridge } from '../push/PushNotes';
 import { BackLink } from './ui/BackLink';
+import { PullToRefresh } from './ui/PullToRefresh';
 import { EXTERNAL_HINT_ID } from './ui/ExternalLink';
 import { turnoAnchor } from '../../../compartido/src/logic/turno';
 
@@ -336,7 +338,9 @@ function Shell() {
   const location = useLocation();
   const { back } = useContext(ShellContext);
   const turn = useTurnCount();
+  const session = useSession();
   useScrollMemory();
+  usePushBridge(Boolean(session.data?.user));
   const topBack = back ?? defaultBack(location.pathname);
 
   return (
@@ -350,8 +354,13 @@ function Shell() {
           <TopBar turn={turn} back={topBack} />
           <PauseBanner />
           <OfflineStrip />
+          <PullToRefresh />
         </div>
         <main id="contenido" className="shell-content" tabIndex={-1}>
+          <div className="shell-notes">
+            <InstallHint />
+            <PushPrompt />
+          </div>
           <Outlet />
         </main>
       </div>
