@@ -1,34 +1,50 @@
-import { ProfileProposal } from './ProfileProposal';
-import { ReferentDecision } from './ReferentDecision';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+// A Tu turno card: type, priority, deadline, who asks, title, what it rests on, actions and «Creada hace X». The rules
+// (labels, summary, which actions ask first, what they POST, the toasts, the swipes) are shared with the app in
+// compartido/src/logic/turnoCard.ts.
+//
+// On the phone (as in the app, Gustavo 11/11/2026) a card says what it is about in a title of up to three lines and a
+// two-line summary; what it rests on is one «Ver más» away, and its buttons stay in view. A finger swipes it: right
+// runs its primary action, left is «Más tarde» on a question. On the desktop everything is open.
+// Once the backend confirms, the button that resolved it turns into a check and the card leaves (exits.ts).
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useTurnoAction } from '../../api/hooks';
-import type { TurnoAction, TurnoCard, TurnoCardType, TurnoOpportunity, TurnoPriority } from '../../api/types';
+import { usePostponePregunta, useTurnoAction } from '../../api/hooks';
+import type { TurnoAction, TurnoCard, TurnoOpportunity, TurnoPriority } from '../../api/types';
 import { turnoAnchor } from '../../components/Layout';
-import { APPROVED_MESSAGE } from '../calendario/events';
-import { IconAviso, IconCalendario, IconCheck, IconConversacion, IconPerfil, IconPregunta, IconResultados } from '../../components/icons';
+import { IconAviso, IconCalendario, IconCheck, IconChevronDown, IconConversacion, IconPerfil, IconPregunta, IconResultados } from '../../components/icons';
 import { AgentPortrait, Avatar, Badge, Button, ButtonLink, ConfirmModal, CopyButton, ErrorRetry, ExternalLink, isHttps, LabelChip, useToast } from '../../components/ui';
 import { CONTACT_MODALITY_LABEL, CONTACT_ROLE_LABEL, labelOf } from '../../lib/format';
+import { PHONE_LAYOUT, useMedia } from '../../lib/media';
+import { APPROVE_HINT, evidenceLines, metricName } from '../../../../compartido/src/logic/revisionMensual';
+import {
+  cardSummary,
+  cardTitle,
+  hasDetails,
+  lastInbound,
+  modalFor,
+  noticeText,
+  orderedActions,
+  successMessage,
+  swipeIntents,
+  TYPE_LABEL,
+  typeTone,
+  withNote,
+  type SwipeIntent,
+} from '../../../../compartido/src/logic/turnoCard';
 import { messageText } from '../personas/ConversationBlock';
 import { OportunidadForm } from '../personas/OportunidadForm';
-import { approvalNoteLabel, createdText, dayAndTime, deadlineInfo, extras, longDate, PRIORITY_LABEL, PROVISIONAL_VOICE_LABEL, provisionalVoice } from './model';
+import { DoneButton } from './DoneButton';
+import { buttonKey, useTurnoExitsApi, type CardExit } from './exits';
+import { approvalNoteLabel, clock, createdText, dayAndTime, deadlineInfo, extras, longDate, PRIORITY_LABEL, PROVISIONAL_VOICE_LABEL, provisionalVoice } from './model';
+import { OpportunitySheet } from './OpportunitySheet';
+import { ProfileProposal } from './ProfileProposal';
 import { QuestionForm } from './QuestionForm';
+import { ReferentDecision, ReferentDetails } from './ReferentDecision';
+import type { SwipeSide } from './swipe';
+import { SwipeableCard } from './SwipeableCard';
 import type { ObserveCard } from './useSeenCards';
 
-const TYPE_LABEL: Record<TurnoCardType, string> = {
-  referente: 'Referentes del mes',
-  experimento: 'Experimento',
-  aviso: 'Aviso',
-  pregunta: 'Pregunta',
-  perfil: 'Perfil',
-  conversacion: 'Conversación',
-  mensaje: 'Mensaje sugerido',
-  fecha: 'Fecha pedida',
-  resumen: 'Resumen semanal',
-  aprobacion: 'Aprobación',
-};
-
-const TYPE_ICON: Record<TurnoCardType, typeof IconAviso> = {
+const TYPE_ICON: Record<TurnoCard['type'], typeof IconAviso> = {
   referente: IconAviso,
   experimento: IconAviso,
   aviso: IconAviso,
@@ -39,148 +55,88 @@ const TYPE_ICON: Record<TurnoCardType, typeof IconAviso> = {
   fecha: IconCalendario,
   resumen: IconResultados,
   aprobacion: IconCheck,
+  cambio_estrategia: IconResultados,
 };
-
-/** Colour of the type label: alerta for urgent notices, info for questions and conversations, hondo for profile tasks. */
-function typeTone(card: TurnoCard, priority: TurnoPriority | null): string {
-  if (!priority) return 'suave';
-  if (card.type === 'aviso') return priority === 'urgente' ? 'alerta' : 'suave';
-  if (card.type === 'perfil' || card.type === 'aprobacion') return 'hondo';
-  return 'info';
-}
-
-/** «Comprueba si salió tu comentario» for an uncertain action; the backend's title otherwise. */
-const UNCERTAIN_TITLE: Record<string, string> = {
-  'INT-03': 'Comprueba si salió tu comentario',
-  'INT-04': 'Comprueba si salió tu respuesta',
-  'INT-02': 'Comprueba si salió tu reacción',
-  'CONT-09': 'Comprueba si salió tu publicación',
-  'RED-01': 'Comprueba si se aplicó el seguimiento',
-  'RED-02': 'Comprueba si salió tu invitación',
-  'RED-04': 'Comprueba si se aceptó la invitación',
-};
-
-function cardTitle(card: TurnoCard): string {
-  if (card.question?.question) return card.question.question;
-  if (card.attempt && UNCERTAIN_TITLE[card.attempt.capability]) return UNCERTAIN_TITLE[card.attempt.capability]!;
-  return card.title;
-}
-
-// ---------------------------------------------------------------- actions
 
 /** A view of the office («/resultados#resumen»): navigates inside the app. API routes (the LinkedIn OAuth start) stay full navigations. */
 const isInApp = (href: string) => href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/api/');
-const isMachineResume = (action: TurnoAction) => action.endpoint === '/api/v1/operador/control' && action.body?.paused === false;
-const isResolve = (action: TurnoAction) => Boolean(action.endpoint?.endsWith('/resolve'));
-const isConversationClose = (action: TurnoAction) => Boolean(action.endpoint?.startsWith('/api/v1/conversaciones/') && action.endpoint.endsWith('/cerrar'));
-const isMessageClose = (action: TurnoAction) => Boolean(action.endpoint?.startsWith('/api/v1/respuestas/') && action.endpoint.endsWith('/mensaje'));
-const isApprove = (action: TurnoAction) => Boolean(action.endpoint?.startsWith('/api/v1/operador/actions/') && action.endpoint.endsWith('/approve'));
-const isReject = (action: TurnoAction) => Boolean(action.endpoint?.startsWith('/api/v1/operador/actions/') && action.endpoint.endsWith('/reject'));
 
-function successMessage(action: TurnoAction): string {
-  if (isResolve(action)) return action.body?.outcome === 'failed' ? 'Anotado: no se aplicó' : 'Anotado: se aplicó';
-  if (isConversationClose(action)) return action.body?.how === 'no_responder' ? 'Anotado: no responderás' : 'Anotado: respondiste';
-  if (isMessageClose(action)) return action.body?.how === 'no' ? 'Anotado: no le escribirás' : 'Anotado: le escribiste';
-  if (isApprove(action)) return APPROVED_MESSAGE;
-  if (isReject(action)) return 'Vetada';
-  if (isMachineResume(action)) return 'Máquina reanudada';
-  if (action.endpoint?.endsWith('/pause') && action.body?.paused === false) return 'Cuenta reanudada';
-  if (action.endpoint?.startsWith('/api/v1/resultados/resumen-semanal/') && action.endpoint.endsWith('/descartar')) return 'Resumen descartado';
-  return 'Hecho';
-}
+// ---------------------------------------------------------------- actions
 
-interface ModalSpec {
-  title: string;
-  text: ReactNode;
-  note: 'required' | 'optional';
-  noteLabel: string;
-  placeholder?: string;
-}
-
-/** Which actions ask first: a required note (uncertain actions and any `note_required`) or the optional reason to resume. */
-function modalFor(action: TurnoAction): ModalSpec | null {
-  if (isReject(action)) {
-    return {
-      title: 'Vetar la acción',
-      text: 'No saldrá. Vetar una acción de red descarta a esa persona para siempre: el equipo no la volverá a proponer.',
-      note: 'required',
-      noteLabel: 'Nota',
-      placeholder: 'Por qué no debe salir',
-    };
-  }
-  if (isResolve(action) && action.note_required) {
-    const applied = action.body?.outcome !== 'failed';
-    return {
-      title: applied ? 'Confirmar que se aplicó' : 'Confirmar que no se aplicó',
-      text: applied ? 'La acción queda como hecha en LinkedIn.' : 'La acción queda como no aplicada.',
-      note: 'required',
-      noteLabel: 'Qué comprobaste',
-      placeholder: applied ? 'Por ejemplo: el comentario aparece en el post.' : 'Por ejemplo: no aparece en el post ni en mi actividad.',
-    };
-  }
-  if (action.note_required) return { title: action.label, text: null, note: 'required', noteLabel: 'Nota' };
-  if (action.note_optional) {
-    return {
-      title: action.label,
-      text: isConversationClose(action)
-        ? 'La tarjeta sale de la Bandeja hasta que te vuelva a escribir. Nadie le responde por ti.'
-        : isMessageClose(action)
-          ? 'La tarjeta sale de la Bandeja. Nadie le escribe por ti.'
-          : null,
-      note: 'optional',
-      noteLabel: 'Motivo',
-    };
-  }
-  if (isMachineResume(action)) {
-    return { title: 'Reanudar la máquina', text: 'El equipo vuelve a trabajar dentro de la ventana horaria y los topes.', note: 'optional', noteLabel: 'Motivo' };
-  }
-  return null;
-}
-
-/** The card's actions: POSTs through useTurnoAction (with their modal when they need one) and `href` as full navigations. */
-function CardActions({ card }: { card: TurnoCard }) {
+/** Runs card actions: the POST (with its modal when it needs one), the toast and the exit. Shared by the buttons and the swipe. */
+function useActionRunner(card: TurnoCard) {
   const toast = useToast();
   const run = useTurnoAction();
+  const exits = useTurnoExitsApi();
   const [asking, setAsking] = useState<TurnoAction | null>(null);
   const [running, setRunning] = useState<TurnoAction | null>(null);
-  const [opportunity, setOpportunity] = useState<TurnoOpportunity | null>(null);
-  const actions = card.actions ?? [];
-  if (!actions.length) return null;
 
-  const execute = async (action: TurnoAction, note?: string) => {
+  /** Resolves true when the card leaves the list. `flown`: a swipe already took it off screen (no check in the button). */
+  const execute = async (action: TurnoAction, note = '', flown = false): Promise<boolean> => {
     setRunning(action);
+    exits.begin(card.id);
     try {
-      // The machine takes its optional reason as `reason`, not `note`.
-      if (isMachineResume(action)) await run.mutateAsync({ action: { ...action, body: { ...action.body, ...(note ? { reason: note } : {}) } } });
-      else await run.mutateAsync({ action, note });
+      await run.mutateAsync(withNote(action, note));
       setAsking(null);
       toast.show(successMessage(action));
+      // An adjustment, or an experiment that still needs its other approval: the card stays.
+      if (action.body?.decision === 'adjust' || (card.referent_experiment && action.body?.decision === 'approve')) {
+        exits.cancel(card.id);
+        return false;
+      }
+      return exits.resolve(card.id, { kind: 'done', lead: flown ? 'flown' : 'check', by: buttonKey.action(action.label) });
     } catch {
       // Shown in the modal, or under the buttons.
+      exits.cancel(card.id);
+      return false;
     } finally {
       setRunning(null);
     }
   };
 
-  const primaryIndex = Math.max(
-    0,
-    actions.findIndex((action) => action.primary),
-  );
-  const ordered = [actions[primaryIndex]!, ...actions.filter((_, index) => index !== primaryIndex)];
+  /** Tap or swipe: ask first when the action needs a note, a text or a confirmation. */
+  const start = async (action: TurnoAction, flown = false): Promise<boolean> => {
+    run.reset();
+    if (modalFor(action, card)) {
+      setAsking(action);
+      return false;
+    }
+    return execute(action, '', flown);
+  };
+
+  return { run, asking, setAsking, running, execute, start };
+}
+
+type Runner = ReturnType<typeof useActionRunner>;
+
+interface CardActionsProps {
+  card: TurnoCard;
+  runner: Runner;
+  onOpportunity: (prefill: TurnoOpportunity) => void;
+  /** The button that resolved the card (`buttonKey`): it shows the check. */
+  resolvedBy: string | null;
+}
+
+/** The card's actions: POSTs (with their modal when they need one), in-app links and full navigations. */
+function CardActions({ card, runner, onOpportunity, resolvedBy }: CardActionsProps) {
+  const ordered = orderedActions(card.actions ?? []);
+  if (!ordered.length) return null;
   const [first, second, ...rest] = ordered;
 
   const render = (action: TurnoAction, variant: 'primary' | 'secondary' | 'ghost') => {
+    const block = variant !== 'ghost';
+    if (resolvedBy === buttonKey.action(action.label)) return <DoneButton key={action.label} label={action.label} block={block} />;
     if (action.opportunity) {
       const prefill = action.opportunity;
       return (
-        <Button key={action.label} variant={variant} block={variant !== 'ghost'} onClick={() => setOpportunity(prefill)}>
+        <Button key={action.label} variant={variant} block={block} onClick={() => onOpportunity(prefill)}>
           {action.label}
         </Button>
       );
     }
     if (action.href && isInApp(action.href)) {
       return (
-        <ButtonLink key={action.label} to={action.href} variant={variant} block={variant !== 'ghost'}>
+        <ButtonLink key={action.label} to={action.href} variant={variant} block={block}>
           {action.label}
         </ButtonLink>
       );
@@ -188,140 +144,164 @@ function CardActions({ card }: { card: TurnoCard }) {
     if (action.href) {
       const external = isHttps(action.href);
       return (
-        <ButtonLink
-          key={action.label}
-          href={action.href}
-          variant={variant}
-          block={variant !== 'ghost'}
-          {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-        >
+        <ButtonLink key={action.label} href={action.href} variant={variant} block={block} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
           {action.label}
         </ButtonLink>
       );
     }
-    const spec = modalFor(action);
+    const spec = modalFor(action, card);
     return (
       <Button
         key={action.label}
         variant={variant}
-        block={variant !== 'ghost'}
-        disabled={run.isPending}
-        loading={running === action && !spec}
-        onClick={() => {
-          run.reset();
-          if (spec) setAsking(action);
-          else void execute(action);
-        }}
+        block={block}
+        disabled={runner.run.isPending}
+        loading={runner.running === action && !spec}
+        onClick={() => void runner.start(action)}
       >
         {action.label}
       </Button>
     );
   };
 
-  const spec = asking ? modalFor(asking) : null;
   return (
     <div className="turno-actions">
       {first ? render(first, first.primary ? 'primary' : 'secondary') : null}
       {second ? render(second, 'secondary') : null}
       {rest.length ? <div className="turno-ghosts">{rest.map((action) => render(action, 'ghost'))}</div> : null}
-      {!asking ? <ErrorRetry error={run.error} /> : null}
-      {asking && spec ? (
-        <ConfirmModal
-          title={spec.title}
-          confirmLabel={asking.label}
-          note={spec.note}
-          noteLabel={spec.noteLabel}
-          notePlaceholder={spec.placeholder}
-          busy={run.isPending}
-          error={run.error}
-          onConfirm={(note) => void execute(asking, note)}
-          onClose={() => {
-            run.reset();
-            setAsking(null);
-          }}
-        >
-          {spec.text ? <p>{spec.text}</p> : null}
-        </ConfirmModal>
-      ) : null}
-      {opportunity ? (
-        <OportunidadForm
-          person={{ id: opportunity.contact, display_name: opportunity.display_name, headline: opportunity.headline, modality: opportunity.modality }}
-          defaults={{ channel: opportunity.channel, notes: opportunity.notes }}
-          onClose={() => setOpportunity(null)}
-        />
-      ) : null}
+      {!runner.asking ? <ErrorRetry error={runner.run.error} /> : null}
     </div>
   );
 }
 
-// ---------------------------------------------------------------- bodies
+// ---------------------------------------------------------------- details
 
-/** What an uncertain action tried: kind, target and time, the text or reaction, and «Ver en LinkedIn». */
-function Attempt({ card }: { card: TurnoCard }) {
+function Quote({ children }: { children: string }) {
+  return <blockquote className="quote">“{children}”</blockquote>;
+}
+
+function attemptWhere(card: TurnoCard): string {
+  const target = card.attempt?.target;
+  return !target ? '' : target.kind === 'post' ? ` en el post de ${target.name}` : target.kind === 'own' ? ' en tu perfil' : target.name ? ` · ${target.name}` : '';
+}
+
+/** «Ver en LinkedIn» of a check: what Gustavo needs to resolve it, so it stays in view. */
+function AttemptLink({ card }: { card: TurnoCard }) {
+  return <ExternalLink href={card.attempt?.url ?? card.attempt?.target?.url}>Ver en LinkedIn</ExternalLink>;
+}
+
+/** What an uncertain action tried: kind, target and time, the text or reaction. */
+function AttemptDetails({ card }: { card: TurnoCard }) {
   const attempt = card.attempt!;
-  const target = attempt.target;
-  const where = !target
-    ? ''
-    : target.kind === 'post'
-      ? ` en el post de ${target.name}`
-      : target.kind === 'own'
-        ? ' en tu perfil'
-        : target.name
-          ? ` · ${target.name}`
-          : '';
   const when = dayAndTime(attempt.at);
   return (
     <div className="turno-block wide">
       <p className="turno-meta">
         {attempt.label}
-        {where}
+        {attemptWhere(card)}
         {when ? ` · ${when}` : ''}
       </p>
-      {attempt.text ? <blockquote className="quote">“{attempt.text}”</blockquote> : null}
+      {attempt.text ? <Quote>{attempt.text}</Quote> : null}
       {attempt.reaction ? <p className="turno-body">Reacción: {attempt.reaction}</p> : null}
       {card.body ? <p className="turno-body">{card.body}</p> : null}
-      <ExternalLink href={attempt.url ?? target?.url}>Ver en LinkedIn</ExternalLink>
     </div>
   );
 }
 
-function NoticeBody({ card }: { card: TurnoCard }) {
-  const extra = extras(card);
-  if (card.id === 'linkedin_expiring' && extra.expires_at && typeof extra.days_left === 'number') {
-    const days = extra.days_left;
-    return (
-      <p className="turno-body">
-        El permiso para publicar caduca el {longDate(extra.expires_at)} ({days === 1 ? 'queda 1 día' : `quedan ${days} días`}). LinkedIn no deja renovarlo solo.
-      </p>
-    );
-  }
-  const note = card.approval?.note;
+/** What an approval card asks for: the action and its target, the exact text when there is one, and why the team proposes it. */
+function ApprovalDetails({ card }: { card: TurnoCard }) {
+  const approval = card.approval!;
+  const target = approval.target;
+  const where = !target ? '' : target.kind === 'post' ? ` en el post de ${target.name}` : target.kind === 'own' ? '' : target.name ? ` · ${target.name}` : '';
   return (
-    <>
-      {card.body ? <p className="turno-body">{card.body}</p> : null}
-      {card.approval && note ? (
-        <div data-testid="approval-note">
-          <p className="turno-meta">{approvalNoteLabel(card.approval)}</p>
-          <blockquote className="quote">“{note}”</blockquote>
+    <div className="turno-block wide" data-testid={`approval-details-${approval.proposal_id}`}>
+      <p className="turno-meta">
+        {approval.label}
+        {where}
+      </p>
+      {target?.kind === 'person' && target.headline ? <p className="turno-body suave">{target.headline}</p> : null}
+      {approval.text ? <Quote>{approval.text}</Quote> : null}
+      {approval.reaction ? <p className="turno-body">Reacción: {approval.reaction}</p> : null}
+      {approval.note ? (
+        <div className="turno-block" data-testid="approval-note">
+          <p className="turno-label">{approvalNoteLabel(approval)}</p>
+          <Quote>{approval.note}</Quote>
         </div>
       ) : null}
-      {card.id === 'machine_paused' && (extra.stopped_by || card.created_at) ? (
+      {card.body ? (
+        <div className="turno-block">
+          <p className="turno-label">Por qué</p>
+          <p className="turno-body">{card.body}</p>
+        </div>
+      ) : null}
+      <p className="turno-meta">Si no la apruebas, no sale.</p>
+    </div>
+  );
+}
+
+/** A change proposed by the monthly review: the review it comes from, why, the figure behind it and what it is compared
+ * with, what should improve and how it will be measured. «Ver la revisión» opens the whole report in Resultados. */
+function StrategyDetails({ card }: { card: TurnoCard }) {
+  const change = card.strategy_change!;
+  const evidence = evidenceLines(change);
+  const metric = metricName(change);
+  return (
+    <div className="turno-block wide" data-testid={`strategy-details-${change.id}`}>
+      {card.review?.label ? (
         <p className="turno-meta">
-          Detenida{extra.stopped_by ? ` por ${extra.stopped_by}` : ''}
-          {card.created_at ? ` · ${dayAndTime(card.created_at)}` : ''}
+          {card.review.label}
+          {card.review.partial ? ' · parcial' : ''}
         </p>
       ) : null}
-    </>
+      {change.proposal ? <Quote>{change.proposal}</Quote> : null}
+      {change.reason ? (
+        <div className="turno-block">
+          <p className="turno-label">Por qué</p>
+          <p className="turno-body">{change.reason}</p>
+        </div>
+      ) : null}
+      {evidence.length ? (
+        <div className="turno-block">
+          <p className="turno-label">En qué se basa</p>
+          {evidence.map((line, index) => (
+            <div key={index}>
+              {line.cifra ? <p className="turno-detail">{`Dato: ${line.cifra}`}</p> : null}
+              {line.comparado ? <p className="turno-meta">{`Comparado con: ${line.comparado}`}</p> : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {change.expected ? (
+        <div className="turno-block">
+          <p className="turno-label">Qué se espera</p>
+          <p className="turno-body">{change.expected}</p>
+        </div>
+      ) : null}
+      {metric ? <p className="turno-meta">{`Se medirá con: ${metric}`}</p> : null}
+      <p className="turno-meta">{APPROVE_HINT}</p>
+    </div>
+  );
+}
+
+/** «Detenida por qa · 10 nov, 09:12»: a one-line status, in view like the deadline. */
+function NoticeMeta({ card }: { card: TurnoCard }) {
+  const extra = extras(card);
+  if (card.id !== 'machine_paused' || !(extra.stopped_by || card.created_at)) return null;
+  return (
+    <p className="turno-meta">
+      Detenida{extra.stopped_by ? ` por ${extra.stopped_by}` : ''}
+      {card.created_at ? ` · ${dayAndTime(card.created_at)}` : ''}
+    </p>
   );
 }
 
 /** C2 «Conversación que te toca»: who wrote, why it matters (the team's read), the latest message, and a reminder that
  * Gustavo answers on LinkedIn himself. */
-function ConversationBody({ card }: { card: TurnoCard }) {
+function ConversationDetails({ card }: { card: TurnoCard }) {
   const conversation = card.conversation!;
   const person = conversation.person;
   const name = person?.display_name || conversation.attendee_name || 'Esta persona';
-  const last = [...conversation.messages].reverse().find((message) => !message.from_me);
+  const last = lastInbound(card);
   const when = dayAndTime(last?.at);
   return (
     <>
@@ -347,7 +327,7 @@ function ConversationBody({ card }: { card: TurnoCard }) {
       {last ? (
         <div className="turno-block">
           <p className="turno-label">Último mensaje{when ? ` · ${when}` : ''}</p>
-          <blockquote className="quote">“{messageText(last)}”</blockquote>
+          <Quote>{messageText(last)}</Quote>
         </div>
       ) : null}
       <p className="turno-meta">La app nunca envía mensajes: respondes tú en LinkedIn.</p>
@@ -357,7 +337,7 @@ function ConversationBody({ card }: { card: TurnoCard }) {
 
 /** «Mensaje sugerido»: someone who conversed with the team on his post is now a connection. The team drafts a first
  * private message; Gustavo copies it and sends it himself from LinkedIn. */
-function MessageBody({ card }: { card: TurnoCard }) {
+function MessageDetails({ card }: { card: TurnoCard }) {
   const message = card.message!;
   const person = message.person;
   return (
@@ -376,12 +356,12 @@ function MessageBody({ card }: { card: TurnoCard }) {
       </div>
       <div className="turno-block">
         <p className="turno-label">{message.comment_label || 'Lo que comentó en tu post'}</p>
-        <blockquote className="quote">“{message.comment}”</blockquote>
+        <Quote>{message.comment}</Quote>
       </div>
       {message.reply ? (
         <div className="turno-block">
           <p className="turno-label">{message.reply_label || 'Lo que le respondió el equipo'}</p>
-          <blockquote className="quote">“{message.reply}”</blockquote>
+          <Quote>{message.reply}</Quote>
         </div>
       ) : null}
       <div className="turno-block">
@@ -396,38 +376,95 @@ function MessageBody({ card }: { card: TurnoCard }) {
   );
 }
 
-function QuestionBody({ card }: { card: TurnoCard }) {
-  const question = card.question!;
-  const purpose = question.purpose || card.body;
+/** «No puedo publicarlo cuando pediste» (14/11/2026): a date he asks for is an order; only one that cannot be kept asks
+ * him, at once. Why, what he asked for, and his idea, which waits for his answer. */
+function DayRequestDetails({ card }: { card: TurnoCard }) {
+  const request = card.day_request!;
+  const piece = request.piece;
   return (
     <>
-      {purpose ? (
+      {request.problem_label ? (
         <div className="turno-block">
-          <p className="turno-label">Para qué</p>
-          <p className="turno-body suave">{purpose}</p>
+          <p className="turno-label">Por qué no</p>
+          <p className="turno-body" data-testid="day-request-problem">
+            {request.problem_label}
+          </p>
         </div>
       ) : null}
-      <QuestionForm question={question} />
+      {request.evidence || request.asked_at ? (
+        <div className="turno-block">
+          <p className="turno-label">Lo que pediste</p>
+          {request.evidence ? <Quote>{request.evidence}</Quote> : null}
+          {request.asked_at ? <p className="turno-meta">{`${longDate(request.asked_at)}, ${clock(request.asked_at)}`}</p> : null}
+        </div>
+      ) : null}
+      {request.idea ? (
+        <div className="turno-block">
+          <p className="turno-label">Tu idea, mientras decides</p>
+          <p className="turno-body" data-testid="day-request-idea">
+            {request.idea}
+          </p>
+        </div>
+      ) : null}
+      {piece ? (
+        <div className="turno-block" data-testid="day-request-piece">
+          <Link to={`/calendario/pieza/${piece.id}`}>{piece.thesis}</Link>
+          <p className="turno-meta">{`${longDate(piece.scheduled_for)}, ${clock(piece.scheduled_for)}`}</p>
+        </div>
+      ) : null}
+      <p className="turno-meta">Una fecha que se puede cumplir nunca se pregunta: sale ese día a esa hora, además del post diario.</p>
     </>
   );
+}
+
+/** Everything a card rests on: under «Ver más» on the phone, always open on the desktop. */
+function CardDetails({ card }: { card: TurnoCard }) {
+  if (card.referent_change || card.referent_experiment) return <ReferentDetails card={card} />;
+  if (card.question) {
+    const purpose = card.question.purpose || card.body;
+    return purpose ? (
+      <div className="turno-block">
+        <p className="turno-label">Para qué</p>
+        <p className="turno-body suave">{purpose}</p>
+      </div>
+    ) : null;
+  }
+  if (card.attempt) return <AttemptDetails card={card} />;
+  if (card.conversation) return <ConversationDetails card={card} />;
+  if (card.message) return <MessageDetails card={card} />;
+  if (card.day_request) return <DayRequestDetails card={card} />;
+  if (card.approval) return <ApprovalDetails card={card} />;
+  if (card.strategy_change) return <StrategyDetails card={card} />;
+  const text = noticeText(card);
+  return text ? <p className="turno-body">{text}</p> : null;
 }
 
 // ---------------------------------------------------------------- card
 
 export interface TurnoCardViewProps {
   card: TurnoCard;
-  /** null for an expired card (neutral tone). */
+  /** null for an expired card (neutral tone, no swipe). */
   priority: TurnoPriority | null;
   /** Shows «NUEVA». */
   isNew?: boolean;
   /** Reports the card as seen once it is on screen (only while it is new). */
   observe?: ObserveCard;
+  /** The card is on its way out (exits.ts). */
+  exit?: CardExit;
 }
 
-/** A Tu turno card: type, priority, deadline, who asks, title, body by type, actions and «Creada hace X». */
-export function TurnoCardView({ card, priority, isNew = false, observe }: TurnoCardViewProps) {
+/** A Tu turno card: type, priority, deadline, who asks, title, details by type, actions and «Creada hace X». */
+export function TurnoCardView({ card, priority, isNew = false, observe, exit }: TurnoCardViewProps) {
   const ref = useRef<HTMLElement>(null);
   const titleId = useId();
+  const detailsId = useId();
+  const toast = useToast();
+  const runner = useActionRunner(card);
+  const exits = useTurnoExitsApi();
+  const postpone = usePostponePregunta();
+  const phone = useMedia(PHONE_LAYOUT);
+  const [open, setOpen] = useState(false);
+  const [opportunity, setOpportunity] = useState<TurnoOpportunity | null>(null);
   useEffect(() => {
     if (!observe || !isNew) return;
     return observe(card.id, ref.current);
@@ -437,51 +474,129 @@ export function TurnoCardView({ card, priority, isNew = false, observe }: TurnoC
   const deadline = expired ? null : deadlineInfo(card);
   const created = createdText(card.created_at);
   const Icon = TYPE_ICON[card.type] ?? IconAviso;
-  const tone = priority === 'urgente' ? 'tone-bad' : '';
+  const intents = swipeIntents(card, expired);
+  const summary = cardSummary(card);
+  const collapsed = phone && !open;
+  const more = phone && hasDetails(card);
+  // Once the backend confirms, the resolving button holds a check and the card turns 0ff1ce-claro.
+  const resolvedBy = exit && exit.phase !== 'acting' && exit.lead === 'check' ? (exit.by ?? null) : null;
+
+  /** A committed swipe: the primary action, or «Más tarde» on a question. True when the card leaves. */
+  const swipe = async (side: SwipeSide): Promise<boolean> => {
+    const intent: SwipeIntent | null = side === 'right' ? intents.right : intents.left;
+    if (!intent) return false;
+    if (intent.kind === 'run') return runner.start(intent.action, true);
+    exits.begin(card.id);
+    try {
+      const result = await postpone.mutateAsync(intent.questionId);
+      const back = longDate(result?.postponed_until);
+      toast.show(back ? `Pospuesta. Vuelve el ${back}` : 'Pospuesta 3 días');
+      return exits.resolve(card.id, { kind: 'later', lead: 'flown' });
+    } catch (error) {
+      exits.cancel(card.id);
+      toast.show(error instanceof Error ? error.message : 'No se pudo posponer', { tone: 'error' });
+      return false;
+    }
+  };
+
+  const spec = runner.asking ? modalFor(runner.asking, card) : null;
+  const classes = ['card', 'turno-card', priority === 'urgente' ? 'tone-bad' : '', resolvedBy ? 'resolved' : ''].filter(Boolean).join(' ');
 
   return (
-    <article ref={ref} id={turnoAnchor(card.id)} className={['card', 'turno-card', tone].filter(Boolean).join(' ')} aria-labelledby={titleId}>
-      <div className="turno-head">
-        <p className="turno-type" data-tone={typeTone(card, priority)}>
-          <Icon size={18} />
-          {TYPE_LABEL[card.type] ?? 'Aviso'}
-        </p>
-        <span className="turno-badges">
-          {isNew ? <Badge tone="ok">Nueva</Badge> : null}
-          {priority === 'urgente' ? (
-            <Badge tone="bad" solid>
-              {PRIORITY_LABEL.urgente}
-            </Badge>
+    <>
+      <SwipeableCard enabled={phone && !expired} rightLabel={intents.right?.label ?? null} leftLabel={intents.left?.label ?? null} onSwipe={swipe}>
+        <article ref={ref} id={turnoAnchor(card.id)} className={classes} aria-labelledby={titleId}>
+          <div className="turno-head">
+            <p className="turno-type" data-tone={typeTone(card, priority)}>
+              <Icon size={18} />
+              {TYPE_LABEL[card.type] ?? 'Aviso'}
+            </p>
+            <span className="turno-badges">
+              {isNew ? <Badge tone="ok">Nueva</Badge> : null}
+              {priority === 'urgente' ? (
+                <Badge tone="bad" solid>
+                  {PRIORITY_LABEL.urgente}
+                </Badge>
+              ) : null}
+              {priority === 'importante' ? <Badge tone="warn">{PRIORITY_LABEL.importante}</Badge> : null}
+              {priority === 'cuando_puedas' ? <Badge tone="info">{PRIORITY_LABEL.cuando_puedas}</Badge> : null}
+              {expired ? <Badge tone="muted">Caducada</Badge> : null}
+              {provisionalVoice(card) ? <Badge tone="info">{PROVISIONAL_VOICE_LABEL}</Badge> : null}
+            </span>
+          </div>
+          {deadline ? <p className={deadline.soon ? 'turno-deadline soon' : 'turno-deadline'}>{deadline.text}</p> : null}
+          {expired ? <p className="turno-meta">Ya no es urgente, pero sigue siendo útil.</p> : null}
+          <AgentPortrait role={card.agent} showName name={card.agent_label} />
+          <h3 className={collapsed ? 'turno-title turno-clamp-3' : 'turno-title'} id={titleId}>
+            {cardTitle(card)}
+          </h3>
+          <NoticeMeta card={card} />
+          {collapsed ? (
+            summary ? (
+              <p className="turno-body suave turno-clamp-2" data-testid={`turno-summary-${card.id}`}>
+                {summary}
+              </p>
+            ) : null
+          ) : (
+            <div className="turno-details" id={detailsId}>
+              <CardDetails card={card} />
+            </div>
+          )}
+          {more ? (
+            <button
+              type="button"
+              className="turno-more"
+              aria-expanded={open}
+              aria-controls={open ? detailsId : undefined}
+              data-testid={`turno-more-${card.id}`}
+              onClick={() => setOpen((value) => !value)}
+            >
+              {open ? 'Ver menos' : 'Ver más'}
+              <IconChevronDown size={16} />
+            </button>
           ) : null}
-          {priority === 'importante' ? <Badge tone="warn">{PRIORITY_LABEL.importante}</Badge> : null}
-          {priority === 'cuando_puedas' ? <Badge tone="info">{PRIORITY_LABEL.cuando_puedas}</Badge> : null}
-          {expired ? <Badge tone="muted">Caducada</Badge> : null}
-          {provisionalVoice(card) ? <Badge tone="info">{PROVISIONAL_VOICE_LABEL}</Badge> : null}
-        </span>
-      </div>
-      {deadline ? <p className={deadline.soon ? 'turno-deadline soon' : 'turno-deadline'}>{deadline.text}</p> : null}
-      {expired ? <p className="turno-meta">Ya no es urgente, pero sigue siendo útil.</p> : null}
-      <AgentPortrait role={card.agent} showName name={card.agent_label} />
-      <h3 className="turno-title" id={titleId}>
-        {cardTitle(card)}
-      </h3>
-      {card.profile_id ? (
-        <ProfileProposal id={card.profile_id} />
-      ) : card.referent_change || card.referent_experiment ? (
-        <ReferentDecision card={card} />
-      ) : card.question ? (
-        <QuestionBody card={card} />
-      ) : card.attempt ? (
-        <Attempt card={card} />
-      ) : card.conversation ? (
-        <ConversationBody card={card} />
-      ) : card.message ? (
-        <MessageBody card={card} />
-      ) : (
-        <NoticeBody card={card} />
-      )}
-      {card.question ? null : <CardActions card={card} />}
-      {created ? <p className="card-footer">{created}</p> : null}
-    </article>
+          {card.attempt ? <AttemptLink card={card} /> : null}
+          {card.profile_id ? <ProfileProposal id={card.profile_id} /> : null}
+          {card.referent_change || card.referent_experiment ? <ReferentDecision card={card} /> : null}
+          {card.question ? (
+            <QuestionForm question={card.question} cardId={card.id} resolved={resolvedBy === buttonKey.answer} />
+          ) : (
+            <CardActions card={card} runner={runner} onOpportunity={setOpportunity} resolvedBy={resolvedBy} />
+          )}
+          {created ? <p className="card-footer">{created}</p> : null}
+        </article>
+      </SwipeableCard>
+      {runner.asking && spec ? (
+        <ConfirmModal
+          title={spec.title}
+          confirmLabel={spec.confirmLabel ?? runner.asking.label}
+          note={spec.note}
+          noteLabel={spec.noteLabel}
+          notePlaceholder={spec.placeholder}
+          initialNote={spec.initial}
+          noteMax={spec.max}
+          busy={runner.run.isPending}
+          error={runner.run.error}
+          onConfirm={(note) => void runner.execute(runner.asking!, note)}
+          onClose={() => {
+            runner.run.reset();
+            runner.setAsking(null);
+          }}
+        >
+          {spec.text ? <p>{spec.text}</p> : null}
+        </ConfirmModal>
+      ) : null}
+      {opportunity ? (
+        phone ? (
+          <OpportunitySheet prefill={opportunity} onClose={() => setOpportunity(null)} />
+        ) : (
+          <OportunidadForm
+            person={{ id: opportunity.contact, display_name: opportunity.display_name, headline: opportunity.headline, modality: opportunity.modality }}
+            defaults={{ channel: opportunity.channel, notes: opportunity.notes }}
+            onClose={() => setOpportunity(null)}
+          />
+        )
+      ) : null}
+    </>
   );
 }
