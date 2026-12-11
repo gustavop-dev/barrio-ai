@@ -1,12 +1,25 @@
-// Ajustes › Máquina: total stop and resume (overview.control) and the operating account's pause.
+// Ajustes › Máquina: total stop and resume (overview.control), the operating account's pause, its daily LinkedIn
+// test and «Conectar LinkedIn» (a directo account), as the native app (movil/src/ajustes/Maquina.tsx).
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { accountStatus, controlReason, providerLabel, stoppedFromServer, operatingAccounts } from '../../../../compartido/src/logic/ajustes';
-import { useOverview, useSetAccountPaused, useSetControl } from '../../api/hooks';
+import { useRef, useState } from 'react';
+import {
+  accountStatus,
+  canaryLine,
+  connectLabel,
+  controlReason,
+  LOGIN_PRIVACY,
+  loginActive,
+  loginLine,
+  providerLabel,
+  stoppedFromServer,
+  operatingAccounts,
+} from '../../../../compartido/src/logic/ajustes';
+import { ApiError } from '../../api/client';
+import { useCancelLinkedInLogin, useLinkedInLogin, useOverview, useReopenLinkedInLogin, useSetAccountPaused, useSetControl, useStartLinkedInLogin } from '../../api/hooks';
 import { keys } from '../../api/queryClient';
-import type { Account, Control, Overview } from '../../api/types';
+import type { Account, AccountLogin, AccountLoginAnswer, Control, Overview } from '../../api/types';
 import { whenLabel } from '../../capture/parts';
-import { Badge, Button, Card, ConfirmModal, ErrorRetry, Note, Section, Skeleton, useToast } from '../../components/ui';
+import { Badge, Button, ButtonLink, Card, ConfirmModal, ErrorRetry, Note, Section, Skeleton, useToast } from '../../components/ui';
 import { timeAgo } from '../../lib/format';
 import { Row } from './shared';
 
@@ -108,12 +121,151 @@ function ControlCard({ control }: { control: Control }) {
   );
 }
 
+/** The daily LinkedIn test: a quiet line when fine, a note otherwise. */
+function CanaryLine({ canary }: { canary: NonNullable<ReturnType<typeof canaryLine>> }) {
+  if (canary.tone === 'ok' || canary.tone === 'muted') return <p className="t-detalle text-suave">{canary.text}</p>;
+  return (
+    <Note tone={canary.tone === 'bad' ? 'error' : 'warn'} title={canary.text}>
+      {canary.detail || undefined}
+    </Note>
+  );
+}
+
+/** A state line: quiet when fine, a note otherwise. */
+function StateNote({ line }: { line: { text: string; tone: string } }) {
+  if (line.tone === 'ok' || line.tone === 'muted' || line.tone === 'info') return <p className="t-detalle text-suave">{line.text}</p>;
+  return <Note tone={line.tone === 'bad' ? 'error' : 'warn'}>{line.text}</Note>;
+}
+
+/**
+ * The server's browser page (same origin, a single-use ticket of two minutes) in a new window: in the iPhone's
+ * installed app that is the in-app browser over the app, which keeps asking how the login goes and shows it on return.
+ * The window opens in the tap itself (a popup opened after the answer would be blocked) and gets its address when the
+ * answer comes; it closes if there is none. If the browser refused it anyway, a link opens it with one more tap.
+ */
+function useRemoteView() {
+  const waiting = useRef<Window | null>(null);
+  const [link, setLink] = useState<string | null>(null);
+  const prepare = () => {
+    setLink(null);
+    try {
+      waiting.current = window.open('', '_blank');
+    } catch {
+      waiting.current = null;
+    }
+  };
+  const show = (url: string | null) => {
+    const win = waiting.current;
+    waiting.current = null;
+    if (!url) {
+      win?.close();
+      return;
+    }
+    if (win && !win.closed) {
+      win.opener = null;
+      win.location.href = url;
+      return;
+    }
+    const opened = window.open(url, '_blank');
+    if (opened) opened.opener = null;
+    else setLink(url);
+  };
+  const drop = () => {
+    waiting.current?.close();
+    waiting.current = null;
+  };
+  // The ticket is single-use: once tapped, the link goes (after the tap opened it: a link taken out of the page
+  // during its own click would not open).
+  return { prepare, show, drop, link, clearLink: () => setLink(null) };
+}
+
+/** «Conectar LinkedIn» of a directo account: start or open again, the state while it lasts, cancel. */
+function ConnectLinkedIn({ account }: { account: Account }) {
+  const start = useStartLinkedInLogin();
+  const reopen = useReopenLinkedInLogin();
+  const cancel = useCancelLinkedInLogin();
+  const view = useRemoteView();
+  const [current, setCurrent] = useState<AccountLogin | null>(null);
+  const known = current ?? account.connect?.last ?? null;
+  const poll = useLinkedInLogin(known?.id ?? null, loginActive(known));
+  // The poll's answer is newer than what started it, unless a cancel came after (current is then already ended).
+  const login = poll.data && poll.data.login.id === known?.id && loginActive(known) ? poll.data.login : known;
+  const failed = start.error ?? reopen.error;
+  const label = connectLabel(account, login);
+
+  const open = (answer: AccountLoginAnswer) => {
+    setCurrent(answer.login);
+    view.show(answer.url);
+    void poll.refetch();
+  };
+  const connect = () => {
+    if (start.isPending) return;
+    reopen.reset();
+    view.prepare();
+    start.mutate(account.id, { onSuccess: open, onError: view.drop });
+  };
+  const again = (id: string) => {
+    if (reopen.isPending) return;
+    start.reset();
+    view.prepare();
+    reopen.mutate(id, { onSuccess: open, onError: view.drop });
+  };
+
+  return (
+    <>
+      {login ? <StateNote line={loginLine(login)} /> : null}
+      {failed instanceof ApiError && failed.status === 503 ? (
+        <Note tone="warn" title="El navegador del servidor no está disponible ahora.">
+          {failed.detail}
+        </Note>
+      ) : (
+        <ErrorRetry error={failed} />
+      )}
+      {view.link && loginActive(login) ? (
+        <ButtonLink href={view.link} target="_blank" rel="noopener" variant="primary" block onClick={() => window.setTimeout(view.clearLink, 0)}>
+          Abrir la pantalla de LinkedIn
+        </ButtonLink>
+      ) : null}
+      {loginActive(login) && login ? (
+        <>
+          <Button variant={view.link ? 'secondary' : 'primary'} block loading={reopen.isPending} loadingLabel="Abriendo…" onClick={() => again(login.id)}>
+            Abrir de nuevo
+          </Button>
+          <Button
+            block
+            loading={cancel.isPending}
+            loadingLabel="Cancelando…"
+            onClick={() => {
+              if (cancel.isPending) return;
+              cancel.mutate(login.id, {
+                onSuccess: (answer) => {
+                  view.clearLink();
+                  setCurrent(answer.login);
+                },
+              });
+            }}
+          >
+            Cancelar la conexión
+          </Button>
+          <ErrorRetry error={cancel.error} />
+        </>
+      ) : (
+        <Button variant="primary" block loading={start.isPending} loadingLabel="Abriendo el navegador del servidor…" onClick={connect} aria-label={`${label}: ${account.label}`}>
+          {label}
+        </Button>
+      )}
+      <p className="t-detalle text-suave">{LOGIN_PRIVACY}</p>
+    </>
+  );
+}
+
 function AccountCard({ account }: { account: Account }) {
   const toast = useToast();
   const mutation = useSetAccountPaused();
   const [asking, setAsking] = useState(false);
   const status = accountStatus(account);
   const provider = providerLabel(account);
+  const canary = canaryLine(account);
 
   const setPaused = (paused: boolean, reason = '') =>
     mutation.mutate(
@@ -139,11 +291,13 @@ function AccountCard({ account }: { account: Account }) {
         </span>
       </div>
       <p className="t-detalle text-suave">{account.last_checked_at ? `Comprobada ${timeAgo(account.last_checked_at)}` : 'Todavía sin comprobar'}</p>
+      {canary ? <CanaryLine canary={canary} /> : null}
       {account.paused && account.paused_reason ? (
         <Note tone="warn" role={null}>
           {account.paused_reason}
         </Note>
       ) : null}
+      {account.provider === 'directo' && account.connect?.enabled ? <ConnectLinkedIn account={account} /> : null}
       {account.paused ? (
         <Button variant="primary" block loading={mutation.isPending} loadingLabel="Reanudando…" onClick={() => setPaused(false)}>
           Reanudar la cuenta

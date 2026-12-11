@@ -250,3 +250,45 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Notificaciones › Dispositivos con la app (as the native app's list). */
+.aj-devices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-linea);
+}
+.aj-subhead {
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 400;
+  color: var(--color-tinta-suave);
+}
+.aj-device-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.aj-device {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-linea);
+}
+.aj-device-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.aj-device-name {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}

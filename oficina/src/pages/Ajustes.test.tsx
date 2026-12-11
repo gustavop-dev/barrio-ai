@@ -7,6 +7,7 @@ import { installFakeMedia, removeFakeMedia } from '../capture/fakeMedia';
 import { resetMicStateForTests } from '../capture/recorder';
 import { overviewFixture } from '../test/app';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../test/fakeServer';
+import { PHONE_MEDIA, stubMedia } from '../test/media';
 import { renderAt } from '../test/render';
 import { Ajustes } from './Ajustes';
 import { LINKEDIN_REASONS, linkedinReturnMessage } from './ajustes/linkedin';
@@ -108,6 +109,7 @@ function server(
     'GET /api/v1/orientacion': { body: AJUSTES.orientation },
     'GET /api/v1/ajustes/preferencias': { body: { gallery_ai_edit: 'auto', updated_at: null } },
     'GET /api/v1/galeria': { body: { count: 0, next: null, previous: null, results: [] } },
+    'GET /api/v1/auth/dispositivos': { body: [] },
     ...extra,
   });
 }
@@ -217,6 +219,134 @@ describe('Ajustes · Máquina', () => {
     await user.click(within(modal).getByRole('button', { name: 'Pausar la cuenta' }));
     expect(await screen.findByText('Cuenta en pausa.')).toBeInTheDocument();
     expect(api.find('POST', '/api/v1/operador/accounts/acc-1/pause')[0]?.body).toEqual({ paused: true, reason: 'LinkedIn avisó de actividad rara' });
+  });
+});
+
+describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', () => {
+  const LATER = new Date(Date.now() + 10 * 60_000).toISOString();
+  const login = (state: string, extra: Record<string, unknown> = {}) => ({
+    id: 'login-1',
+    state,
+    reason: '',
+    still_stopped: false,
+    started_at: new Date().toISOString(),
+    expires_at: LATER,
+    finished_at: null,
+    ...extra,
+  });
+  const directo = (extra: Record<string, unknown>) => ({ ...SIMULATED, id: 'acc-d', label: 'LinkedIn prueba', provider: 'directo', status: 'unknown', ...extra });
+  const withAccount = (account: Record<string, unknown>, extra: Record<string, Handler | Reply> = {}) =>
+    server({ overview: overviewFixture({ accounts: [SIMULATED, account, OFFICIAL] as Overview['accounts'] }) }, extra);
+  /** A window opened by the tap: it gets its address when the answer comes. */
+  function fakeWindow() {
+    const win = { closed: false, opener: {} as unknown, location: { href: '' }, close: vi.fn() };
+    const open = vi.fn(() => win as unknown as Window);
+    vi.stubGlobal('open', open);
+    return { win, open };
+  }
+
+  it('shows the last daily LinkedIn test of a directo account', async () => {
+    const finished = new Date(Date.now() - 3 * 3600_000).toISOString();
+    withAccount(
+      directo({
+        canary: { state: 'no_corrio', started_at: finished, finished_at: finished, calls: 0, failing: [], error_kind: 'network', error: 'El servicio no responde.' },
+      }),
+    );
+    renderAt('/ajustes', routes);
+    const machine = await screen.findByRole('region', { name: 'Máquina' });
+    expect(await within(machine).findByText('Prueba diaria: no pudo correr, hace 3 h.')).toBeInTheDocument();
+    expect(within(machine).getByText('El servicio no responde.')).toBeInTheDocument();
+    // The simulated account has no test: no line.
+    expect(within(machine).getAllByText(/^Prueba diaria/)).toHaveLength(1);
+  });
+
+  it('starts a login, opens the server browser in a window opened by the tap, and shows when it is connected', async () => {
+    const { win, open } = fakeWindow();
+    const api = withAccount(directo({ connect: { enabled: true, last: null } }), {
+      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t' } },
+      'GET /api/v1/operador/conexiones/login-1': { body: { login: login('conectada', { finished_at: new Date().toISOString() }), url: null } },
+    });
+    const user = userEvent.setup();
+    renderAt('/ajustes', routes);
+    const machine = await screen.findByRole('region', { name: 'Máquina' });
+    expect(await within(machine).findByText(/Escribes la clave y el código en la propia página de LinkedIn/)).toBeInTheDocument();
+    await user.click(within(machine).getByRole('button', { name: 'Conectar LinkedIn: LinkedIn prueba' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(win.location.href).toBe('http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t'));
+    expect(win.opener).toBeNull();
+    expect(api.find('POST', '/api/v1/operador/accounts/acc-d/conexion')).toHaveLength(1);
+    expect(await within(machine).findByText('LinkedIn conectado hace un momento.')).toBeInTheDocument();
+    expect(within(machine).getByRole('button', { name: 'Volver a conectar: LinkedIn prueba' })).toBeInTheDocument();
+  });
+
+  it('while it waits, opens it again or cancels it', async () => {
+    const { win } = fakeWindow();
+    const api = withAccount(directo({ connect: { enabled: true, last: login('esperando') } }), {
+      'GET /api/v1/operador/conexiones/login-1': { body: { login: login('esperando'), url: null } },
+      'POST /api/v1/operador/conexiones/login-1/enlace': { body: { login: login('esperando'), url: 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=u' } },
+      'POST /api/v1/operador/conexiones/login-1/cancelar': { body: { login: login('cancelada', { finished_at: new Date().toISOString() }), url: null } },
+    });
+    const user = userEvent.setup();
+    renderAt('/ajustes', routes);
+    const machine = await screen.findByRole('region', { name: 'Máquina' });
+    expect(await within(machine).findByText(/^Esperando a que entres en LinkedIn \(hasta las/)).toBeInTheDocument();
+    await user.click(within(machine).getByRole('button', { name: 'Abrir de nuevo' }));
+    await waitFor(() => expect(win.location.href).toBe('http://localhost/api/v1/linkedin/pantalla/entrar?ticket=u'));
+    await user.click(within(machine).getByRole('button', { name: 'Cancelar la conexión' }));
+    expect(await within(machine).findByText('Conexión cancelada hace un momento.')).toBeInTheDocument();
+    expect(api.find('POST', '/api/v1/operador/conexiones/login-1/cancelar')).toHaveLength(1);
+    expect(api.find('POST', '/api/v1/operador/conexiones/login-1/enlace')).toHaveLength(1);
+  });
+
+  it('offers a link when the browser refused the window', async () => {
+    const open = vi.fn(() => null);
+    vi.stubGlobal('open', open);
+    withAccount(directo({ connect: { enabled: true, last: null } }), {
+      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t' } },
+      'GET /api/v1/operador/conexiones/login-1': { body: { login: login('esperando'), url: null } },
+    });
+    const user = userEvent.setup();
+    renderAt('/ajustes', routes);
+    const machine = await screen.findByRole('region', { name: 'Máquina' });
+    await user.click(await within(machine).findByRole('button', { name: 'Conectar LinkedIn: LinkedIn prueba' }));
+    const link = await within(machine).findByRole('link', { name: 'Abrir la pantalla de LinkedIn' });
+    expect(link).toHaveAttribute('href', 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when the server browser is not available, and closes the window it opened', async () => {
+    const { win } = fakeWindow();
+    withAccount(directo({ connect: { enabled: true, last: null } }), {
+      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 503, body: { detail: 'El navegador del servidor no responde; inténtalo más tarde.' } },
+    });
+    const user = userEvent.setup();
+    renderAt('/ajustes', routes);
+    const machine = await screen.findByRole('region', { name: 'Máquina' });
+    await user.click(await within(machine).findByRole('button', { name: 'Conectar LinkedIn: LinkedIn prueba' }));
+    expect(await within(machine).findByText('El navegador del servidor no está disponible ahora.')).toBeInTheDocument();
+    expect(within(machine).getByText('El navegador del servidor no responde; inténtalo más tarde.')).toBeInTheDocument();
+    expect(win.close).toHaveBeenCalled();
+    expect(win.location.href).toBe('');
+  });
+
+  it.each([
+    ['vencida', {}, 'Se acabó el tiempo sin entrar en LinkedIn (hace un momento). Vuelve a intentarlo.'],
+    ['fallida', { reason: 'el perfil está abierto en otro navegador' }, 'No se pudo conectar: el perfil está abierto en otro navegador.'],
+    ['conectada', { still_stopped: true }, 'Sesión guardada hace un momento, pero la cuenta sigue detenida en el servidor: hay que revisarla allí.'],
+  ])('tells how the last login ended (%s)', async (state, extra, text) => {
+    withAccount(directo({ connect: { enabled: true, last: login(state, { finished_at: new Date().toISOString(), ...extra }) } }));
+    renderAt('/ajustes', routes);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it('shows nothing when the server has it off, nor for the simulated account', async () => {
+    withAccount(directo({ connect: { enabled: false, last: null } }));
+    renderAt('/ajustes', routes);
+    const machine = await screen.findByRole('region', { name: 'Máquina' });
+    expect(await within(machine).findByText('LinkedIn prueba (directo)')).toBeInTheDocument();
+    expect(within(machine).queryByText(/Conectar LinkedIn/)).not.toBeInTheDocument();
+    expect(within(machine).queryByText(/Escribes la clave/)).not.toBeInTheDocument();
   });
 });
 
@@ -355,7 +485,7 @@ describe('Ajustes · LinkedIn oficial', () => {
 });
 
 describe('Ajustes · Notificaciones', () => {
-  const section = () => region('Notificaciones en este dispositivo');
+  const section = () => region('Notificaciones');
 
   it('tells iPhone users to add the app to the home screen first', async () => {
     Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1' });
@@ -396,6 +526,51 @@ describe('Ajustes · Notificaciones', () => {
     expect(await screen.findByText('Notificaciones desactivadas en este dispositivo.')).toBeInTheDocument();
     expect(api.find('POST', '/api/v1/push/unsubscribe')[0]?.body).toEqual({ endpoint: 'https://push.example/1' });
     expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it('lists the devices with the app and closes the session of one, saying this browser is not among them', async () => {
+    const used = new Date(Date.now() - 2 * 3600_000).toISOString();
+    let devices = [
+      { id: 'd-1', name: 'iPhone de Gustavo', created_at: '2026-10-01T15:00:00Z', last_used_at: used, current: false, push: true },
+      { id: 'd-2', name: 'Android de prueba', created_at: '2026-10-02T15:00:00Z', last_used_at: null, current: false, push: false },
+    ];
+    let fail = true;
+    const api = server(
+      { ajustes: { ...AJUSTES, expo_push: { active: 1, last_success_at: used, last_error: 'DeviceNotRegistered' } } },
+      {
+        'GET /api/v1/auth/dispositivos': () => ({ body: devices }),
+        'DELETE /api/v1/auth/dispositivos/d-2': () => {
+          if (fail) {
+            fail = false;
+            return { status: 500, body: { detail: 'Error del servidor' } };
+          }
+          devices = devices.filter((device) => device.id !== 'd-2');
+          return { status: 204 };
+        },
+      },
+    );
+    const user = userEvent.setup();
+    renderAt('/ajustes', routes);
+    const list = within(await within(section()).findByRole('list', { name: 'Dispositivos con la app' }));
+    expect(within(section()).getByText(/Este navegador entra con su sesión web y no aparece aquí/)).toBeInTheDocument();
+    expect(list.getByText('iPhone de Gustavo')).toBeInTheDocument();
+    expect(list.getByText(/· recibe avisos$/)).toBeInTheDocument();
+    expect(list.queryByText('Este')).not.toBeInTheDocument();
+    expect(within(section()).getByText('Teléfonos que reciben avisos')).toBeInTheDocument();
+    expect(within(section()).getByText('Último aviso entregado')).toBeInTheDocument();
+    expect(within(section()).getByText('DeviceNotRegistered')).toBeInTheDocument();
+
+    await user.click(list.getByRole('button', { name: 'Cerrar la sesión de Android de prueba' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Cerrar la sesión de Android de prueba' }));
+    expect(dialog.getByText('Ese dispositivo tendrá que volver a entrar con usuario y contraseña, y deja de recibir avisos.')).toBeInTheDocument();
+    // Sent at once; an error stays in the dialog and confirming again retries.
+    await user.click(dialog.getByRole('button', { name: 'Cerrar su sesión' }));
+    expect(await dialog.findByText('Error del servidor')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Cerrar su sesión' }));
+    expect(await screen.findByText('Sesión cerrada en Android de prueba.')).toBeInTheDocument();
+    expect(api.find('DELETE', '/api/v1/auth/dispositivos/d-2')).toHaveLength(2);
+    await waitFor(() => expect(list.queryByText('Android de prueba')).not.toBeInTheDocument());
+    expect(list.getByText('iPhone de Gustavo')).toBeInTheDocument();
   });
 
   it('turns the push of one type off and saves every disabled type', async () => {
@@ -439,6 +614,14 @@ describe('Ajustes · Captura y galería', () => {
     await user.click(within(section()).getByRole('button', { name: 'Permitir el micrófono' }));
     expect(await within(section()).findByText('Permitido')).toBeInTheDocument();
     expect(getUserMedia).toHaveBeenCalled();
+  });
+
+  it('is «Captura» on the phone, as the app', async () => {
+    stubMedia(PHONE_MEDIA);
+    server();
+    renderAt('/ajustes', routes);
+    expect(region('Captura')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Captura y galería' })).not.toBeInTheDocument();
   });
 
   it('explains how to unblock a denied microphone', () => {

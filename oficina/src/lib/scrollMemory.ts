@@ -10,6 +10,8 @@ import { isScrollLocked } from '../components/ui/scrollLock';
 const BAR_VIEWS = new Set(['/', '/tu-turno', '/notificaciones', '/calendario', '/resultados', '/personas', '/ajustes']);
 /** How long a restore waits for the content (a list still loading) to be tall enough. */
 const RESTORE_WAIT_MS = 1500;
+/** How long an #anchor keeps following its section while the sections above it are still loading. */
+const ANCHOR_FOLLOW_MS = 10_000;
 
 const byEntry = new Map<string, number>();
 const byView = new Map<string, number>();
@@ -19,10 +21,10 @@ function scrollTop(y: number) {
 }
 
 /**
- * Repeats `step` every frame until it says it is done, the content had RESTORE_WAIT_MS to load, or the person touches,
+ * Repeats `step` every frame until it says it is done, the content had `maxMs` to load, or the person touches,
  * wheels or types (then the page is theirs). Returns the cancel.
  */
-function settle(step: () => boolean): () => void {
+function settle(step: () => boolean, maxMs = RESTORE_WAIT_MS): () => void {
   let frame = 0;
   let cancelled = false;
   const started = Date.now();
@@ -35,7 +37,7 @@ function settle(step: () => boolean): () => void {
   };
   const attempt = () => {
     if (cancelled) return;
-    if (step() || Date.now() - started > RESTORE_WAIT_MS) {
+    if (step() || Date.now() - started > maxMs) {
       stop();
       return;
     }
@@ -61,9 +63,18 @@ function restore(y: number): () => void {
   });
 }
 
+/** A section above `element` is still loading (its skeleton is on screen): it will grow and push `element` down. */
+function loadingAbove(element: Element): boolean {
+  for (const skeleton of document.querySelectorAll('.skeleton-group')) {
+    if (!skeleton.contains(element) && skeleton.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) return true;
+  }
+  return false;
+}
+
 /**
- * Scrolls to the #anchor's section, and keeps it there while the sections above it finish loading and grow
- * (Ajustes › Fotos de perfil sits under five of them).
+ * Scrolls to the #anchor's section (under the sticky top bar: its scroll-margin-top), and keeps it there while the
+ * sections above it finish loading and grow (Ajustes › Fotos de perfil sits under five of them), as the native app
+ * follows its target until Gustavo scrolls. A touch, the wheel or a key gives the page back at once.
  */
 function scrollToAnchor(hash: string): () => void {
   const id = decodeURIComponent(hash.slice(1));
@@ -76,9 +87,9 @@ function scrollToAnchor(hash: string): () => void {
     if (lastTop === null || Math.abs(top - lastTop) > 1) element.scrollIntoView?.({ block: 'start' });
     still = lastTop !== null && Math.abs(top - lastTop) <= 1 ? still + 1 : 0;
     lastTop = element.getBoundingClientRect().top;
-    // Done once it stayed put for a few frames.
-    return still >= 10;
-  });
+    // Done once it stayed put for a few frames and nothing above it is still loading.
+    return still >= 10 && !loadingAbove(element);
+  }, ANCHOR_FOLLOW_MS);
 }
 
 /** The shell's scroll on navigation (replaces the old «always to the top»). */
