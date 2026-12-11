@@ -7,7 +7,11 @@ import type { Question, QuestionAnswer } from '../../api/types';
 import { useCapture } from '../../capture/CaptureContext';
 import { IconMicrofono } from '../../components/icons';
 import { Button, ConfirmModal, ErrorRetry, errorMessage, isConflict, useToast } from '../../components/ui';
+import { PHONE_LAYOUT, useMedia } from '../../lib/media';
+import { DoneButton } from './DoneButton';
+import { buttonKey, useTurnoExitsApi } from './exits';
 import { longDate } from './model';
+import { OptionList } from './OptionList';
 import { VisibilityField } from './VisibilityField';
 
 const DETAIL_PLACEHOLDER = 'Cuéntalo como se lo contarías a un colega: qué había, qué hiciste y qué salió.';
@@ -50,12 +54,15 @@ function AnswerField({
   text,
   onValue,
   onText,
+  phone,
 }: {
   question: Question;
   value: string;
   text: string;
   onValue: (value: string) => void;
   onText: (text: string) => void;
+  /** On the phone a choice is a list of radios in view (the app's Options), not a dropdown. */
+  phone: boolean;
 }) {
   const id = useId();
   if (question.kind === 'confirm') {
@@ -101,6 +108,9 @@ function AnswerField({
         </>
       );
     case 'choice':
+      if (phone) {
+        return <OptionList legend="Elige una opción" value={value || null} onChange={onValue} options={question.options.map((option) => ({ value: option, label: option }))} />;
+      }
       return (
         <div className="field">
           <label htmlFor={`${id}-choice`}>Elige una opción</label>
@@ -142,11 +152,15 @@ function AnswerField({
 
 /**
  * A team question: the answer field for its type, Público/Privado with the suggestion preselected,
- * Responder, Responder con audio, Más tarde and No quiero compartir esto.
+ * Responder, Responder con audio, Más tarde and No quiero compartir esto. `cardId`: its Tu turno card, which leaves
+ * once answered, postponed or declined (exits.ts). `resolved`: the answer was saved (the button shows the check).
  */
-export function QuestionForm({ question }: { question: Question }) {
+export function QuestionForm({ question, cardId, resolved = false }: { question: Question; cardId?: string; resolved?: boolean }) {
   const client = useQueryClient();
   const toast = useToast();
+  const exits = useTurnoExitsApi();
+  const phone = useMedia(PHONE_LAYOUT);
+  const card = cardId ?? `question:${question.id}`;
   const { openCapture } = useCapture();
   const answer = useAnswerPregunta();
   const postpone = usePostponePregunta();
@@ -175,31 +189,40 @@ export function QuestionForm({ question }: { question: Question }) {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!body || busy) return;
+    exits.begin(card);
     try {
       await answer.mutateAsync({ questionId: question.id, answer: body });
       toast.show('Guardado. El equipo ya puede usarlo', { undo: () => void undo() });
+      exits.resolve(card, { kind: 'done', lead: 'check', by: buttonKey.answer });
     } catch {
       // Shown under the form through answer.error.
+      exits.cancel(card);
     }
   };
 
   const later = async () => {
+    exits.begin(card);
     try {
       const result = await postpone.mutateAsync(question.id);
       const back = longDate(result?.postponed_until);
       toast.show(back ? `Pospuesta. Vuelve el ${back}` : 'Pospuesta 3 días');
+      exits.resolve(card, { kind: 'later', lead: 'slide' });
     } catch {
       // Shown under the form through postpone.error.
+      exits.cancel(card);
     }
   };
 
   const confirmDecline = async () => {
+    exits.begin(card);
     try {
       await decline.mutateAsync(question.id);
       setDeclining(false);
       toast.show('Hecho. El equipo no volverá a preguntarlo');
+      exits.resolve(card, { kind: 'done', lead: 'plain' });
     } catch {
       // Shown inside the modal.
+      exits.cancel(card);
     }
   };
 
@@ -208,13 +231,17 @@ export function QuestionForm({ question }: { question: Question }) {
   return (
     <>
       <form className="turno-question" onSubmit={submit} noValidate>
-        <AnswerField question={question} value={value} text={text} onValue={setValue} onText={setText} />
+        <AnswerField question={question} value={value} text={text} onValue={setValue} onText={setText} phone={phone} />
         <VisibilityField value={publicUse} onChange={setPublicUse} disabled={busy} />
         <ErrorRetry error={answer.error ?? postpone.error} />
         <div className="turno-actions">
-          <Button type="submit" variant="primary" block disabled={!body || busy} loading={answer.isPending} loadingLabel="Guardando…">
-            {submitLabel}
-          </Button>
+          {resolved ? (
+            <DoneButton label={submitLabel} block testId={`answer-done-${question.id}`} />
+          ) : (
+            <Button type="submit" variant="primary" block disabled={!body || busy} loading={answer.isPending} loadingLabel="Guardando…">
+              {submitLabel}
+            </Button>
+          )}
           <Button
             variant="secondary"
             block

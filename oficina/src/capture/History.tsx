@@ -2,7 +2,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { captureKeys, sameOrigin, undoCaptura, useCapturaLive, useCapturas, type CaptureOutput } from '../api/capturas';
+import { captureKeys, removeCapturaFromHistory, sameOrigin, undoCaptura, useCapturaLive, useCapturas, type CaptureOutput } from '../api/capturas';
 import { keys } from '../api/queryClient';
 import { IconChevronLeft, IconPausa, IconPlay } from '../components/icons';
 import { Badge, Button, EmptyState, ErrorRetry, Skeleton, errorMessage, useToast } from '../components/ui';
@@ -52,6 +52,8 @@ function CaptureCard({ initial, listUpdatedAt, onNavigate }: { initial: CaptureO
     setUndoing(true);
     try {
       await undoCaptura(capture.id);
+      // Out of the list at once (as in the app), before the refetch below confirms it.
+      removeCapturaFromHistory(client, capture.id);
       toast.show('Envío deshecho.');
     } catch (error) {
       toast.show(errorMessage(error), { tone: 'error' });

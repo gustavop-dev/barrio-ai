@@ -95,7 +95,7 @@ El primer lunes de cada mes, el analista de resultados revisa el mes que termin�
   3. **Dado** una revisión nueva, **cuando** quedan cambios sin decidir de la anterior, **entonces** salen de Tu turno y se siguen pudiendo decidir desde Resultados.
   4. **Dado** «Rechazar» con nota, **cuando** se decide, **entonces** el cambio queda `rechazado` con su nota y las tres revisiones siguientes lo reciben en `stats.rechazados`.
   5. **Dado** una credencial de servicio, **cuando** intenta decidir, **entonces** recibe 403: solo una sesión humana con `approve_actions`.
-- **Brechas código/docs:** la oficina y la app no pintan aún la acción `editable` ni la tarjeta `cambio_estrategia`.
+- **Brechas código/docs:** la app y la PWA pintan la tarjeta `cambio_estrategia` y la acción `editable` con las mismas reglas (`compartido/src/logic/turnoCard.ts`: «Editar y aprobar» abre el texto propuesto, hasta 600 caracteres, y lo envía como `text`; ver [TUR-01](tu-turno.md#tur-01), criterio 13). El estado sigue «parcial» hasta que CI cubra las decisiones.
 - **Cobertura QA:** `DecisionTests` (pendiente de CI)
 
 ### MEN-06 · La orientación cambia por el camino de siempre y se revierte <a id="men-06"></a>

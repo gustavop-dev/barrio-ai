@@ -1,10 +1,68 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useReferents, useTurnoAction } from '../../api/hooks';
 import type { TurnoCard } from '../../api/types';
-import { editedProposal, editFields, experimentLines, evidenceSummary } from '../../../../compartido/src/logic/referentes';
-import { Button, ErrorRetry, ExternalLink, Modal } from '../../components/ui';
+import { editedProposal, editFields, experimentLines, evidenceSummary, industryLines } from '../../../../compartido/src/logic/referentes';
+import { Button, ButtonLink, ErrorRetry, ExternalLink, Modal } from '../../components/ui';
 
+/** What a referent decision rests on (on the phone, under «Ver más»): the change, the occupancy, the evidence and its
+ * limits, or the experiment's plan (the app's ReferentDetails). */
+export function ReferentDetails({ card }: { card: TurnoCard }) {
+  const change = card.referent_change;
+  const exp = card.referent_experiment;
+  const incoming = change?.proposal.incoming;
+  return (
+    <div className="turno-block">
+      {change ? (
+        <>
+          <p className="turno-body">{card.body}</p>
+          <p className="turno-body">
+            {change.occupancy.main} main protegidos · {change.occupancy.variables}/10 variables · {change.occupancy.before} → {change.occupancy.after}/15 activos
+          </p>
+          {change.outgoing ? <ExternalLink href={change.outgoing.profile_url}>Sale: {change.outgoing.display_name}</ExternalLink> : null}
+          {incoming ? (
+            <>
+              <ExternalLink href={incoming.profile_url}>Entra: {incoming.display_name}</ExternalLink>
+              {industryLines(incoming).map((line, i) => (
+                <p key={`industria-${i}`} className="turno-body" data-testid={`industria-${i}`}>
+                  {line}
+                </p>
+              ))}
+              <p className="turno-body">
+                {incoming.top_voice ? 'Top Voice verificado con fuente' : `Top Voice: no verificado · ${incoming.industria ? 'referente de industria' : 'voz del nicho'}`}
+              </p>
+              <p className="turno-body">Nicho: {incoming.niche}</p>
+              <p className="turno-body">Audiencia: {incoming.audience}</p>
+              <p className="turno-body">Aporte: {incoming.contribution}</p>
+              <p className="turno-body">Hipótesis por medir; el alta no inicia un experimento.</p>
+            </>
+          ) : null}
+          <p className="turno-body">{evidenceSummary(change)}</p>
+          <p className="turno-body">Muestra y límites: evidencia observacional parcial; no identifica a todos los seguidores ni demuestra causalidad.</p>
+          {change.limitations.map((line, i) => (
+            <p key={i} className="turno-body">
+              {line}
+            </p>
+          ))}
+          {change.sources.map((source) => (
+            <p key={source.id} className="turno-body">
+              <ExternalLink href={source.url}>{source.title || source.url}</ExternalLink> · {source.retrieved_at}
+            </p>
+          ))}
+          {change.conflict ? <p role="alert">{change.conflict}</p> : null}
+        </>
+      ) : null}
+      {exp
+        ? experimentLines(exp).map((line, i) => (
+            <p key={i} className="turno-body">
+              {line}
+            </p>
+          ))
+        : null}
+    </div>
+  );
+}
+
+/** The decision's own buttons, always in view on its card: «Gestionar protegidos» and «Editar» (with its sheet). */
 export function ReferentDecision({ card }: { card: TurnoCard }) {
   const change = card.referent_change;
   const exp = card.referent_experiment;
@@ -25,27 +83,9 @@ export function ReferentDecision({ card }: { card: TurnoCard }) {
       setEditing(false);
     } catch (e) { setError(e instanceof Error ? e : new Error('No se pudo guardar.')); }
   };
-  return <div className="turno-block">
-    {change ? <>
-      <p>{card.body}</p>
-      <p>{change.occupancy.main} main protegidos · {change.occupancy.variables}/10 variables · {change.occupancy.before} → {change.occupancy.after}/15 activos</p>
-      {change.outgoing ? <ExternalLink href={change.outgoing.profile_url}>Sale: {change.outgoing.display_name}</ExternalLink> : null}
-      {change.proposal.incoming ? <>
-        <ExternalLink href={change.proposal.incoming.profile_url}>Entra: {change.proposal.incoming.display_name}</ExternalLink>
-        <p>{change.proposal.incoming.top_voice ? 'Top Voice verificado con fuente' : 'Top Voice: no verificado · voz del nicho'}</p>
-        <p>Nicho: {change.proposal.incoming.niche}</p><p>Audiencia: {change.proposal.incoming.audience}</p>
-        <p>Aporte: {change.proposal.incoming.contribution}</p>
-        <p>Hipótesis por medir; el alta no inicia un experimento.</p>
-      </> : null}
-      <p>{evidenceSummary(change)}</p>
-      <p>Muestra y límites: evidencia observacional parcial; no identifica a todos los seguidores ni demuestra causalidad.</p>
-      {change.limitations.map((line, i) => <p key={i}>{line}</p>)}
-      {change.sources.map(source => <p key={source.id}><ExternalLink href={source.url}>{source.title || source.url}</ExternalLink> · {source.retrieved_at}</p>)}
-      {change.conflict ? <p role="alert">{change.conflict}</p> : null}
-    </> : null}
-    {exp ? <>{experimentLines(exp).map((line, i) => <p key={i}>{line}</p>)}</> : null}
-    <Link to="/personas?pestana=referentes">Gestionar protegidos</Link>
-    {(change?.can_decide || exp?.can_decide) ? <Button onClick={() => { setFields(change ? editFields(change) : null); setPlan(exp?.plan); setStart(exp?.starts_at ?? ''); setError(null); run.reset(); setEditing(true); }}>Editar</Button> : null}
+  return <div className="turno-actions">
+    <ButtonLink to="/personas?pestana=referentes" variant="secondary" block>Gestionar protegidos</ButtonLink>
+    {(change?.can_decide || exp?.can_decide) ? <Button block onClick={() => { setFields(change ? editFields(change) : null); setPlan(exp?.plan); setStart(exp?.starts_at ?? ''); setError(null); run.reset(); setEditing(true); }}>Editar</Button> : null}
     {editing ? <Modal title={change ? 'Editar propuesta de referentes' : 'Revisar experimento'} busy={run.isPending} onClose={() => setEditing(false)}>
       <p>Guardar bloquea la aplicación por silencio. Un experimento revisado necesita otra aprobación.</p>
       {change && fields ? <>

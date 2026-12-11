@@ -333,3 +333,189 @@ fieldset:disabled .turno-pill {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* ------------------------------------------------------------ collapsed card on the phone */
+
+/* The title in up to three lines and the summary in two; «Ver más» opens the rest (TurnoCardView). */
+.turno-clamp-2,
+.turno-clamp-3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.turno-clamp-2 {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.turno-clamp-3 {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.turno-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.turno-detail {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-tinta);
+  overflow-wrap: anywhere;
+}
+.turno-more {
+  align-self: flex-start;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 44px;
+  margin: -10px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-0ff1ce-hondo);
+  cursor: pointer;
+}
+.turno-more svg {
+  transition: transform var(--dur-fast, 160ms) ease;
+}
+.turno-more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.turno-card > .extlink {
+  align-self: flex-start;
+}
+.turno-opportunity {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* ------------------------------------------------------------ a resolved card leaves (exits.ts) */
+
+/* The button that resolved it turns into a check and the card goes 0ff1ce-claro. */
+.card.turno-card.resolved {
+  background: var(--color-0ff1ce-claro);
+  transition: background-color 160ms ease;
+}
+.btn.turno-done {
+  border-color: var(--color-0ff1ce-hondo);
+  background: var(--color-0ff1ce-hondo);
+  color: var(--color-papel);
+  cursor: default;
+}
+.btn.turno-done svg {
+  animation: turno-check 160ms ease-out both;
+}
+@keyframes turno-check {
+  from {
+    transform: scale(0.6);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+/* Collapsing: the row folds to nothing and the list closes the gap (the section's 12px gap included). */
+.turno-exit {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 260ms ease,
+    opacity 260ms ease,
+    margin-bottom 260ms ease;
+}
+.turno-exit-inner {
+  min-height: 0;
+  min-width: 0;
+}
+.turno-exit[data-phase='collapsing'] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-bottom: -12px;
+}
+.turno-exit[data-phase='collapsing'] .turno-exit-inner {
+  overflow: hidden;
+}
+/* «Más tarde» with its button: the card slides right and fades. */
+.turno-exit[data-kind='later'][data-lead='slide'] .turno-swipe-card {
+  transition:
+    transform 260ms ease-in,
+    opacity 260ms ease-in;
+}
+.turno-exit[data-kind='later'][data-lead='slide']:is([data-phase='leading'], [data-phase='collapsing']) .turno-swipe-card {
+  transform: translateX(100%);
+  opacity: 0;
+}
+
+/* ------------------------------------------------------------ swipe on the phone (SwipeableCard) */
+
+.turno-swipe {
+  position: relative;
+  /* The card flies off sideways: without this the page grows a horizontal scroll while it leaves. */
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+.turno-swipe[data-swipe='on'] {
+  /* Vertical moves stay with the page scroll (and pull-to-refresh); sideways ones are the card's. */
+  touch-action: pan-y;
+}
+.turno-swipe-card {
+  position: relative;
+}
+.turno-swipe-card.settling {
+  transition: transform 180ms ease-out;
+}
+.turno-swipe-under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  border-radius: var(--radius-md);
+  visibility: hidden;
+}
+.turno-swipe[data-dir='right'] .turno-swipe-under {
+  visibility: visible;
+  background: var(--color-0ff1ce-claro);
+  color: var(--color-0ff1ce-hondo);
+}
+.turno-swipe[data-dir='left'] .turno-swipe-under {
+  visibility: visible;
+  justify-content: flex-end;
+  background: var(--color-papel);
+  color: var(--color-tinta-suave);
+}
+.turno-swipe-side {
+  display: none;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  line-height: 20px;
+  transform: scale(var(--turno-reveal, 0.6));
+}
+.turno-swipe[data-dir='right'] .turno-swipe-side.right,
+.turno-swipe[data-dir='left'] .turno-swipe-side.left {
+  display: inline-flex;
+}
+.turno-swipe-side.right {
+  transform-origin: left center;
+}
+.turno-swipe-side.left {
+  transform-origin: right center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turno-exit,
+  .turno-swipe-card.settling,
+  .turno-exit[data-kind='later'][data-lead='slide'] .turno-swipe-card,
+  .card.turno-card.resolved,
+  .turno-more svg {
+    transition: none;
+  }
+  .btn.turno-done svg {
+    animation: none;
+  }
+}

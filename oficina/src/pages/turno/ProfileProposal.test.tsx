@@ -1,8 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PROFILE_PROPOSAL } from '../../../../compartido/src/fixtures/perfil';
 import { fakeServer, SESSION_OK } from '../../test/fakeServer';
+import { stubMedia } from '../../test/media';
 import { renderAt } from '../../test/render';
 import { ProfileProposal } from './ProfileProposal';
 
@@ -87,5 +88,68 @@ describe('Private profile proposal', () => {
     expect(screen.getByText('Completa los placeholders con tus datos antes de pegar.')).toBeInTheDocument();
     await user.click(screen.getByText(/Titular · Pendiente de revisar/));
     expect(screen.getByRole('button', { name: 'Aceptar propuesta' })).toBeEnabled();
+  });
+});
+
+describe('Profile proposal downloads in the installed app', () => {
+  const share = vi.fn<(data: ShareData) => Promise<void>>();
+  /** The iPhone home-screen app: standalone, and a browser that can share files. */
+  function standaloneWithShare() {
+    stubMedia(['(display-mode: standalone)']);
+    share.mockReset().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    Object.defineProperty(navigator, 'canShare', { value: (data: ShareData) => Boolean(data.files?.length), configurable: true });
+  }
+  afterEach(() => {
+    delete (navigator as { share?: unknown }).share;
+    delete (navigator as { canShare?: unknown }).canShare;
+  });
+
+  it('shares the Markdown and the photos as files instead of opening them with no way back', async () => {
+    standaloneWithShare();
+    const user = userEvent.setup();
+    const proposal = structuredClone(PROFILE_PROPOSAL);
+    proposal.assets = [{ id: 'asset-a', kind: 'A', width: 800, height: 800, url: '/api/v1/perfil/profile-qa/assets/asset-a', review: { ok: true } }] as typeof proposal.assets;
+    const server = fakeServer({ 'GET /api/v1/auth/session': { body: SESSION_OK }, 'GET /api/v1/perfil/profile-qa': { body: proposal } });
+    server.fetch.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === '/api/v1/perfil/profile-qa/assets/asset-a') return new Response('png', { status: 200, headers: { 'Content-Type': 'image/png' } });
+      if (String(input) === '/api/v1/perfil/profile-qa') return new Response(JSON.stringify(proposal), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (String(input).endsWith('/auth/session')) return new Response(JSON.stringify(SESSION_OK), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      throw new Error(`unexpected ${String(input)} ${init?.method ?? 'GET'}`);
+    });
+    renderAt('/perfil', [{ path: '/perfil', element: <ProfileProposal id="profile-qa" /> }]);
+    await user.click(screen.getByRole('button', { name: 'Abrir propuesta de perfil' }));
+
+    const markdown = await screen.findByRole('link', { name: 'Descargar Markdown' });
+    expect(markdown).toHaveAttribute('href', '/api/v1/perfil/profile-qa/documento');
+    await user.click(markdown);
+    expect(share).toHaveBeenCalledTimes(1);
+    const [document] = share.mock.calls[0]![0].files!;
+    expect(document!.name).toBe('perfil-v1.md');
+    expect(document!.type).toBe('text/markdown');
+    expect(await document!.text()).toBe(proposal.markdown);
+
+    // A photo is fetched ahead, so the share sheet opens in the tap itself.
+    await waitFor(() => expect(server.fetch.mock.calls.some(([input]) => String(input) === '/api/v1/perfil/profile-qa/assets/asset-a')).toBe(true));
+    await user.click(screen.getByText('Fotos, banner y previews'));
+    await new Promise((resolve) => setTimeout(resolve, 20)); // the fetched photo becomes a File
+    await user.click(screen.getByRole('link', { name: 'Descargar Foto A · grises' }));
+    expect(share).toHaveBeenCalledTimes(2);
+    expect(share.mock.calls[1]![0].files![0]!.name).toBe('perfil-A-asset-a.png');
+  });
+
+  it('keeps the plain download link in the browser', async () => {
+    share.mockReset();
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+    const user = userEvent.setup();
+    fakeServer({ 'GET /api/v1/auth/session': { body: SESSION_OK }, 'GET /api/v1/perfil/profile-qa': { body: PROFILE_PROPOSAL } });
+    renderAt('/perfil', [{ path: '/perfil', element: <ProfileProposal id="profile-qa" /> }]);
+    await user.click(screen.getByRole('button', { name: 'Abrir propuesta de perfil' }));
+    const markdown = await screen.findByRole('link', { name: 'Descargar Markdown' });
+    expect(markdown).toHaveAttribute('download');
+    markdown.addEventListener('click', (event) => event.preventDefault()); // jsdom does not download
+    await user.click(markdown);
+    expect(share).not.toHaveBeenCalled();
   });
 });

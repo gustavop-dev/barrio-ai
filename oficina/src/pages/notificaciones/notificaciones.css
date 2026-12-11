@@ -98,3 +98,27 @@ button.notif-row {
   line-height: 20px;
   color: var(--color-tinta-suave);
 }
+
+/* On the phone: the six views in a dropdown, and short rows (two lines of title, one of detail) that a tap unfolds. */
+.notif-select {
+  max-width: 220px;
+}
+@media (max-width: 899.98px) {
+  .notif-row:not(.full) .notif-title,
+  .notif-row:not(.full) .notif-detail {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .notif-row:not(.full) .notif-title {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .notif-row:not(.full) .notif-detail {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+  button.notif-row {
+    cursor: pointer;
+  }
+}

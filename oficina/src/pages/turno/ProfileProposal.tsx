@@ -3,6 +3,7 @@ import { useProfile, useProfileDecision, type ProfileSection } from '../../api/p
 import { applicationLabel, needsProfileNote, PROFILE_ACTION_LABELS, PROFILE_ASSET_LABELS, PROFILE_UNREADABLE, profileAvailability, profileQuestions, sectionActions } from '../../../../compartido/src/logic/perfil';
 import { sameOrigin } from '../../api/capturas';
 import { Button, ErrorRetry } from '../../components/ui';
+import { DownloadLink } from './DownloadLink';
 
 export function ProfileProposal({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
@@ -53,14 +54,14 @@ export function ProfileProposal({ id }: { id: string }) {
         </Button> : null}
         {proposal.assets_pending ? <p>Preparando fotos y banner; el texto se conserva.</p> : null}
         {proposal.findings.map((finding, index) => <p key={index}>{finding}</p>)}
-        <a href={sameOrigin(proposal.document_url) ?? undefined} download>Descargar Markdown</a>
+        <DownloadLink href={sameOrigin(proposal.document_url)} name={`perfil-v${proposal.version}`} text={proposal.markdown} onError={setCopyError}>Descargar Markdown</DownloadLink>
         <Button onClick={() => void copy(proposal.markdown)}>Copiar documento Markdown</Button>
         <details><summary>Documento Markdown</summary><pre style={{ whiteSpace: 'pre-wrap' }}>{proposal.markdown}</pre></details>
         <p>{proposal.microphone_note}</p>
         <details><summary>Fotos, banner y previews</summary>{proposal.assets.map((asset) => <figure key={asset.id}>
           <img src={sameOrigin(asset.url) ?? undefined} alt={PROFILE_ASSET_LABELS[asset.kind] ?? asset.kind} style={{ width: '100%', maxWidth: 800 }} />
           <figcaption>{PROFILE_ASSET_LABELS[asset.kind] ?? asset.kind} · {asset.width}×{asset.height}</figcaption>
-          <a href={sameOrigin(asset.url) ?? undefined} download>Descargar {PROFILE_ASSET_LABELS[asset.kind] ?? asset.kind}</a>
+          <DownloadLink href={sameOrigin(asset.url)} name={`perfil-${asset.kind}-${asset.id}`} onError={setCopyError}>Descargar {PROFILE_ASSET_LABELS[asset.kind] ?? asset.kind}</DownloadLink>
           {Object.entries(asset.review.options ?? {}).map(([option, review]) => <details key={option}><summary>Revisión de {option} · comprobaciones e identidad</summary>
             {review.checks.map((check) => <p key={check.point}>{check.point}. {check.ok ? 'Pasa' : 'Pendiente'} · {check.reason}</p>)}
             <p>Identidad 03: {review.identity_03 ? 'Pasa' : 'Pendiente'} · Sonrisa 01: {review.smile_01 ? 'Pasa' : 'Pendiente'} · Gafas claras: {review.clear_glasses ? 'Pasa' : 'Pendiente'}</p>
