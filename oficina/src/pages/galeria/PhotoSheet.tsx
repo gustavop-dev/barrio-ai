@@ -9,7 +9,18 @@ import { IconCerrar } from '../../components/icons';
 import { Badge, Button, ConfirmModal, ErrorRetry, useToast } from '../../components/ui';
 import { inUseWarning, photoPatch, photoTone } from './photo';
 
-export function PhotoSheet({ photo, onClose }: { photo: PhotoOutput; onClose: () => void }) {
+export interface PhotoSheetProps {
+  photo: PhotoOutput;
+  onClose: () => void;
+  /**
+   * `perfil`: opened from Ajustes › Fotos de perfil, as the native app's sheet: no category to change, «Quitar la foto»
+   * instead of «Quitar de la galería» (there is no galería on the phone).
+   */
+  variant?: 'galeria' | 'perfil';
+}
+
+export function PhotoSheet({ photo, onClose, variant = 'galeria' }: PhotoSheetProps) {
+  const profileOnly = variant === 'perfil';
   const toast = useToast();
   const update = useUpdateFoto();
   const remove = useDeleteFoto();
@@ -40,7 +51,7 @@ export function PhotoSheet({ photo, onClose }: { photo: PhotoOutput; onClose: ()
     remove.mutate(photo.id, {
       onSuccess: () => {
         setConfirming(false);
-        toast.show('Foto quitada de la galería.');
+        toast.show(profileOnly ? 'Foto quitada.' : 'Foto quitada de la galería.');
         onClose();
       },
     });
@@ -67,11 +78,11 @@ export function PhotoSheet({ photo, onClose }: { photo: PhotoOutput; onClose: ()
           }}
         >
           <div className="field">
-            <label>Categoría
+            {profileOnly ? null : <label>Categoría
               <select aria-label="Categoría" value={category} onChange={(e) => { const next = e.target.value as PhotoCategory; setCategory(next); setProfileEdit(next === 'perfil'); }}>
                 <option value="posts">Posts</option><option value="perfil">Perfil</option>
               </select>
-            </label>
+            </label>}
             {category === 'perfil' ? <>
               <p>{PROFILE_CONSENT}</p>
               <label><input type="checkbox" checked={profileEdit} onChange={(e) => setProfileEdit(e.target.checked)} />Autorizar edición para Perfil</label>
@@ -100,13 +111,13 @@ export function PhotoSheet({ photo, onClose }: { photo: PhotoOutput; onClose: ()
               setConfirming(true);
             }}
           >
-            Quitar de la galería
+            {profileOnly ? 'Quitar la foto' : 'Quitar de la galería'}
           </Button>
         </form>
       </Sheet>
       {confirming ? (
         <ConfirmModal
-          title="¿Quitar esta foto de la galería?"
+          title={profileOnly ? '¿Quitar esta foto?' : '¿Quitar esta foto de la galería?'}
           tone="danger"
           confirmLabel="Quitar la foto"
           busyLabel="Quitando…"

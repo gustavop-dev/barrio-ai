@@ -1,13 +1,15 @@
 // Galería (Galeria.dc.html, FUNCIONES-NUEVAS «Galería», rev 18: photos only). The photos Gustavo
 // uploads for his posts; the team decides when to use them and whether to edit them with AI.
 import { useState, type ChangeEvent, type DragEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CAPTURE_LIMITS, isAcceptedPhoto, sameOrigin, useGaleria, useUploadFotos, type PhotoCategory, type GaleriaFiltro, type PhotoOutput } from '../api/capturas';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import { sameOrigin, useGaleria, type PhotoCategory, type GaleriaFiltro, type PhotoOutput } from '../api/capturas';
 import { IconGaleria } from '../components/icons';
-import { Badge, Button, ChipStrip, EmptyState, ErrorRetry, FilterChip, Note, Page, Skeleton, useToast } from '../components/ui';
+import { Badge, Button, ChipStrip, EmptyState, ErrorRetry, FilterChip, Note, Page, Skeleton } from '../components/ui';
 import { PROFILE_CONSENT } from './galeria/photo';
 import { PhotoSheet } from './galeria/PhotoSheet';
-import { FILTERS, isFiltro, photoName, photoTone, rejectedMessage, uploadedMessage } from './galeria/photo';
+import { FILTERS, isFiltro, photoName, photoTone } from './galeria/photo';
+import { usePhotoUpload } from './galeria/usePhotoUpload';
+import { DESKTOP, useMediaQuery } from './personas/useMediaQuery';
 import '../capture/capture.css';
 import './galeria/galeria.css';
 
@@ -25,16 +27,23 @@ function PhotoTile({ photo, onOpen }: { photo: PhotoOutput; onOpen: () => void }
   );
 }
 
+/**
+ * /galeria: the page on a desktop; on a phone, as in the native app (Gustavo, 12/11/2026: «nunca la uso, solo existe
+ * ahí para las fotos de perfil»), Ajustes › Fotos de perfil. His post photos arrive with the capture button.
+ */
+export function GaleriaRoute() {
+  const desktop = useMediaQuery(DESKTOP);
+  return desktop ? <Galeria /> : <Navigate to="/ajustes#fotos" replace />;
+}
+
 export function Galeria() {
   const [params, setParams] = useSearchParams();
   const raw = params.get('filtro');
   const filtro: GaleriaFiltro = isFiltro(raw) ? raw : 'todas';
   const galeria = useGaleria(filtro);
   const [category, setCategory] = useState<PhotoCategory>('posts');
-  const upload = useUploadFotos({ category });
-  const toast = useToast();
+  const { upload, rejected, send } = usePhotoUpload(category);
   const [selected, setSelected] = useState<PhotoOutput | null>(null);
-  const [rejected, setRejected] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const setFiltro = (next: GaleriaFiltro) => {
@@ -47,19 +56,6 @@ export function Galeria() {
       },
       { replace: true },
     );
-  };
-
-  const send = (files: File[]) => {
-    if (!files.length) return;
-    const ok = files.filter((file) => isAcceptedPhoto(file) && file.size <= CAPTURE_LIMITS.photoBytes);
-    const bad = files.filter((file) => !ok.includes(file)).map((file) => file.name || 'una foto');
-    setRejected(rejectedMessage(bad));
-    if (!ok.length) return;
-    upload.mutate(ok, {
-      onSuccess: (created) => {
-        toast.show(category === 'perfil' ? 'Fotos subidas a Perfil.' : uploadedMessage(created.length || ok.length));
-      },
-    });
   };
 
   const onPick = (event: ChangeEvent<HTMLInputElement>) => {

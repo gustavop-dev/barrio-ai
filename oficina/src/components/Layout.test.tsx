@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { TurnoCard } from '../api/types';
-import { overviewFixture, renderApp, tuTurnoFixture } from '../test/app';
+import { latestNavigate, latestNavigationType, overviewFixture, renderApp, tuTurnoFixture } from '../test/app';
 import { fakeServer, SESSION_OK } from '../test/fakeServer';
+import { DESKTOP_MEDIA, stubMedia } from '../test/media';
 import { turnoAnchor, turnLabel } from './Layout';
 
 function card(overrides: Partial<TurnoCard> = {}): TurnoCard {
@@ -36,8 +37,14 @@ function topBar() {
   return screen.getByRole('navigation', { name: 'Accesos' });
 }
 
-async function topBarReady() {
-  return screen.findByRole('navigation', { name: 'Accesos' });
+/** The phone's bottom bar (the sidebar is the other «Secciones»). */
+function bottomBar() {
+  return screen.getAllByRole('navigation', { name: 'Secciones' })[1]!;
+}
+
+async function bottomBarReady() {
+  await screen.findByRole('navigation', { name: 'Accesos' });
+  return bottomBar();
 }
 
 describe('Layout · navegación', () => {
@@ -57,8 +64,10 @@ describe('Layout · navegación', () => {
       'Galería',
       'Ajustes',
     ]);
-    expect(within(bottom!).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/', '/resultados', '/personas', '/galeria']);
-    expect(within(topBar()).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/tu-turno', '/notificaciones', '/calendario', '/ajustes']);
+    // As the native app: Oficina, Resultados · capture · Personas, Bandeja below; Notificaciones, Calendario, Ajustes above.
+    expect(within(bottom!).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/', '/resultados', '/personas', '/tu-turno']);
+    expect(within(bottom!).getAllByRole('link').map((a) => a.textContent)).toEqual(['Oficina', 'Resultados', 'Personas', 'Bandeja']);
+    expect(within(topBar()).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/notificaciones', '/calendario', '/ajustes']);
 
     // The active view sits on its highlight in the top bar and the sidebar.
     expect(within(topBar()).getByRole('link', { name: 'Calendario' })).toHaveAttribute('aria-current', 'page');
@@ -69,7 +78,7 @@ describe('Layout · navegación', () => {
   it('hides the Tu turno counter at 0 and the bell dot without unread notifications', async () => {
     server(tuTurnoFixture({ count: 0, notifications_unread: 0 }));
     renderApp('/resultados');
-    const link = await within(await topBarReady()).findByRole('link', { name: 'Bandeja de entrada' });
+    const link = await within(await bottomBarReady()).findByRole('link', { name: 'Bandeja de entrada' });
     expect(link.querySelector('.navcount')).toBeNull();
     expect(within(topBar()).getByRole('link', { name: 'Notificaciones' }).querySelector('.navdot')).toBeNull();
   });
@@ -77,7 +86,7 @@ describe('Layout · navegación', () => {
   it('paints the counter neutral with questions only and puts a dot on the bell', async () => {
     server(tuTurnoFixture({ count: 3, critical: false, questions: [card(), card({ id: 'question:q2' }), card({ id: 'question:q3' })], notifications_unread: 4 }));
     renderApp('/resultados');
-    const link = await within(await topBarReady()).findByRole('link', { name: 'Bandeja de entrada, 3 pendientes' });
+    const link = await within(await bottomBarReady()).findByRole('link', { name: 'Bandeja de entrada, 3 pendientes' });
     const counter = link.querySelector('.navcount');
     expect(counter).toHaveTextContent('3');
     expect(counter).toHaveAttribute('data-tone', 'neutral');
@@ -95,7 +104,7 @@ describe('Layout · navegación', () => {
       }),
     );
     renderApp('/resultados');
-    const link = await within(await topBarReady()).findByRole('link', { name: 'Bandeja de entrada, 6 pendientes, 1 urgente' });
+    const link = await within(await bottomBarReady()).findByRole('link', { name: 'Bandeja de entrada, 6 pendientes, 1 urgente' });
     expect(link.querySelector('.navcount')).toHaveAttribute('data-tone', 'critical');
     // Same counter in the sidebar.
     const [sidebar] = screen.getAllByRole('navigation', { name: 'Secciones' });
@@ -105,8 +114,8 @@ describe('Layout · navegación', () => {
   it('opens the capture from the centre button and from the sidebar', async () => {
     server();
     const user = userEvent.setup();
-    const { onCapture } = renderApp('/galeria');
-    await screen.findByRole('heading', { name: 'Galería', level: 1 });
+    const { onCapture } = renderApp('/personas');
+    await screen.findByRole('heading', { name: 'Personas', level: 1 });
     await user.click(screen.getByRole('button', { name: 'Capturar: mantén oprimido para grabar audio, o toca para foto o nota' }));
     await user.click(screen.getByRole('button', { name: 'Capturar' }));
     expect(onCapture).toHaveBeenCalledTimes(2);
@@ -121,6 +130,39 @@ describe('Layout · navegación', () => {
     const back = document.querySelector('.topbar-back');
     expect(back).toHaveAttribute('href', '/calendario');
     expect(back).toHaveTextContent('Calendario');
+  });
+
+  it('goes back to the view a detail was opened from, and names it', async () => {
+    server();
+    const user = userEvent.setup();
+    renderApp('/notificaciones');
+    await screen.findByRole('heading', { name: 'Notificaciones', level: 1 });
+    act(() => {
+      latestNavigate.current?.('/calendario/pieza/p1');
+    });
+    expect(await screen.findByRole('heading', { name: 'Detalle de la pieza', level: 1 })).toBeInTheDocument();
+    const back = document.querySelector<HTMLAnchorElement>('.topbar-back')!;
+    expect(back).toHaveTextContent('Notificaciones');
+    expect(back).toHaveAttribute('href', '/notificaciones');
+    await user.click(back);
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/notificaciones'));
+    // It went back in the history (POP), not forward to a new copy of the page.
+    expect(latestNavigationType.current).toBe('POP');
+  });
+
+  it('does not keep the Galería on the phone: /galeria opens Ajustes › Fotos de perfil', async () => {
+    server();
+    renderApp('/galeria');
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/ajustes'));
+    expect(await screen.findByRole('heading', { name: 'Ajustes', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Fotos de perfil' })).toBeInTheDocument();
+  });
+
+  it('keeps the Galería page on the desktop', async () => {
+    stubMedia(DESKTOP_MEDIA);
+    server();
+    renderApp('/galeria');
+    expect(await screen.findByRole('heading', { name: 'Galería', level: 1 })).toBeInTheDocument();
   });
 });
 
@@ -160,6 +202,42 @@ describe('Layout · banners', () => {
     renderApp('/personas');
     await screen.findByRole('heading', { name: 'Personas', level: 1 });
     await waitFor(() => expect(screen.queryByText(/en pausa/)).not.toBeInTheDocument());
+  });
+
+  it('opens offline with a session this device had: the office, the offline strip, and a retry', async () => {
+    localStorage.setItem('oficina.sesion.abierta', '1');
+    let up = false;
+    fakeServer({
+      'GET /api/v1/auth/session': () => {
+        if (!up) throw new TypeError('Failed to fetch');
+        return { body: SESSION_OK };
+      },
+      'GET /api/v1/tu-turno': { body: tuTurnoFixture() },
+      'GET /api/v1/operador/overview': { body: overviewFixture() },
+    });
+    try {
+      const { client } = renderApp('/personas');
+      expect(await screen.findByRole('heading', { name: 'Personas', level: 1 })).toBeInTheDocument();
+      expect(screen.getByText('Sin conexión. Mostrando lo último que cargó.')).toBeInTheDocument();
+      expect(screen.queryByText('Entrar')).not.toBeInTheDocument();
+      up = true;
+      await act(() => client.refetchQueries({ queryKey: ['session'] }));
+      await waitFor(() => expect(screen.queryByText('Sin conexión. Mostrando lo último que cargó.')).not.toBeInTheDocument());
+    } finally {
+      localStorage.removeItem('oficina.sesion.abierta');
+    }
+  });
+
+  it('still asks to sign in when this device had no session and the server cannot be reached', async () => {
+    localStorage.removeItem('oficina.sesion.abierta');
+    fakeServer({
+      'GET /api/v1/auth/session': () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    renderApp('/personas');
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Personas', level: 1 })).not.toBeInTheDocument();
   });
 
   it('shows the offline strip while the device is offline', async () => {

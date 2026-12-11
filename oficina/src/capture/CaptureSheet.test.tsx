@@ -9,6 +9,7 @@ import { SessionBridge } from '../auth/session';
 import { ToastProvider } from '../components/ui/Toast';
 import { overviewFixture, tuTurnoFixture } from '../test/app';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../test/fakeServer';
+import { DESKTOP_MEDIA, stubMedia } from '../test/media';
 import { LocationProbe, testQueryClient } from '../test/render';
 import { CAPTURE_LABEL, CaptureProvider } from './CaptureContext';
 import { installFakeMedia, removeFakeMedia } from './fakeMedia';
@@ -93,6 +94,8 @@ const photo = (name: string) => new File(['img'], name, { type: 'image/jpeg' });
 beforeEach(() => {
   resetCaptureStoreForTests();
   resetMicStateForTests();
+  // The Galería page is desktop-only now (on a phone /galeria goes to Ajustes › Fotos de perfil).
+  stubMedia(DESKTOP_MEDIA);
 });
 afterEach(() => removeFakeMedia());
 

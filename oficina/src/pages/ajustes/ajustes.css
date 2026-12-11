@@ -227,3 +227,20 @@
   flex-direction: column;
   gap: 2px;
 }
+
+/* Fotos de perfil: the role under each photo, on a superficie strip (as the native app's tiles). */
+.aj-foto-role {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2px 4px;
+  background: var(--color-superficie);
+  color: var(--color-tinta);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

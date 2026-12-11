@@ -103,13 +103,30 @@ export async function enablePush(): Promise<PushSubscription> {
   return subscription;
 }
 
-export async function disablePush(): Promise<void> {
-  const registration = await getRegistration();
+export async function disablePush(timeoutMs?: number): Promise<void> {
+  const registration = await getRegistration(timeoutMs);
   const subscription = await registration.pushManager.getSubscription();
   if (!subscription) return;
   try {
     await deletePushSubscription(subscription.endpoint);
   } finally {
     await subscription.unsubscribe();
+  }
+}
+
+/**
+ * «Cerrar sesión» turns off this device's notifications first, while the session can still tell the server (as the
+ * native app unregisters its token before revoking it). Never throws and never holds the logout for long: without
+ * push, without a service worker or without network, the logout goes on.
+ */
+export async function disablePushForLogout(timeoutMs = 4000): Promise<void> {
+  if (!detectPush().supported) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([disablePush(timeoutMs), new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs)))]);
+  } catch {
+    // Best effort: the server also drops a subscription the push service reports as gone.
+  } finally {
+    clearTimeout(timer);
   }
 }

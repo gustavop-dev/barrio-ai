@@ -9,6 +9,8 @@ import { ToastProvider } from '../components/ui/Toast';
 import type { Overview, TuTurno } from '../api/types';
 import { LocationProbe, testQueryClient } from './render';
 
+export { latestNavigate, latestNavigationType } from './render';
+
 /** The whole app (routes, shell, providers) at `path`, with a spy for the capture button. */
 export function renderApp(path: string) {
   const client = testQueryClient();

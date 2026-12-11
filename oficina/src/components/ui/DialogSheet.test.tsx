@@ -2,22 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DialogSheet, releaseCloses } from './DialogSheet';
 import { Modal } from './Modal';
+import { PHONE_MEDIA, stubMedia } from '../../test/media';
 
-/** matchMedia answering true only for `matching` (a phone is '(max-width: 639.98px)'). */
-function stubMedia(matching: string[]) {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: matching.includes(query),
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-    dispatchEvent: () => false,
-  }));
-}
-
-const PHONE = ['(max-width: 639.98px)', '(max-width: 899.98px)'];
+const PHONE = PHONE_MEDIA;
 
 /** performance.now() that only moves when the test says so. */
 function clock(start = 1000) {

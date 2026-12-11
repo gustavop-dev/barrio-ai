@@ -25,11 +25,23 @@ describe('rutas', () => {
     ['/red?etapa=fit', '/personas?etapa=fit'],
     ['/referentes', '/personas?pestana=referentes'],
     ['/memoria', '/tu-turno/sabe'],
-    ['/una-ruta-que-no-existe', '/'],
   ])('redirects %s to %s', async (from, to) => {
     signedIn();
     renderApp(from);
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(new RegExp(`^${to.replace(/[?]/g, '\\?')}$`)));
+  });
+
+  it('says a path it does not have does not exist, inside the shell, with a way to the office', async () => {
+    signedIn();
+    const user = userEvent.setup();
+    renderApp('/una-ruta-que-no-existe');
+    expect(await screen.findByRole('heading', { name: 'Esta vista no existe', level: 1 })).toBeInTheDocument();
+    expect(screen.getByText('El enlace apunta a algo que la app no tiene (o todavía no).')).toBeInTheDocument();
+    expect(screen.getByTestId('location').textContent).toBe('/una-ruta-que-no-existe');
+    // The bars stay, so the rest of the app is one tap away.
+    expect(screen.getByRole('navigation', { name: 'Accesos' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Ir a la Oficina' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/'));
   });
 
   it('sends /conocimiento to the office', async () => {

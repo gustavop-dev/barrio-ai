@@ -7,6 +7,8 @@ configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();
+  // An open session remembered for offline starts (auth/session.tsx) must not leak into the next test.
+  localStorage.removeItem('oficina.sesion.abierta');
   document.cookie.split(';').forEach((part) => {
     const name = part.split('=')[0]?.trim();
     if (name) document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;

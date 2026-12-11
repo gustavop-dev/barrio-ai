@@ -305,14 +305,16 @@ input[type='radio'] {
   font-size: 14px;
   line-height: 20px;
 }
+/* The title in tinta, as the native app's banner: the pause icon carries the alerta. */
 .pausetitle {
-  color: var(--color-alerta);
+  color: var(--color-tinta);
 }
 
+/* Tinta strip with papel text, as the native app's. */
 .offlinestrip {
   padding: 6px 16px;
-  background: var(--color-linea);
-  color: var(--color-tinta);
+  background: var(--color-tinta);
+  color: var(--color-papel);
   font-size: 14px;
   line-height: 20px;
 }
