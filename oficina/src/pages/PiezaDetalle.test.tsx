@@ -1,11 +1,10 @@
 import { CAROUSEL_IMAGES, pieceImage } from '../../../compartido/src/fixtures/imagenes';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeServer, SESSION_OK, type Reply } from '../test/fakeServer';
 import { piece, shellOverview, shellTurno } from '../test/fixtures/calendario';
 import { renderCalendario } from '../test/fixtures/calendarioRender';
-import { cancelVeto, hasPendingVetoes } from './calendario/pendingVeto';
 import type { PieceDetailFull } from './calendario/types';
 
 function server(detail: PieceDetailFull | Reply, extra: Record<string, Reply> = {}) {
@@ -43,7 +42,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-08T20:00:00Z')); // 15:00 on Sunday 8 in Bogotá
 });
 afterEach(() => {
-  cancelVeto('act-8');
   vi.useRealTimers();
 });
 
@@ -127,21 +125,16 @@ describe('Detalle de una pieza', () => {
     const dialog = screen.getByRole('dialog', { name: 'Vetar la pieza' });
     await user.type(within(dialog).getByLabelText(/Nota/), 'Prefiero otro tema');
     await user.click(within(dialog).getByRole('button', { name: 'Vetar' }));
-    // «Vetada» with «Deshacer» for 5 s: the button waits and nothing is sent yet.
-    expect(within(toast()).getByText('Vetada')).toBeInTheDocument();
-    expect(within(toast()).getByRole('button', { name: 'Deshacer' })).toBeInTheDocument();
-    expect(within(veto).getByRole('button', { name: 'Vetada' })).toBeDisabled();
-    expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(0);
-    // The page goes away (closed, or reloaded for a new version) before the toast does: the veto goes now.
-    act(() => void window.dispatchEvent(new Event('pagehide')));
+    // Sent at once; «Vetada» without «Deshacer».
     await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(1));
     expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')[0]!.body).toEqual({ note: 'Prefiero otro tema' });
-    expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')[0]!.keepalive).toBe(true);
-    expect(hasPendingVetoes()).toBe(false);
+    expect(await within(toast()).findByText('Vetada')).toBeInTheDocument();
+    expect(within(toast()).queryByRole('button', { name: 'Deshacer' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('«Deshacer» keeps the piece: no veto is sent', async () => {
-    const api = server(SCHEDULED, { 'POST /api/v1/operador/actions/act-8/reject': { body: {} } });
+  it('keeps the veto sheet open with the error when the veto fails', async () => {
+    const api = server(SCHEDULED, { 'POST /api/v1/operador/actions/act-8/reject': { status: 409, body: { detail: 'Solo se rechazan propuestas aún no ejecutadas.' } } });
     const user = userEvent.setup();
     vi.setSystemTime(new Date('2026-11-07T15:00:00Z'));
     renderCalendario('/calendario/pieza/p8');
@@ -150,11 +143,10 @@ describe('Detalle de una pieza', () => {
     const dialog = screen.getByRole('dialog', { name: 'Vetar la pieza' });
     await user.type(within(dialog).getByLabelText(/Nota/), 'Prefiero otro tema');
     await user.click(within(dialog).getByRole('button', { name: 'Vetar' }));
-    await user.click(within(toast()).getByRole('button', { name: 'Deshacer' }));
-    expect(within(toast()).getByText('Veto deshecho')).toBeInTheDocument();
-    expect(within(veto).getByRole('button', { name: 'Vetar' })).toBeEnabled();
-    act(() => void window.dispatchEvent(new Event('pagehide')));
-    expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(0);
+    await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(1));
+    expect(await within(dialog).findByText('Solo se rechazan propuestas aún no ejecutadas.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Vetar la pieza' })).toBeInTheDocument();
+    expect(within(toast()).queryByText('Vetada')).toBeNull();
   });
 
   it('shows the 5 preparation steps while the piece is being prepared', async () => {

@@ -3,7 +3,7 @@
 // audience signal behind it, the warnings of the mix and the four-week share. Gustavo changes a day's type, swaps two
 // days or discards an idea in a sheet; «Volver a planear» is one paid call of the director, asked with its cost first and
 // never on its own. A week that already passed is not shown: the calendar tells what went out.
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   GASP_LABEL,
   GASP_PURPOSE,
@@ -103,9 +103,24 @@ function DaySheet({ plan, day, onClose }: { plan: WeekPlan; day: PlanDay; onClos
     toast.show(message);
     onClose();
   };
+  // A failure is said at the top of the sheet and brought into view: on a phone the sheet is taller than the screen
+  // and at its foot the error went unseen (QA at 390×844). Each action clears the other's old error.
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorBox.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error]);
+  const change = (variables: Parameters<typeof cambiar.mutate>[0], message: string) => {
+    mover.reset();
+    cambiar.mutate(variables, { onSuccess: () => done(message) });
+  };
   return (
     <Modal title={longDayTitle(day.date)} onClose={onClose} busy={busy}>
       <div className="plan-sheet" data-testid="plan-dia-hoja">
+        {error ? (
+          <div ref={errorBox} data-testid="plan-dia-error">
+            <ErrorRetry error={error} />
+          </div>
+        ) : null}
         {day.editable ? (
           <>
             <Choices<GaspType>
@@ -116,7 +131,7 @@ function DaySheet({ plan, day, onClose }: { plan: WeekPlan; day: PlanDay; onClos
               options={GASP_TYPES.map((type) => ({ value: type, label: GASP_LABEL[type], hint: GASP_PURPOSE[type] }))}
               onChange={(tipo) => {
                 if (tipo === day.type) return;
-                cambiar.mutate({ dia: day.date, tipo }, { onSuccess: () => done(`El ${shortDay(day.date)} es de ${GASP_LABEL[tipo].toLowerCase()}`) });
+                change({ dia: day.date, tipo }, `El ${shortDay(day.date)} es de ${GASP_LABEL[tipo].toLowerCase()}`);
               }}
             />
             {day.idea ? <p className="t-detalle text-suave">Si cambias el tipo, su idea queda apartada para otro día.</p> : null}
@@ -127,7 +142,10 @@ function DaySheet({ plan, day, onClose }: { plan: WeekPlan; day: PlanDay; onClos
                 disabled={busy}
                 value={null}
                 options={others.map((other) => ({ value: other.date, label: `${shortDay(other.date)} · ${other.label}`, hint: other.idea }))}
-                onChange={(hasta) => mover.mutate({ desde: day.date, hasta }, { onSuccess: () => done('Días cambiados') })}
+                onChange={(hasta) => {
+                  cambiar.reset();
+                  mover.mutate({ desde: day.date, hasta }, { onSuccess: () => done('Días cambiados') });
+                }}
               />
             ) : null}
             {day.idea && day.state === 'planned' ? (
@@ -135,7 +153,7 @@ function DaySheet({ plan, day, onClose }: { plan: WeekPlan; day: PlanDay; onClos
                 variant="ghost"
                 disabled={busy}
                 data-testid="plan-descartar"
-                onClick={() => cambiar.mutate({ dia: day.date, descartar_idea: true }, { onSuccess: () => done('Idea descartada') })}
+                onClick={() => change({ dia: day.date, descartar_idea: true }, 'Idea descartada')}
               >
                 Descartar la idea
               </Button>
@@ -144,7 +162,6 @@ function DaySheet({ plan, day, onClose }: { plan: WeekPlan; day: PlanDay; onClos
         ) : (
           <p className="text-suave">Ese día ya pasó o su post ya está preparado: su tipo no cambia.</p>
         )}
-        <ErrorRetry error={error} />
       </div>
     </Modal>
   );

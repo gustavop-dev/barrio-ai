@@ -1,15 +1,20 @@
-// «Vetar» (the confirm sheet with its mandatory note, then «Vetada» with «Deshacer» for 5 s: the reject waits that window
-// in pendingVeto.ts, as in the app), «Aprobar» for what waits in `approval` mode, and «Preparar la siguiente pieza»
-// behind the cost confirmation.
-import { useQueryClient } from '@tanstack/react-query';
+// «Vetar» (the confirm sheet with its mandatory note; the reject is sent at once), «Aprobar» for what waits in
+// `approval` mode, and «Preparar la siguiente pieza» behind the cost confirmation.
+//
+// The PWA vetoes at once, without the app's 5 s «Deshacer» (movil/src/calendario/pendingVeto.ts): a web page can be
+// suspended, reloaded for a new version or closed while a veto waits, and a veto lost or sent late (when the piece may
+// already be going out) publishes what Gustavo rejected. Sent at once, the sheet stays open until the backend answers
+// and an error shows inside it, so he can try again.
 import { useState } from 'react';
-import { useApproveAction, usePlanPiece } from '../../api/hooks';
+import { useApproveAction, usePlanPiece, useVeto } from '../../api/hooks';
 import { Button, ConfirmModal, errorMessage, Note, useToast } from '../../components/ui';
 import { longDay } from './dates';
 import { APPROVED_MESSAGE, vetoConsequence, type VetoTarget } from './events';
-import { scheduleVeto, usePendingVeto } from './pendingVeto';
 
 export type { VetoTarget };
+
+/** The note the backend keeps with a decision (DecisionInput, max_length=2000). */
+export const VETO_NOTE_MAX = 2000;
 
 /** «Aprobar» for what waits in `approval` mode: approves the exact version shown (`expectedHash`); an error is a toast. */
 export function ApproveButton({
@@ -51,9 +56,8 @@ export function ApproveButton({
 }
 
 /**
- * «Vetar» with the mandatory-note modal. Confirming does not send the reject yet: «Vetada» shows with «Deshacer» for 5 s
- * and the button waits as a disabled «Vetada»; the reject goes when the toast leaves (or at once if the app goes to the
- * background), and an error then shows as a toast.
+ * «Vetar» with the mandatory-note sheet (POST /operador/actions/<id>/reject). Confirming sends it at once: the sheet
+ * stays open while it goes and with the error if it fails (confirming again retries); it closes with «Vetada» once sent.
  */
 export function VetoButton({
   target,
@@ -67,35 +71,12 @@ export function VetoButton({
   describedBy?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const veto = useVeto();
   const toast = useToast();
-  const client = useQueryClient();
-  const waiting = usePendingVeto(target.actionId);
-
-  const confirm = (note: string) => {
+  const close = () => {
     setOpen(false);
-    const veto = scheduleVeto({
-      actionId: target.actionId,
-      note,
-      client,
-      onSettled: (error) => {
-        if (error) toast.show(`No se pudo vetar. ${errorMessage(error)}`, { tone: 'error' });
-      },
-    });
-    // The veto goes when this toast leaves the screen: «Deshacer» is never on screen once it has gone.
-    toast.show('Vetada', {
-      undo: () => toast.show(veto.undo() ? 'Veto deshecho' : 'El veto ya se había enviado'),
-      onExpire: veto.send,
-    });
+    veto.reset();
   };
-
-  if (waiting) {
-    return (
-      <Button variant="danger" block={block} size={size} disabled aria-describedby={describedBy} title="Puedes deshacerlo en el aviso de abajo">
-        Vetada
-      </Button>
-    );
-  }
-
   return (
     <>
       <Button variant="danger" block={block} size={size} aria-describedby={describedBy} onClick={() => setOpen(true)}>
@@ -108,9 +89,23 @@ export function VetoButton({
           note="required"
           noteLabel="Nota"
           notePlaceholder="Por qué no debe salir"
+          noteMax={VETO_NOTE_MAX}
           confirmLabel="Vetar"
-          onClose={() => setOpen(false)}
-          onConfirm={confirm}
+          busyLabel="Vetando…"
+          busy={veto.isPending}
+          error={veto.error}
+          onClose={close}
+          onConfirm={(note) =>
+            veto.mutate(
+              { actionId: target.actionId, note },
+              {
+                onSuccess: () => {
+                  setOpen(false);
+                  toast.show('Vetada');
+                },
+              },
+            )
+          }
         >
           <p>{vetoConsequence(target)}</p>
         </ConfirmModal>

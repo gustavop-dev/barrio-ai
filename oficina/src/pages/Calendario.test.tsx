@@ -6,7 +6,7 @@ import type { Actividad, Calendario, CalendarioDay } from '../api/types';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../test/fakeServer';
 import { actividadFixture, calendarioFixture, event, NOW, piece, shellOverview, shellTurno, WEEK_DAYS } from '../test/fixtures/calendario';
 import { renderCalendario as renderApp } from '../test/fixtures/calendarioRender';
-import { cancelVeto, hasPendingVetoes } from './calendario/pendingVeto';
+import { latestNavigate } from '../test/render';
 
 function server(routes: Record<string, Handler | Reply> = {}, calendar: (desde: string, hasta: string) => Calendario = (d, h) => calendarioFixture(d, h, WEEK_DAYS)) {
   return fakeServer({
@@ -63,8 +63,6 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
 });
 afterEach(() => {
-  // The veto queue lives outside the views: nothing a test left waiting reaches the next one.
-  for (const id of ['act-8', 'q-1', 'q-2', 'q-3']) cancelVeto(id);
   vi.useRealTimers();
 });
 
@@ -201,6 +199,25 @@ describe('Calendario · semana (móvil)', () => {
     expect(location()).toBe('/calendario?fecha=2026-11-06');
   });
 
+  it('keeps the week he swiped to when he opens a piece and comes back', async () => {
+    server();
+    const user = userEvent.setup();
+    renderApp('/calendario?fecha=2026-11-08');
+    const publication = await within(panel()).findByRole('group', { name: 'Publicación del día' });
+    await user.click(screen.getByRole('button', { name: 'Semana siguiente' }));
+    expect(screen.getByText('9–15 nov 2026')).toBeInTheDocument();
+
+    await user.click(within(publication).getByTestId('pieza-del-dia'));
+    expect(location()).toBe('/calendario/pieza/p8');
+    expect(await screen.findByRole('heading', { name: 'Pieza del domingo 8 de noviembre' })).toBeInTheDocument();
+    // Back through the history (the edge swipe, or «‹ Calendario» when the trail knows where he came from).
+    act(() => void latestNavigate.current!(-1));
+
+    expect(location()).toBe('/calendario?fecha=2026-11-08');
+    expect(await screen.findByText('9–15 nov 2026')).toBeInTheDocument();
+    expect(within(panel()).getByRole('heading', { name: 'Domingo 8 de noviembre' })).toBeInTheDocument();
+  });
+
   it('toggles the layers through the URL and hides their events', async () => {
     server();
     const user = userEvent.setup();
@@ -247,7 +264,7 @@ describe('Calendario · semana (móvil)', () => {
     expect(await within(details).findByText('Comentaste en el post de Elena Prueba')).toBeInTheDocument();
   });
 
-  it('vetoes tomorrow’s piece with a mandatory note; «Deshacer» keeps it', async () => {
+  it('vetoes tomorrow’s piece at once, with a mandatory note of up to 2000 characters', async () => {
     const api = server({ 'POST /api/v1/operador/actions/act-8/reject': { body: {} } });
     const user = userEvent.setup();
     renderApp('/calendario?fecha=2026-11-08');
@@ -260,25 +277,23 @@ describe('Calendario · semana (móvil)', () => {
     expect(within(dialog).getByText(/La pieza no saldrá a las 09:00 y ese día quedará sin publicación/)).toBeInTheDocument();
     const confirm = within(dialog).getByRole('button', { name: 'Vetar' });
     expect(confirm).toBeDisabled();
-    await user.type(within(dialog).getByLabelText(/Nota/), 'No es el momento');
+    const note = within(dialog).getByLabelText(/Nota/);
+    expect(note).toHaveAttribute('maxLength', '2000');
+    expect(within(dialog).getByText('0 de 2000 caracteres')).toBeInTheDocument();
+    await user.type(note, 'No es el momento');
     await user.click(confirm);
 
-    // «Vetada» with «Deshacer»: nothing is sent while it can be undone, and the button waits.
+    // Sent at once; «Vetada» without «Deshacer».
+    await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(1));
+    expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')[0]!.body).toEqual({ note: 'No es el momento' });
+    expect(await within(toast()).findByText('Vetada')).toBeInTheDocument();
+    expect(within(toast()).queryByRole('button', { name: 'Deshacer' })).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(within(toast()).getByText('Vetada')).toBeInTheDocument();
-    expect(within(publication).getByRole('button', { name: 'Vetada' })).toBeDisabled();
-    expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(0);
-
-    await user.click(within(toast()).getByRole('button', { name: 'Deshacer' }));
-    expect(within(toast()).getByText('Veto deshecho')).toBeInTheDocument();
-    expect(within(publication).getByRole('button', { name: 'Vetar' })).toBeEnabled();
-    expect(hasPendingVetoes()).toBe(false);
-    act(() => void window.dispatchEvent(new Event('pagehide')));
-    expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(0);
   });
 
-  it('never loses a veto: leaving the calendar keeps it waiting and the page going away sends it at once', async () => {
-    const api = server({ 'POST /api/v1/operador/actions/act-8/reject': { body: {} } });
+  it('keeps the veto sheet open while it goes and with the error if it fails; confirming again retries', async () => {
+    let answer: (reply: Reply) => void = () => {};
+    const api = server({ 'POST /api/v1/operador/actions/act-8/reject': () => new Promise<Reply>((resolve) => (answer = resolve)) });
     const user = userEvent.setup();
     renderApp('/calendario?fecha=2026-11-08');
     const publication = await within(panel()).findByRole('group', { name: 'Publicación del día' });
@@ -287,42 +302,24 @@ describe('Calendario · semana (móvil)', () => {
     await user.type(within(dialog).getByLabelText(/Nota/), 'No es el momento');
     await user.click(within(dialog).getByRole('button', { name: 'Vetar' }));
 
-    // Gustavo opens the piece: the veto still waits its window, «Deshacer» still on screen.
-    await user.click(within(publication).getByTestId('pieza-del-dia'));
-    expect(location()).toBe('/calendario/pieza/p8');
-    expect(await screen.findByRole('button', { name: 'Vetada' })).toBeDisabled();
-    expect(hasPendingVetoes()).toBe(true);
-    expect(within(toast()).getByRole('button', { name: 'Deshacer' })).toBeInTheDocument();
-    expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(0);
-
-    // The app goes to the background (or reloads for a new version): it goes now, and outlives the page.
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    act(() => void document.dispatchEvent(new Event('visibilitychange')));
-    visibility.mockRestore();
+    // On its way: the sheet stays, its button busy.
     await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(1));
-    const sent = api.find('POST', '/api/v1/operador/actions/act-8/reject')[0]!;
-    expect(sent.body).toEqual({ note: 'No es el momento' });
-    expect(sent.keepalive).toBe(true);
-    expect(hasPendingVetoes()).toBe(false);
+    expect(within(dialog).getByRole('button', { name: 'Vetando…' })).toHaveAttribute('aria-busy', 'true');
+    expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled();
 
-    // «Deshacer» once it went: it says so.
-    await user.click(within(toast()).getByRole('button', { name: 'Deshacer' }));
-    expect(await within(toast()).findByText('El veto ya se había enviado')).toBeInTheDocument();
-    expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(1);
-  });
+    // It fails: the error is in the sheet, which stays open with the note.
+    act(() => answer({ status: 500, body: { detail: 'Error del servidor' } }));
+    expect(await within(dialog).findByText('Error del servidor')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Vetar la pieza' })).toBe(dialog);
+    expect(within(dialog).getByLabelText(/Nota/)).toHaveValue('No es el momento');
+    expect(within(toast()).queryByText('Vetada')).toBeNull();
 
-  it('says when the veto failed once it was sent', async () => {
-    const api = server({ 'POST /api/v1/operador/actions/act-8/reject': { status: 409, body: { detail: 'La acción ya salió.' } } });
-    const user = userEvent.setup();
-    renderApp('/calendario?fecha=2026-11-08');
-    const publication = await within(panel()).findByRole('group', { name: 'Publicación del día' });
-    await user.click(await within(publication).findByRole('button', { name: 'Vetar' }));
-    const dialog = screen.getByRole('dialog', { name: 'Vetar la pieza' });
-    await user.type(within(dialog).getByLabelText(/Nota/), 'No es el momento');
+    // Again: it goes and the sheet closes.
+    api.on('POST /api/v1/operador/actions/act-8/reject', { body: {} });
     await user.click(within(dialog).getByRole('button', { name: 'Vetar' }));
-    act(() => void window.dispatchEvent(new Event('pagehide')));
-    await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(1));
-    expect(await screen.findByText('No se pudo vetar. La acción ya salió.')).toBeInTheDocument();
+    await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(2));
+    expect(await within(toast()).findByText('Vetada')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('warns that vetoing a network action discards the person', async () => {

@@ -7,6 +7,8 @@
 // The page is never moved to `position: fixed` either: the sticky top bar stays where it is behind the backdrop.
 
 let locks = 0;
+/** Told when the page becomes locked or free again (the toast moves out of an open sheet's way). */
+const listeners = new Set<() => void>();
 let savedY = 0;
 let savedOverflow: string | null = null;
 const roots = new Set<HTMLElement>();
@@ -61,6 +63,7 @@ export function lockScroll(root?: HTMLElement | null): () => void {
     document.addEventListener('touchmove', onTouchMove, { passive: false });
   }
   locks += 1;
+  if (locks === 1) listeners.forEach((listener) => listener());
   let released = false;
   return () => {
     if (released) return;
@@ -75,10 +78,19 @@ export function lockScroll(root?: HTMLElement | null): () => void {
       savedOverflow = null;
     }
     if (Math.abs(window.scrollY - savedY) > 1) window.scrollTo?.(0, savedY);
+    listeners.forEach((listener) => listener());
   };
 }
 
 /** True while a sheet or a modal holds the page (the scroll memory and pull to refresh leave it alone). */
 export function isScrollLocked(): boolean {
   return locks > 0;
+}
+
+/** Calls `listener` when a first sheet locks the page and when the last one lets it go; returns the unsubscribe. */
+export function subscribeScrollLock(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }

@@ -8,8 +8,6 @@ export interface RecordedRequest {
   search: URLSearchParams;
   headers: Record<string, string>;
   credentials: RequestCredentials | undefined;
-  /** fetch `keepalive` (the request may outlive the page). */
-  keepalive: boolean;
   body: unknown;
 }
 
@@ -39,7 +37,7 @@ export function fakeServer(routes: Record<string, Handler | Reply>) {
         body = init.body;
       }
     }
-    const request: RecordedRequest = { method, path: url.pathname, search: url.searchParams, headers, credentials: init.credentials, keepalive: Boolean(init.keepalive), body };
+    const request: RecordedRequest = { method, path: url.pathname, search: url.searchParams, headers, credentials: init.credentials, body };
     requests.push(request);
     const route = table.get(`${method} ${url.pathname}`);
     if (!route) return json(404, { detail: `Sin ruta simulada: ${method} ${url.pathname}` });

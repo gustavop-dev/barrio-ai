@@ -3,7 +3,7 @@
 // planear» behind its cost.
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { semanaFixture } from '../../../../compartido/src/fixtures/estrategia';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../../test/fakeServer';
 import { renderAt } from '../../test/render';
@@ -16,6 +16,13 @@ function server(routes: Record<string, Handler | Reply> = {}) {
 function renderPlan(fecha = '2026-11-10', today = '2026-11-07') {
   return renderAt('/calendario', [{ path: '/calendario', element: <PlanSemana fecha={fecha} today={today} /> }]);
 }
+
+// jsdom may not scroll; the test that watches it puts its own in and this puts the original back.
+const scrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+afterEach(() => {
+  if (scrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoView);
+  else delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
 
 describe('La semana', () => {
   it('shows each day with its type, idea, what the reader needs and the audience signal behind it', async () => {
@@ -64,6 +71,25 @@ describe('La semana', () => {
     await user.click(within(screen.getByTestId('plan-dia-hoja')).getByRole('button', { name: 'Descartar la idea' }));
     await waitFor(() => expect(api.find('PATCH', '/api/v1/estrategia/dias/2026-11-12')[0]?.body).toEqual({ descartar_idea: true }));
     expect(await screen.findByText('Idea descartada')).toBeInTheDocument();
+  });
+
+  it('says a failed change at the top of the sheet and brings it into view; the sheet stays', async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
+      scrolled.push(this);
+    });
+    server({ 'PATCH /api/v1/estrategia/dias/2026-11-09': { status: 500, body: { detail: 'Error del servidor' } } });
+    const user = userEvent.setup();
+    renderPlan();
+    await user.click(await screen.findByTestId('plan-dia-2026-11-09'));
+    const sheet = screen.getByTestId('plan-dia-hoja');
+    await user.click(within(screen.getByTestId('plan-tipo')).getByRole('radio', { name: /^Personal/ }));
+
+    const error = await within(sheet).findByTestId('plan-dia-error');
+    expect(within(error).getByRole('alert')).toHaveTextContent('Error del servidor');
+    expect(sheet.firstElementChild).toBe(error); // above the choices, not at the sheet's foot
+    expect(scrolled).toContain(error);
+    expect(screen.getByRole('dialog', { name: 'Lunes 9 de noviembre' })).toBeInTheDocument();
   });
 
   it('a day already prepared keeps its type', async () => {

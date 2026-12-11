@@ -1,5 +1,5 @@
 import type { PieceDetailFull } from './calendario';
-import { api, LOGIN_PATH, request, SESSION_PATH, TOKEN_PATH } from './client';
+import { api, LOGIN_PATH, SESSION_PATH, TOKEN_PATH } from './client';
 import type {
   Account,
   AccountLoginAnswer,
@@ -118,11 +118,8 @@ export function listActions(state: string, page: number, capability: Capability 
   const query = params.toString();
   return api.get<Paginated<Action> | Action[]>(`${OP}/actions${query ? `?${query}` : ''}`);
 }
-/** `keepalive`: the reject may outlive the page (a veto sent as the PWA goes to the background). */
-export const rejectAction = (actionId: string, note: string, options: { keepalive?: boolean } = {}) =>
-  options.keepalive
-    ? request<Action>(`${OP}/actions/${id(actionId)}/reject`, { method: 'POST', body: { note }, keepalive: true })
-    : api.post<Action>(`${OP}/actions/${id(actionId)}/reject`, { note });
+export const rejectAction = (actionId: string, note: string) =>
+  api.post<Action>(`${OP}/actions/${id(actionId)}/reject`, { note });
 export const approveAction = (actionId: string, expectedHash: string, note: string) =>
   api.post<unknown>(`${OP}/actions/${id(actionId)}/approve`, { expected_hash: expectedHash, note });
 export const resolveAction = (actionId: string, outcome: 'confirmed' | 'failed', note: string) =>

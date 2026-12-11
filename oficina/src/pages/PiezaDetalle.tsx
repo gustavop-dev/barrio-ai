@@ -1,6 +1,6 @@
 // /calendario/pieza/:pieceId: the result, the veto, the final text and how it was written (DISENO-VISTAS «Detalle de una pieza»).
-// Like the app (movil/src/pieza/PiezaScreen.tsx): a block shows its way out first and its reasons folded; a veto waits five
-// seconds with «Deshacer» before it is sent (calendario/pendingVeto.ts).
+// Like the app (movil/src/pieza/PiezaScreen.tsx), a block shows its way out first and its reasons folded. Unlike the app,
+// a veto is sent at once, without «Deshacer» (calendario/Veto.tsx says why).
 import { Link, useParams } from 'react-router-dom';
 import { usePiece } from '../api/hooks';
 import { useCapture } from '../capture/CaptureContext';
