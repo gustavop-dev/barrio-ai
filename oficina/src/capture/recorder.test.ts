@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFakeMedia, removeFakeMedia } from './fakeMedia';
-import { audioFilename, getMicState, mmss, Recorder, requestMic, resetMicStateForTests, toBars } from './recorder';
+import { audioFilename, getMicState, isRecording, micReadyToRecord, mmss, Recorder, requestMic, resetMicStateForTests, toBars } from './recorder';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -66,6 +66,40 @@ describe('Recorder', () => {
     expect(await recorder.stop()).toBeNull();
   });
 
+  it('wakes the AudioContext iOS leaves suspended, so the wave moves', async () => {
+    installFakeMedia();
+    const resume = vi.fn(async () => undefined);
+    class SuspendedContext {
+      state = 'suspended';
+      resume = resume;
+      close = async () => undefined;
+      createMediaStreamSource = () => ({ connect: () => undefined });
+      createAnalyser = () => ({ fftSize: 0, getByteTimeDomainData: () => undefined });
+    }
+    vi.stubGlobal('AudioContext', SuspendedContext);
+    const recorder = Recorder.start();
+    await settle();
+    expect(recorder.state).toBe('recording');
+    expect(resume).toHaveBeenCalled();
+    await recorder.discard();
+  });
+
+  it('knows a recording is open until it stops or fails', async () => {
+    installFakeMedia();
+    const recorder = Recorder.start();
+    expect(isRecording()).toBe(true);
+    await settle();
+    expect(isRecording()).toBe(true);
+    await recorder.stop();
+    expect(isRecording()).toBe(false);
+    removeFakeMedia();
+    installFakeMedia({ deny: true });
+    const refused = Recorder.start();
+    await settle();
+    expect(refused.state).toBe('error');
+    expect(isRecording()).toBe(false);
+  });
+
   it('says it cannot record without MediaRecorder', () => {
     const recorder = Recorder.start();
     expect(recorder.state).toBe('error');
@@ -77,5 +111,21 @@ describe('Recorder', () => {
     await expect(requestMic()).resolves.toBe('granted');
     expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
     expect(track.stop).toHaveBeenCalled();
+  });
+});
+
+describe('micReadyToRecord', () => {
+  beforeEach(() => localStorage.removeItem('oficina.microfono.permitido'));
+  afterEach(() => localStorage.removeItem('oficina.microfono.permitido'));
+
+  it('goes straight to recording when granted, or when this device allowed it before and iOS forgot', () => {
+    expect(micReadyToRecord('granted')).toBe(true);
+    expect(micReadyToRecord('prompt')).toBe(false);
+    expect(micReadyToRecord('unknown')).toBe(false);
+    localStorage.setItem('oficina.microfono.permitido', '1');
+    expect(micReadyToRecord('prompt')).toBe(true);
+    expect(micReadyToRecord('unknown')).toBe(true);
+    expect(micReadyToRecord('denied')).toBe(false);
+    expect(micReadyToRecord('unsupported')).toBe(false);
   });
 });

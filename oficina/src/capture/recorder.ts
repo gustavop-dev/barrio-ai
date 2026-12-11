@@ -105,6 +105,16 @@ export function getMicState(): MicState {
   return micState;
 }
 
+/**
+ * Whether a press on the capture button can go straight to recording. iOS forgets the microphone grant of a web app
+ * between sessions and reports `prompt` again (or nothing): if this device already allowed it once, the hold starts
+ * recording and iOS asks itself, instead of the explanation sheet coming back every session. Only a device that never
+ * allowed it gets the explanation first.
+ */
+export function micReadyToRecord(state: MicState = micState): boolean {
+  return state === 'granted' || ((state === 'prompt' || state === 'unknown') && storedGrant());
+}
+
 function subscribeMic(listener: () => void) {
   micListeners.add(listener);
   if (micState === 'unknown') void refreshMicState();
@@ -135,6 +145,15 @@ export async function requestMic(): Promise<MicState> {
 export function resetMicStateForTests(state: MicState = 'unknown') {
   micState = state;
   watching = false;
+}
+
+// ---------------------------------------------------------------- recording in progress
+
+let recording = 0;
+
+/** True while a recording is open (starting, recording or paused): the app does not reload for an update then. */
+export function isRecording(): boolean {
+  return recording > 0;
 }
 
 // ---------------------------------------------------------------- recorder
@@ -168,7 +187,11 @@ export class Recorder {
   private result: Promise<RecordedAudio | null> | null = null;
   private discarded = false;
 
+  private counted = false;
+
   private constructor() {
+    recording += 1;
+    this.counted = true;
     this.ready = this.open();
   }
 
@@ -239,9 +262,16 @@ export class Recorder {
   }
 
   private fail(problem: MicError) {
+    this.uncount();
     this.problem = problem;
     this.state = 'error';
     this.emit();
+  }
+
+  private uncount() {
+    if (!this.counted) return;
+    this.counted = false;
+    recording -= 1;
   }
 
   private listenLevels() {
@@ -255,9 +285,22 @@ export class Recorder {
       this.analyser = this.audioContext.createAnalyser();
       this.analyser.fftSize = 512;
       source.connect(this.analyser);
+      this.wake();
     } catch {
       this.audioContext = null;
       this.analyser = null;
+    }
+  }
+
+  /**
+   * iOS starts an AudioContext created outside a tap (here, after the microphone promise) `suspended`, and suspends it
+   * again when the app goes to the background: without resume() the wave stays flat. The recording itself does not
+   * depend on it.
+   */
+  private wake() {
+    const context = this.audioContext;
+    if (context && context.state === 'suspended' && typeof context.resume === 'function') {
+      void context.resume().catch(() => undefined);
     }
   }
 
@@ -272,6 +315,7 @@ export class Recorder {
 
   private tick() {
     if (this.state === 'recording') {
+      this.wake();
       const level = this.level();
       this.history.push(level);
       this.levels = [...this.levels.slice(1), level];
@@ -350,6 +394,7 @@ export class Recorder {
   }
 
   private release() {
+    this.uncount();
     if (this.ticker) clearInterval(this.ticker);
     this.ticker = null;
     this.stream?.getTracks().forEach((track) => track.stop());
