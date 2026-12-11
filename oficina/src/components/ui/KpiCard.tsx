@@ -1,7 +1,7 @@
-import { useId, useState } from 'react';
 import { formatKpiValue as formatValue, kpiDelta, sparklinePoints, type KpiUnit } from '../../../../compartido/src/logic/resultados';
 import type { Kpi } from '../../api/types';
-import { IconInfo } from '../icons';
+import { CountUp } from './CountUp';
+import { useDefinition } from './Definition';
 
 // The KPI rules are shared with the native app (compartido/src/logic/resultados.ts).
 export { kpiDelta, sparklinePoints, type KpiUnit };
@@ -25,47 +25,29 @@ export interface KpiCardProps {
 }
 
 /**
- * KPI tile: name with an ⓘ definition, big value, variation and minichart. A null value is
- * «sin dato»: a long dash and `unavailable_reason`, never 0.
+ * KPI tile: name with an ⓘ definition (a bottom sheet on the phone, Definition.tsx), big value, variation and minichart.
+ * A null value is «sin dato»: a long dash and `unavailable_reason`, never 0. The value counts up the first time it is on
+ * screen and when it changes (CountUp.tsx); a value with its own wording (`format`, «24 de 28») has nothing to count.
  */
 export function KpiCard({ label, kpi, unit = 'number', better = 'up', deltaAsPercent = false, sparkline = true, missingText = 'Aún no disponible', format }: KpiCardProps) {
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
+  const info = useDefinition({ label, definition: kpi?.definition || undefined, formula: kpi?.formula });
   const available = kpi !== null && kpi !== undefined && kpi.value !== null && kpi.value !== undefined;
   const reason = kpi ? (kpi.unavailable_reason ?? 'Sin dato en este periodo.') : missingText;
   const delta = available ? kpiDelta(kpi, unit, better, deltaAsPercent) : null;
   const points = available && sparkline ? sparklinePoints(kpi.series) : null;
-  const hasDefinition = Boolean(kpi?.definition || kpi?.formula);
 
   return (
     <div className="kpi">
       <div className="kpi-head">
         <span className="kpi-label">{label}</span>
-        {hasDefinition ? (
-          <button
-            type="button"
-            className="kpi-info"
-            aria-label={`Definición de ${label}`}
-            aria-expanded={open}
-            aria-controls={panelId}
-            onClick={() => setOpen((v) => !v)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setOpen(false);
-            }}
-          >
-            <IconInfo size={16} />
-          </button>
-        ) : null}
+        {info.button}
       </div>
-      {hasDefinition && open ? (
-        <div id={panelId} className="kpi-definition">
-          {kpi?.definition ? <p>{kpi.definition}</p> : null}
-          {kpi?.formula ? <p>Fórmula: {kpi.formula}</p> : null}
-        </div>
-      ) : null}
+      {info.panel}
       {available ? (
         <>
-          <p className="kpi-value">{formatValue(kpi.value as number, unit, format)}</p>
+          <p className="kpi-value">
+            {format ? formatValue(kpi.value as number, unit, format) : <CountUp value={kpi.value as number} text={formatValue(kpi.value as number, unit)} unit={unit} />}
+          </p>
           {delta ? (
             <p className={`kpi-delta ${delta.tone}`}>
               <span aria-hidden="true">{delta.text}</span>

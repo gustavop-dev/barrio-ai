@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { funnelRows, type FunnelStepInput } from '../../../../compartido/src/logic/resultados';
+import { CountUp } from './CountUp';
 
 /** A step: null is «sin dato» (shown as —), never 0. The bar rules are shared with the native app. */
 export type FunnelStep = FunnelStepInput;
@@ -14,17 +15,21 @@ export interface FunnelProps {
   aside?: ReactNode;
 }
 
-/** Horizontal bars with their count and the conversion between steps. Widths are relative to the largest step. */
+/**
+ * Horizontal bars with their count and the conversion between steps. Widths are relative to the largest step. The counts
+ * count up as the KPI figures (CountUp.tsx); `--i` places each bar in the cascade of a view that grows them
+ * (resultados.css).
+ */
 export function Funnel({ steps, showConversion = true, color, aside }: FunnelProps) {
   return (
     <div className="funnel">
       <ol className="funnel-steps">
-        {funnelRows(steps, showConversion).map((row) => (
-          <li key={row.key} className="funnel-step">
+        {funnelRows(steps, showConversion).map((row, index) => (
+          <li key={row.key} className="funnel-step" style={{ '--i': index } as CSSProperties}>
             <div className="funnel-head">
               <span>{row.label}</span>
               <span>
-                {row.valueText}
+                {row.value === null ? row.valueText : <CountUp value={row.value} text={row.valueText} />}
                 {row.conversion !== null ? ` · ${row.conversion} %` : null}
               </span>
             </div>

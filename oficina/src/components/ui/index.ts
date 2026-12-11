@@ -9,6 +9,8 @@ export { ChipStrip, FilterChip, LabelChip, type ChipStripProps, type FilterChipP
 export { ConfirmModal, type ConfirmModalProps } from './ConfirmModal';
 export { charCount, copyText } from './copy';
 export { CopyButton, type CopyButtonProps } from './CopyButton';
+export { COUNT_FIRST_MS, COUNT_MS, countFrame, CountUp, MOTION_OK, useFirstShow, type CountUpProps } from './CountUp';
+export { useDefinition, type DefinitionProps } from './Definition';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorNote, ErrorRetry, errorMessage, isConflict, type ErrorRetryProps } from './ErrorRetry';
 export { EXTERNAL_HINT_ID, ExternalLink, isHttps, type ExternalLinkProps } from './ExternalLink';
