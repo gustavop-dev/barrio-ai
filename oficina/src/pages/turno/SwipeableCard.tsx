@@ -10,8 +10,12 @@ import { IconCheck } from '../../components/icons';
 import { matchesMedia, REDUCED_MOTION } from '../../lib/media';
 import { commitSide, dragOffset, revealProgress, SWIPE, swipeStarts, type SwipeSide } from './swipe';
 
-/** Where a swipe never starts: text being typed or selected. */
-const NO_SWIPE = 'input, textarea, select, [contenteditable="true"]';
+/**
+ * Where a swipe never starts: text being typed or selected, and a sheet or modal that the card opened. Those render
+ * inside the card (no portal), so their pointer events bubble up here: a sideways drag on the sheet is not a swipe of
+ * the card behind it.
+ */
+const NO_SWIPE = 'input, textarea, select, [contenteditable="true"], [role="dialog"], [aria-modal="true"]';
 
 interface Drag {
   id: number;
@@ -52,6 +56,8 @@ export function SwipeableCard({ children, enabled, rightLabel, leftLabel, onSwip
   const card = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const quietUntil = useRef(0);
+  // From a committed swipe until its action settles: the slot the card left behind takes no second swipe.
+  const busy = useRef(false);
   const sides = { right: Boolean(rightLabel), left: Boolean(leftLabel) };
   const on = enabled && (sides.right || sides.left);
 
@@ -67,7 +73,7 @@ export function SwipeableCard({ children, enabled, rightLabel, leftLabel, onSwip
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!on || event.pointerType !== 'touch' || !event.isPrimary || drag.current) return;
+    if (!on || busy.current || event.pointerType !== 'touch' || !event.isPrimary || drag.current) return;
     if (event.clientX < SWIPE.edge) return;
     if (event.target instanceof Element && event.target.closest(NO_SWIPE)) return;
     const width = root.current?.offsetWidth || window.innerWidth;
@@ -109,8 +115,12 @@ export function SwipeableCard({ children, enabled, rightLabel, leftLabel, onSwip
     if (!side) return paint(0, true, d.width);
     const reduced = matchesMedia(REDUCED_MOTION);
     paint((side === 'right' ? 1 : -1) * d.width * 1.1, !reduced, d.width);
-    const back = () => paint(0, true, d.width);
-    window.setTimeout(() => void onSwipe(side).then((stays) => (stays ? undefined : back()), back), reduced ? 0 : SWIPE.exitMs);
+    const settle = (stays: boolean) => {
+      busy.current = false;
+      if (!stays) paint(0, true, d.width);
+    };
+    busy.current = true;
+    window.setTimeout(() => void onSwipe(side).then(settle, () => settle(false)), reduced ? 0 : SWIPE.exitMs);
   };
 
   const onPointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {

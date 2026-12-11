@@ -485,6 +485,8 @@ export function TurnoCardView({ card, priority, isNew = false, observe, exit }: 
   const swipe = async (side: SwipeSide): Promise<boolean> => {
     const intent: SwipeIntent | null = side === 'right' ? intents.right : intents.left;
     if (!intent) return false;
+    // A button of this card already sent its action and waits for the answer: the swipe does not send another.
+    if (runner.run.isPending || postpone.isPending) return false;
     if (intent.kind === 'run') return runner.start(intent.action, true);
     exits.begin(card.id);
     try {

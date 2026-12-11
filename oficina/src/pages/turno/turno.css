@@ -453,6 +453,9 @@ fieldset:disabled .turno-pill {
 
 .turno-swipe {
   position: relative;
+  /* The card flies off sideways: without this the page grows a horizontal scroll while it leaves. */
+  overflow-x: hidden;
+  overflow-x: clip;
 }
 .turno-swipe[data-swipe='on'] {
   /* Vertical moves stay with the page scroll (and pull-to-refresh); sideways ones are the card's. */

@@ -235,8 +235,11 @@
   align-items: center;
   gap: 8px;
 }
+/* The close button keeps the right edge when the history link is not there (the simple sheet). */
+.cap-headrow > h2 {
+  margin-right: auto;
+}
 .cap-histlink {
-  margin-left: auto;
   min-height: 44px;
   padding: 0 4px;
   border: 0;
