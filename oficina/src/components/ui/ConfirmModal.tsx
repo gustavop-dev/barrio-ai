@@ -18,6 +18,8 @@ export interface ConfirmModalProps {
   noteLabel?: string;
   notePlaceholder?: string;
   initialNote?: string;
+  /** Characters the note may have: the field stops there and counts them («12 de 500 caracteres»). */
+  noteMax?: number;
   busy?: boolean;
   /** Error of the last attempt (shown inside the modal, which stays open). */
   error?: unknown;
@@ -38,6 +40,7 @@ export function ConfirmModal({
   noteLabel = 'Nota',
   notePlaceholder,
   initialNote = '',
+  noteMax,
   busy = false,
   error,
   onConfirm,
@@ -46,6 +49,7 @@ export function ConfirmModal({
   const [text, setText] = useState(initialNote);
   const fieldId = useId();
   const descriptionId = useId();
+  const counterId = useId();
   const missing = note === 'required' && !text.trim();
 
   const submit = (event: FormEvent) => {
@@ -75,8 +79,15 @@ export function ConfirmModal({
               placeholder={notePlaceholder}
               required={note === 'required'}
               aria-required={note === 'required' || undefined}
-              onChange={(event) => setText(event.target.value)}
+              maxLength={noteMax}
+              aria-describedby={noteMax ? counterId : undefined}
+              onChange={(event) => setText(noteMax ? event.target.value.slice(0, noteMax) : event.target.value)}
             />
+            {noteMax ? (
+              <p id={counterId} className="field-hint">
+                {text.length} de {noteMax} caracteres
+              </p>
+            ) : null}
           </div>
         ) : null}
         <ErrorRetry error={error} />

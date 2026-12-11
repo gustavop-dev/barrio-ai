@@ -24,11 +24,16 @@
 .res-select select {
   min-height: 44px;
   padding: 0 8px;
+  /* Under 16px iOS Safari zooms the page in when the select gets focus. */
+  font-size: 16px;
 }
 @media (min-width: 900px) {
   .res-select {
     flex: none;
     width: 200px;
+  }
+  .res-select select {
+    font-size: 14px;
   }
 }
 .res-muted {
@@ -57,8 +62,10 @@
   text-decoration: none;
   white-space: nowrap;
 }
-.res-jump a:hover {
-  border-color: var(--color-tinta-suave);
+@media (hover: hover) {
+  .res-jump a:hover {
+    border-color: var(--color-tinta-suave);
+  }
 }
 @media (min-width: 900px) {
   .res-jump a {
@@ -195,8 +202,10 @@
 .res-activas li:first-child .res-activa {
   border-top: 0;
 }
-.res-activa:hover .res-activa-name {
-  text-decoration: underline;
+@media (hover: hover) {
+  .res-activa:hover .res-activa-name {
+    text-decoration: underline;
+  }
 }
 .res-activa-body {
   flex: 1;
@@ -319,8 +328,10 @@
   background: repeating-linear-gradient(45deg, var(--color-0ff1ce-hondo) 0 3px, var(--color-superficie) 3px 6px);
   box-shadow: inset 0 0 0 1px var(--color-0ff1ce-hondo);
 }
-.res-bar-slot:hover .res-bar {
-  opacity: 0.8;
+@media (hover: hover) {
+  .res-bar-slot:hover .res-bar {
+    opacity: 0.8;
+  }
 }
 .res-median {
   position: absolute;
@@ -380,7 +391,13 @@
   width: auto;
   min-height: 44px;
   padding: 0 8px;
-  font-size: 14px;
+  /* 16px on a phone: iOS Safari zooms in on smaller fields. */
+  font-size: 16px;
+}
+@media (min-width: 900px) {
+  .res-sortrow select {
+    font-size: 14px;
+  }
 }
 .res-postcards {
   list-style: none;
@@ -411,8 +428,10 @@
 .res-post-link {
   color: var(--color-tinta);
 }
-.res-post-link:hover {
-  color: var(--color-0ff1ce-hondo);
+@media (hover: hover) {
+  .res-post-link:hover {
+    color: var(--color-0ff1ce-hondo);
+  }
 }
 .res-stats {
   display: grid;

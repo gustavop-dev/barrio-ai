@@ -49,12 +49,29 @@ describe('ConfirmModal', () => {
     const { onClose, dialog } = veto();
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.mouseDown(dialog.parentElement!);
+    fireEvent.click(dialog.parentElement!);
     expect(onClose).toHaveBeenCalledTimes(2);
-    fireEvent.mouseDown(dialog);
+    fireEvent.click(dialog);
+    expect(onClose).toHaveBeenCalledTimes(2);
+    // A press that starts inside the sheet and ends on the backdrop (selecting text) does not close it.
+    fireEvent.pointerDown(within(dialog).getByText('La pieza no saldrá y ese día quedará sin publicación.'));
+    fireEvent.click(dialog.parentElement!);
     expect(onClose).toHaveBeenCalledTimes(2);
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it('counts the note against its limit and stops there', async () => {
+    const user = userEvent.setup();
+    const { onConfirm, dialog } = veto({ noteMax: 10 });
+    const note = within(dialog).getByLabelText(/Por qué la vetas/);
+    expect(note).toHaveAttribute('maxlength', '10');
+    expect(note).toHaveAccessibleDescription('0 de 10 caracteres');
+    await user.type(note, 'Demasiado largo');
+    expect(note).toHaveValue('Demasiado ');
+    expect(within(dialog).getByText('10 de 10 caracteres')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Vetar' }));
+    expect(onConfirm).toHaveBeenCalledWith('Demasiado');
   });
 
   it('stays open while busy and shows the error of the last attempt', async () => {
@@ -62,7 +79,7 @@ describe('ConfirmModal', () => {
     const { onClose, dialog } = veto({ busy: true, busyLabel: 'Vetando…', error: new ApiError(409, 'La acción ya se está ejecutando.') });
     expect(within(dialog).getByRole('button', { name: 'Vetando…' })).toBeDisabled();
     await user.keyboard('{Escape}');
-    fireEvent.mouseDown(dialog.parentElement!);
+    fireEvent.click(dialog.parentElement!);
     expect(onClose).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('alert')).toHaveTextContent('No se puede ahora');
     expect(within(dialog).getByRole('alert')).toHaveTextContent('La acción ya se está ejecutando.');

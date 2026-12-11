@@ -169,8 +169,10 @@
   line-height: 16px;
   text-decoration: none;
 }
-a.cal-chip:hover {
-  border-color: var(--color-tinta-suave);
+@media (hover: hover) {
+  a.cal-chip:hover {
+    border-color: var(--color-tinta-suave);
+  }
 }
 .cal-chip.past {
   color: var(--color-tinta-suave);
@@ -506,9 +508,11 @@ a.cal-chip:hover {
   text-decoration-color: var(--color-linea);
   text-underline-offset: 4px;
 }
-.cal-summary-part:hover {
-  color: var(--color-tinta);
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .cal-summary-part:hover {
+    color: var(--color-tinta);
+    text-decoration-color: currentColor;
+  }
 }
 .cal-rows {
   list-style: none;
@@ -696,8 +700,10 @@ a.cal-chip:hover {
     color: var(--color-tinta);
     text-decoration: none;
   }
-  .pz-back:hover {
-    text-decoration: underline;
+  @media (hover: hover) {
+    .pz-back:hover {
+      text-decoration: underline;
+    }
   }
 }
 .pz-status {

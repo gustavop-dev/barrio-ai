@@ -45,28 +45,34 @@ a.danger {
   color: var(--color-on-0ff1ce);
   border-color: var(--color-0ff1ce);
 }
-.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-0ff1ce) 85%, var(--color-tinta));
-  border-color: color-mix(in srgb, var(--color-0ff1ce) 85%, var(--color-tinta));
-  color: var(--color-on-0ff1ce);
+@media (hover: hover) {
+  .primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-0ff1ce) 85%, var(--color-tinta));
+    border-color: color-mix(in srgb, var(--color-0ff1ce) 85%, var(--color-tinta));
+    color: var(--color-on-0ff1ce);
+  }
 }
 .secondary {
   background: var(--color-superficie);
   color: var(--color-tinta);
   border-color: var(--color-tinta-suave);
 }
-.secondary:hover:not(:disabled) {
-  background: var(--color-papel);
-  color: var(--color-tinta);
+@media (hover: hover) {
+  .secondary:hover:not(:disabled) {
+    background: var(--color-papel);
+    color: var(--color-tinta);
+  }
 }
 .danger {
   background: var(--color-superficie);
   color: var(--color-alerta);
   border-color: var(--color-alerta);
 }
-.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-alerta) 8%, var(--color-superficie));
-  color: var(--color-alerta);
+@media (hover: hover) {
+  .danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-alerta) 8%, var(--color-superficie));
+    color: var(--color-alerta);
+  }
 }
 .btn.ghost {
   padding: 0 8px;
@@ -77,8 +83,10 @@ a.danger {
 .btn.ghost.quiet {
   color: var(--color-tinta-suave);
 }
-.btn.ghost:hover:not(:disabled) {
-  text-decoration: underline;
+@media (hover: hover) {
+  .btn.ghost:hover:not(:disabled) {
+    text-decoration: underline;
+  }
 }
 /* The big total-stop and resume buttons. */
 .stop,
@@ -93,9 +101,11 @@ a.danger {
   color: var(--color-on-alerta);
   border-color: var(--color-alerta);
 }
-.stop:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--color-alerta) 85%, var(--color-tinta));
-  color: var(--color-on-alerta);
+@media (hover: hover) {
+  .stop:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--color-alerta) 85%, var(--color-tinta));
+    color: var(--color-on-alerta);
+  }
 }
 .resume {
   background: var(--color-0ff1ce);
@@ -401,13 +411,15 @@ button.resume:disabled {
 
 /* ------------------------------------------------------------ modal */
 
+/* Tinta at 45 %, as the native app's backdrop; --sheet-shade fades it while a sheet is dragged down (DialogSheet). */
 .backdrop {
   position: fixed;
   inset: 0;
   z-index: 50;
   display: grid;
   place-items: end center;
-  background: rgb(30 30 43 / 0.55);
+  background: rgb(30 30 43 / 0.45);
+  background: rgb(30 30 43 / calc(0.45 * var(--sheet-shade, 1)));
 }
 .modal {
   position: relative;
@@ -415,6 +427,7 @@ button.resume:disabled {
   max-height: 90vh;
   max-height: 90dvh;
   overflow: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -458,10 +471,81 @@ button.resume:disabled {
   align-items: center;
   justify-content: center;
 }
-.modalclose:hover {
-  background: var(--color-papel);
-  color: var(--color-tinta);
+@media (hover: hover) {
+  .modalclose:hover {
+    background: var(--color-papel);
+    color: var(--color-tinta);
+  }
 }
+/* ------------------------------------------------------------ sheets on a phone (DialogSheet)
+
+   Below 640px a modal and a sheet slide up from the bottom; the handle and the header drag them down. With the iOS
+   keyboard open, DialogSheet sets the backdrop to the visible part of the screen (--sheet-viewport) and the actions
+   stay pinned at the bottom of the panel. */
+.sheet-grab {
+  display: none;
+}
+@media (max-width: 639.98px) {
+  .backdrop,
+  .sheet-backdrop {
+    animation: sheet-shade-in 0.24s ease-out;
+  }
+  .modal,
+  .sheet {
+    animation: sheet-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .modal {
+    padding-top: 14px;
+    max-height: calc(var(--sheet-viewport, 100dvh) * 0.9);
+  }
+  .sheet {
+    max-height: calc(var(--sheet-viewport, 100dvh) * 0.94);
+  }
+  .sheet-grab {
+    flex: none;
+    height: 16px;
+    margin: -8px 0 -10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .sheet-handle {
+    width: 40px;
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--color-linea);
+  }
+  /* The finger drags the sheet here instead of scrolling the page. */
+  .sheet-grab,
+  [data-sheet-grab] {
+    touch-action: none;
+  }
+  /* Above the keyboard there is no home indicator to clear. */
+  [data-keyboard='open'] > .modal,
+  [data-keyboard='open'] > .sheet {
+    padding-bottom: 16px;
+  }
+  [data-keyboard='open'] .confirm-actions,
+  [data-keyboard='open'] .modal-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin-bottom: -16px;
+    padding: 8px 0 16px;
+    background: var(--color-superficie);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-shade-in {
+  from {
+    background-color: transparent;
+  }
+}
+
 .modal-body {
   display: flex;
   flex-direction: column;
@@ -576,8 +660,10 @@ button.resume:disabled {
   color: var(--color-0ff1ce); /* 0ff1ce as text only on tinta (11.4:1) */
   font-size: 16px;
 }
-.toast-undo:hover {
-  background: rgb(255 255 255 / 0.08);
+@media (hover: hover) {
+  .toast-undo:hover {
+    background: rgb(255 255 255 / 0.08);
+  }
 }
 .toast-undo:focus-visible {
   outline-color: var(--color-0ff1ce);

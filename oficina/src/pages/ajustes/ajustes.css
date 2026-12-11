@@ -35,9 +35,11 @@
   font-size: 14px;
   line-height: 20px;
 }
-.aj-index a:hover {
-  border-left-color: var(--color-tinta-suave);
-  background: var(--color-superficie);
+@media (hover: hover) {
+  .aj-index a:hover {
+    border-left-color: var(--color-tinta-suave);
+    background: var(--color-superficie);
+  }
 }
 
 .aj-sections {
@@ -190,9 +192,11 @@
   color: var(--color-tinta);
   text-decoration: none;
 }
-.card.aj-linkcard:hover {
-  background: var(--color-papel);
-  color: var(--color-tinta);
+@media (hover: hover) {
+  .card.aj-linkcard:hover {
+    background: var(--color-papel);
+    color: var(--color-tinta);
+  }
 }
 .aj-linkcard-text {
   flex: 1;

@@ -48,7 +48,7 @@ export function PhotoSheet({ photo, onClose }: { photo: PhotoOutput; onClose: ()
   return (
     <>
       <Sheet label="Foto" onClose={onClose} suspended={confirming || update.isPending} className="gal-sheet">
-        <div className="gal-sheet-head">
+        <div className="gal-sheet-head" data-sheet-grab>
           <p className="section-label">Foto</p>
           <button type="button" className="gal-close" aria-label="Cerrar" onClick={onClose}>
             <IconCerrar size={22} />

@@ -11,6 +11,7 @@
   flex-direction: column;
   justify-content: flex-end;
   background: rgb(30 30 43 / 0.45);
+  background: rgb(30 30 43 / calc(0.45 * var(--sheet-shade, 1)));
 }
 .sheet {
   max-height: 94vh;
@@ -184,18 +185,6 @@
   flex-direction: column;
   gap: 8px;
 }
-.cap-handle {
-  width: 40px;
-  height: 4px;
-  border-radius: var(--radius-pill);
-  background: var(--color-linea);
-  align-self: center;
-}
-@media (min-width: 640px) {
-  .cap-handle {
-    display: none;
-  }
-}
 .cap-headrow {
   display: flex;
   align-items: center;
@@ -211,8 +200,10 @@
   font-size: 14px;
   line-height: 20px;
 }
-.cap-histlink:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .cap-histlink:hover {
+    text-decoration: underline;
+  }
 }
 .cap-close,
 .cap-context-remove,
@@ -232,9 +223,11 @@
 .cap-close {
   margin-right: -8px;
 }
-.cap-close:hover {
-  background: var(--color-papel);
-  color: var(--color-tinta);
+@media (hover: hover) {
+  .cap-close:hover {
+    background: var(--color-papel);
+    color: var(--color-tinta);
+  }
 }
 
 /* ------------------------------------------------------------ sheet: form */
@@ -426,8 +419,10 @@
   font-size: 16px;
   line-height: 24px;
 }
-.cap-photo-pick:hover {
-  background: var(--color-papel);
+@media (hover: hover) {
+  .cap-photo-pick:hover {
+    background: var(--color-papel);
+  }
 }
 .cap-photo-pick:focus-within {
   outline: var(--focus-ring);

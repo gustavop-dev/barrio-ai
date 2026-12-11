@@ -39,8 +39,10 @@ a {
   color: var(--color-0ff1ce-hondo);
   text-underline-offset: 3px;
 }
-a:hover {
-  color: var(--color-tinta);
+@media (hover: hover) {
+  a:hover {
+    color: var(--color-tinta);
+  }
 }
 
 h1,
@@ -220,8 +222,10 @@ input[type='radio'] {
   font-size: 16px;
   line-height: 24px;
 }
-.topbar-back:hover {
-  color: var(--color-0ff1ce-hondo);
+@media (hover: hover) {
+  .topbar-back:hover {
+    color: var(--color-0ff1ce-hondo);
+  }
 }
 .topbar-nav {
   display: flex;
@@ -238,9 +242,11 @@ input[type='radio'] {
   border-radius: var(--radius-pill);
   color: var(--color-tinta-suave);
 }
-.topbar-icon:hover {
-  color: var(--color-tinta);
-  background: var(--color-papel);
+@media (hover: hover) {
+  .topbar-icon:hover {
+    color: var(--color-tinta);
+    background: var(--color-papel);
+  }
 }
 .topbar-icon[aria-current='page'] {
   color: var(--color-tinta);
@@ -276,9 +282,11 @@ input[type='radio'] {
   color: var(--color-tinta);
   text-decoration: none;
 }
-.pausebanner:hover {
-  color: var(--color-tinta);
-  background: var(--color-papel);
+@media (hover: hover) {
+  .pausebanner:hover {
+    color: var(--color-tinta);
+    background: var(--color-papel);
+  }
 }
 .pauseicon {
   width: 32px;
@@ -440,8 +448,10 @@ input[type='radio'] {
     flex: none;
     color: var(--color-tinta-suave);
   }
-  .sidebar nav a:hover {
-    background: var(--color-papel);
+  @media (hover: hover) {
+    .sidebar nav a:hover {
+      background: var(--color-papel);
+    }
   }
   .sidebar nav a[aria-current='page'] {
     background: var(--color-0ff1ce-claro);

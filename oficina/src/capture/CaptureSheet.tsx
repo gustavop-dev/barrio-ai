@@ -26,7 +26,7 @@ import { CaptureHistory } from './History';
 import { IconCamara, IconCandado, IconDetener, IconPapelera } from './icons';
 import { FileThumb, Wave, useAudioPlayback } from './parts';
 import { Sheet } from './Sheet';
-import { audioFilename, getMicState, mmss, Recorder, refreshMicState, useRecorder, useRecorderStatus, type MicProblem, type RecordedAudio } from './recorder';
+import { audioFilename, getMicState, micReadyToRecord, mmss, Recorder, refreshMicState, useRecorder, useRecorderStatus, type MicProblem, type RecordedAudio } from './recorder';
 import { closeCaptureSheet, openCaptureSheet, useCaptureSheet } from './store';
 import './capture.css';
 
@@ -305,7 +305,7 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
     if (state === 'unknown') state = await refreshMicState();
     if (state === 'unsupported') return setMic('unsupported');
     if (state === 'denied') return setMic('denied');
-    if (state !== 'granted' && mic !== 'explain') return setMic('explain');
+    if (!micReadyToRecord(state) && mic !== 'explain') return setMic('explain');
     setMic(null);
     setAudio({ kind: 'recording', recorder: Recorder.start(), locked: false });
   };
@@ -399,9 +399,14 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
 
   return (
     <>
-      <Sheet label="Captura para el equipo" onClose={close} suspended={confirmClose} className="cap-sheet">
-      <div className="cap-sheet-head">
-        <span className="cap-handle" aria-hidden="true" />
+      <Sheet
+        label="Captura para el equipo"
+        onClose={close}
+        suspended={confirmClose}
+        canClose={() => !sending && !(view === 'form' && hasContent)}
+        className="cap-sheet"
+      >
+      <div className="cap-sheet-head" data-sheet-grab>
         <div className="cap-headrow">
           <h2 className="t-subtitulo">Para el equipo</h2>
           <button type="button" className="cap-histlink" onClick={() => setView('history')}>
