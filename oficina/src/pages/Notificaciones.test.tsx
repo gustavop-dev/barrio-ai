@@ -5,6 +5,7 @@ import type { Notificaciones as NotificacionesData } from '../api/notificaciones
 import { keys } from '../api/queryClient';
 import type { TuTurno } from '../api/types';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../test/fakeServer';
+import { PHONE_MEDIA, stubMedia } from '../test/media';
 import { notificacionesFixture, notificationFixture, turnoFixture } from '../test/fixtures/turno';
 import { renderAt, testQueryClient } from '../test/render';
 import { Notificaciones } from './Notificaciones';
@@ -129,6 +130,44 @@ describe('Notificaciones', () => {
     expect(await screen.findByText('No hay nada nuevo. Lo de días anteriores sigue en el Calendario.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Calendario' })).toHaveAttribute('href', '/calendario');
     expect(screen.getByRole('button', { name: 'Marcar todo como leído' })).toBeDisabled();
+  });
+
+  it('shows one section at a time from the six views, and says when it is empty', async () => {
+    const api = server(notificacionesFixture({ items: notificacionesFixture().items.filter((item) => item.id !== 'n-antes') }));
+    renderView();
+    await screen.findByRole('heading', { name: 'Próximo' });
+    expect(screen.getAllByRole('button', { pressed: false }).map((chip) => chip.textContent)).toEqual(['Sin leer', 'Próximo', 'Hoy', 'Ayer', 'Anteriores']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Hoy' }));
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Hoy']);
+    expect(screen.getByText('Publicaste «Scope features from the decision they support.»')).toBeInTheDocument();
+    // Only «Sin leer» asks the server; the sections pick from what came back.
+    expect(api.requests.filter((r) => r.path === '/api/v1/notificaciones').every((r) => r.search.get('filtro') !== 'sin_leer')).toBe(true);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Anteriores' }));
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+    expect(screen.getByText('Nada en «Anteriores».')).toBeInTheDocument();
+  });
+
+  it('on the phone: a dropdown with the views, and a row without a link unfolds its text in place', async () => {
+    stubMedia(PHONE_MEDIA);
+    const quiet = notificationFixture({ id: 'n-sin-enlace', link: null, title: 'El equipo cambió la hora de la pieza del martes', detail: 'Pasó de las 09:00 a las 11:30 porque ese día hay un evento.' });
+    const api = server(notificacionesFixture({ upcoming: [], items: [quiet], unread: 1 }));
+    renderView();
+    const filter = await screen.findByRole('combobox', { name: 'Filtrar notificaciones' });
+    expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual(['Todas', 'Sin leer', 'Próximo', 'Hoy', 'Ayer', 'Anteriores']);
+
+    const row = (await screen.findByText('El equipo cambió la hora de la pieza del martes')).closest('button') as HTMLElement;
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(row).not.toHaveClass('full');
+    await userEvent.click(row);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    expect(row).toHaveClass('full');
+    await waitFor(() => expect(api.find('POST', '/api/v1/notificaciones/leer')).toHaveLength(1));
+    expect(screen.getByTestId('location')).toHaveTextContent('/notificaciones');
+
+    await userEvent.selectOptions(filter, 'ayer');
+    expect(screen.getByText('Nada en «Ayer».')).toBeInTheDocument();
   });
 
   it('says «Aún no disponible» while the backend does not serve them', async () => {
