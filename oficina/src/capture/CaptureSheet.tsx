@@ -1,5 +1,8 @@
 // The capture sheet of Captura.dc.html: audio, photos, a note and «Para qué es», sent to the team in
 // one multipart POST. Mounted once by the Layout through CaptureSheetHost.
+// On the phone, opened with a context (answering a Tu turno question, a comment on a piece, a note on a person) it is
+// the app's simple sheet: the context, audio, a photo and the note. Visibility and the photo's AI edit take their
+// defaults. A failed send says why, keeps the draft and offers «Reintentar» (compartido/src/logic/sendError.ts).
 import { AIEditControl } from '../components/ui/AIEditControl';
 import type { AIEdit } from '../../../compartido/src/api/imagenes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,6 +12,7 @@ import {
   CAPTURE_LIMITS,
   captureKeys,
   isAcceptedPhoto,
+  removeCapturaFromHistory,
   undoCaptura,
   useCapturas,
   useCreateCaptura,
@@ -16,18 +20,18 @@ import {
   type CaptureOutput,
   type CapturePurpose,
 } from '../api/capturas';
-import { ApiError } from '../api/client';
 import { asList, listPreguntas } from '../api/endpoints';
 import { keys } from '../api/queryClient';
 import { IconCerrar, IconGaleria, IconMicrofono, IconPausa, IconPlay } from '../components/icons';
-import { Button, ChipStrip, ConfirmModal, ErrorRetry, FilterChip, Note, errorMessage, useToast } from '../components/ui';
+import { Button, ChipStrip, ConfirmModal, FilterChip, Note, errorMessage, useToast } from '../components/ui';
+import { DRAFT_KEPT, describeSendError } from '../../../compartido/src/logic/sendError';
 import type { CaptureDraft, CaptureSeed, CaptureTarget } from './CaptureContext';
 import { CaptureHistory } from './History';
 import { IconCamara, IconCandado, IconDetener, IconPapelera } from './icons';
 import { FileThumb, Wave, useAudioPlayback } from './parts';
 import { Sheet } from './Sheet';
 import { audioFilename, getMicState, micReadyToRecord, mmss, Recorder, refreshMicState, useRecorder, useRecorderStatus, type MicProblem, type RecordedAudio } from './recorder';
-import { PHONE_LAYOUT, matchesMedia } from '../lib/media';
+import { PHONE_LAYOUT, useMedia } from '../lib/media';
 import { closeCaptureSheet, openCaptureSheet, useCaptureSheet } from './store';
 import './capture.css';
 
@@ -38,6 +42,14 @@ export const PURPOSES: readonly { value: CapturePurpose; label: string }[] = [
   { value: 'respuesta', label: 'Responde una pregunta' },
   { value: 'galeria', label: 'Foto para la galería' },
 ];
+
+/** The phone's purposes, as in the app (12/11/2026): his post photos go with a note («Idea para un post»). */
+export const PHONE_PURPOSES: readonly { value: CapturePurpose; label: string }[] = PURPOSES.filter((option) => option.value === 'post' || option.value === 'dato');
+
+/** A file the browser could not read to upload it (a photo still in iCloud, a file removed meanwhile). */
+const isFileFailure = (error: unknown) => error instanceof DOMException && (error.name === 'NotReadableError' || error.name === 'NotFoundError');
+/** The browser knew it had no network. */
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
 const CONTEXT_EYEBROW: Record<CaptureTarget['tipo'], string> = {
   pregunta: 'Responde a una pregunta',
@@ -210,6 +222,31 @@ function AudioDone({ audio, onRemove }: { audio: RecordedAudio; onRemove: () => 
   );
 }
 
+// ---------------------------------------------------------------- a failed send
+
+/** Why «Guardar y enviar al equipo» failed, right above the button: the reason, that the draft is still here, the
+ * technical detail and «Reintentar» (the app's SendError). */
+function SendError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const problem = describeSendError(error, { isFileFailure, isOffline });
+  return (
+    <div data-testid="capture-send-error">
+      <Note
+        tone={problem.tone}
+        title={problem.title}
+        actions={
+          <Button variant="secondary" size="small" onClick={onRetry}>
+            Reintentar
+          </Button>
+        }
+      >
+        <p>{problem.message}</p>
+        <p>{DRAFT_KEPT}</p>
+        {problem.technical ? <p className="t-detalle text-suave cap-error-detail">Detalle: {problem.technical}</p> : null}
+      </Note>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- the sheet
 
 interface CaptureSheetProps {
@@ -278,9 +315,12 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
   const autoStopped = audio.kind === 'recording' ? audio.recorder.autoStopped : null;
   const readyAudio = audio.kind === 'done' ? audio.audio : autoStopped;
   const noteTooLong = nota.length > CAPTURE_LIMITS.noteChars;
-  // The phone has no Galería (like the app since 12/11/2026): there, a photo cannot be filed to it.
-  const purposes = matchesMedia(PHONE_LAYOUT) ? PURPOSES.filter((option) => option.value !== 'galeria') : PURPOSES;
-  const galleryWithoutPhotos = para === 'galeria' && fotos.length === 0;
+  const phone = useMedia(PHONE_LAYOUT);
+  // With a context, on the phone, it is the simple sheet: no «Para qué es», visibility, AI edit or «Lo que enviaste».
+  const simple = phone && context !== null;
+  // The phone has the app's two purposes (no Galería since 12/11/2026); the desktop keeps all of them.
+  const purposes = phone ? PHONE_PURPOSES : PURPOSES;
+  const galleryWithoutPhotos = !simple && para === 'galeria' && fotos.length === 0;
   const empty = !recording && !readyAudio && fotos.length === 0 && !nota.trim();
   const audioTooBig = Boolean(readyAudio && readyAudio.blob.size > CAPTURE_LIMITS.audioBytes);
   const cannotSend = empty || noteTooLong || galleryWithoutPhotos || audioTooBig;
@@ -359,6 +399,8 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
     }
     try {
       await undoCaptura(capture.id);
+      // Out of «Lo que enviaste» at once, before the refetch below confirms it.
+      removeCapturaFromHistory(client, capture.id);
       toast.show('Envío deshecho. Lo tienes otra vez en la hoja.');
       openCaptureSheet(sentContext ?? undefined, { draft });
     } catch (error) {
@@ -383,8 +425,8 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
         audio: finalAudio ? { blob: finalAudio.blob, filename: audioFilename(finalAudio.mime), durationS: finalAudio.duration } : null,
         fotos: draft.fotos,
         nota,
-        ai_edit: fotos.length ? aiEditToSend : undefined,
-        para,
+        ai_edit: fotos.length && !simple ? aiEditToSend : undefined,
+        para: simple ? null : para,
         contexto: context ? { tipo: context.tipo, id: context.id } : null,
         publicUse: context?.tipo === 'pregunta' ? publicChoice : null,
       },
@@ -412,9 +454,11 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
       <div className="cap-sheet-head" data-sheet-grab>
         <div className="cap-headrow">
           <h2 className="t-subtitulo">Para el equipo</h2>
-          <button type="button" className="cap-histlink" onClick={() => setView('history')}>
-            Lo que enviaste{count !== null ? ` · ${count}` : ''}
-          </button>
+          {simple ? null : (
+            <button type="button" className="cap-histlink" onClick={() => setView('history')}>
+              Lo que enviaste{count !== null ? ` · ${count}` : ''}
+            </button>
+          )}
           <button type="button" className="cap-close" aria-label="Cerrar sin enviar" onClick={close}>
             <IconCerrar size={22} />
           </button>
@@ -506,7 +550,7 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
             {fotoProblem ? <p className="field-error">{fotoProblem}</p> : null}
           </div>
 
-          {fotos.length ? <div>
+          {fotos.length && !simple ? <div>
             <AIEditControl testID="capture-ai" value={aiEdit} onChange={setAiChoice} disabled={sending} />
             {aiEdit === null ? <p className="t-detalle text-suave">{prefs.isPending ? 'Cargando el valor de Ajustes…' : 'Se usará el valor de Ajustes si no eliges una opción.'}</p> : null}
           </div> : null}
@@ -535,7 +579,7 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
             ) : null}
           </div>
 
-          {context?.tipo === 'pregunta' ? (
+          {context?.tipo === 'pregunta' && !simple ? (
             <fieldset className="cap-visibility">
               <legend className="section-label">Visibilidad de tu respuesta</legend>
               {[
@@ -556,7 +600,7 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
             </fieldset>
           ) : null}
 
-          <div className="cap-purpose">
+          {simple ? null : <div className="cap-purpose">
             <p className="section-label" id={`${noteId}-para`}>
               Para qué es (opcional)
             </p>
@@ -569,19 +613,13 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
             </ChipStrip>
             <p className="t-detalle text-suave">Si no eliges, el equipo lo transcribe y decide.</p>
             {galleryWithoutPhotos ? <p className="field-error">Para «Foto para la galería» adjunta al menos una foto.</p> : null}
-          </div>
+          </div>}
 
-          {create.error instanceof ApiError && create.error.status === 413 ? (
-            <Note tone="error" title="El envío es demasiado grande">
-              El audio puede pesar hasta 25 MB y cada foto hasta 10 MB. Quita alguna foto o graba un audio más corto.
-            </Note>
-          ) : (
-            <ErrorRetry error={create.error} />
-          )}
+          {create.error && !sending ? <SendError error={create.error} onRetry={() => void send()} /> : null}
           <Button type="submit" variant="primary" block disabled={cannotSend} loading={sending} loadingLabel="Enviando…" className="cap-send">
             Guardar y enviar al equipo
           </Button>
-          <p className="t-detalle text-suave cap-foot">Lo verás en «Lo que enviaste», arriba en esta hoja.</p>
+          {simple ? null : <p className="t-detalle text-suave cap-foot">Lo verás en «Lo que enviaste», arriba en esta hoja.</p>}
         </form>
       )}
       </Sheet>

@@ -95,6 +95,39 @@ describe('Botón de captura', () => {
     await seed.recorder?.discard();
   });
 
+  it('follows the finger both ways: up dims the screen and brings the lock closer, left opens the trash', async () => {
+    installFakeMedia();
+    resetMicStateForTests('granted');
+    const { onCapture, button } = renderButton();
+    await startHold(button);
+    const dim = screen.getByTestId('capture-dim');
+    const lock = screen.getByTestId('capture-lock');
+    const trash = screen.getByTestId('capture-trash');
+    expect(dim.style.opacity).toBe('0');
+    expect(lock).not.toHaveClass('engaged');
+    expect(trash).not.toHaveClass('on');
+
+    // Up 32 of the 64 px: the button follows 60 %, the screen dims a quarter, the lock is half way.
+    fireEvent.pointerMove(button, at(200, 768));
+    expect(button.style.transform).toBe('translate(0px, -19.2px)');
+    expect(Number(dim.style.opacity)).toBeCloseTo(0.25);
+    expect(Number(lock.style.opacity)).toBeCloseTo(0.775);
+    expect(lock).not.toHaveClass('engaged');
+    // Almost at the lock point: it engages.
+    fireEvent.pointerMove(button, at(200, 744));
+    expect(lock).toHaveClass('engaged');
+    expect(onCapture).not.toHaveBeenCalled();
+
+    // Back down and left 55 of the 110 px: the trash shows with its lid half open, the lock fades.
+    fireEvent.pointerMove(button, at(145, 800));
+    expect(button.style.transform).toBe('translate(-33px)');
+    expect(trash).toHaveClass('on');
+    expect(trash.querySelector('.cap-trash-lid')?.getAttribute('style')).toContain('rotate(-14deg)');
+    expect(Number(lock.style.opacity)).toBeCloseTo(0.275);
+    expect(Number(dim.style.opacity)).toBe(0);
+    fireEvent.pointerUp(button, at(145, 800));
+  });
+
   it('discards when sliding left, with «Recuperar» in the toast', async () => {
     installFakeMedia();
     resetMicStateForTests('granted');
