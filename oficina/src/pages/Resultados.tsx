@@ -64,7 +64,8 @@ export function Resultados() {
       reveal.current = false;
       if (bar.getBoundingClientRect().top < 0) bar.scrollIntoView?.({ block: 'start' });
     }
-  }, [tab]);
+    // `pending` too: the label grows to «Revisión mensual · 2» when the review arrives and must stay in sight.
+  }, [tab, pending]);
 
   const tabs: { value: Tab; label: string }[] = [
     { value: 'panorama', label: 'Panorama' },
