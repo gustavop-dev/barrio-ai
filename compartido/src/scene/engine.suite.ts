@@ -522,6 +522,24 @@ describe('MovOficina · selection and capture receipt', () => {
     e.setStill(false); e.advance(1000);
     expect(e.activeTasks).toBe(0);
   });
+
+  it('narrates a selected character, tells its listeners and never moves it', () => {
+    const e = engine(all('trabajando', { perfil: 'diseno' }));
+    let told = 0;
+    e.subscribe(() => { told++; });
+    const before = e.now?.key ?? 0;
+    e.narrateSelection('operador_cuenta');
+    expect(e.now?.text).toBe('Operador de cuenta · Trabajando en su puesto');
+    expect(e.now?.role).toBe('operador_cuenta');
+    expect(e.now?.key).toBe(before + 1);
+    expect(told).toBe(1);
+    e.narrateSelection('perfil');
+    expect(e.now?.text).toBe('Perfil · Todavía no trabaja');
+    expect(atHome(e, 'operador_cuenta')).toBe(true);
+    e.setPaused(true);
+    e.narrateSelection('operador_cuenta');
+    expect(e.now?.text).toBe('Operador de cuenta · Quieto: la máquina está en pausa');
+  });
 });
 
 }
