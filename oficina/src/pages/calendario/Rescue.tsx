@@ -31,8 +31,9 @@ export function RescueActions({ piece, label }: { piece: PieceDetailFull; label:
     setRequestId(newRequestId());
     setAsking(true);
   };
+  // On the phone the two buttons take the whole width, one under the other (calendario.css, .pz-rescue).
   return (
-    <>
+    <div className="pz-rescue">
       {rescue.change ? (
         <Button variant="secondary" onClick={() => openCapture({ tipo: 'pieza', id: piece.id, label })}>
           Pedir un cambio
@@ -67,6 +68,6 @@ export function RescueActions({ piece, label }: { piece: PieceDetailFull; label:
           <p>{overrideConsequence(piece)}</p>
         </ConfirmModal>
       ) : null}
-    </>
+    </div>
   );
 }

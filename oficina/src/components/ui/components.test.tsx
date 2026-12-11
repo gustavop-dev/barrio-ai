@@ -105,12 +105,30 @@ describe('StageTrack', () => {
   });
 });
 
-function ToastDemo({ undo }: { undo: () => void }) {
+function ToastDemo({ undo, onExpire }: { undo: () => void; onExpire?: () => void }) {
   const toast = useToast();
   return (
-    <button type="button" onClick={() => toast.show('Vetada', { undo })}>
-      Vetar
-    </button>
+    <>
+      <button type="button" onClick={() => toast.show('Vetada', { undo, onExpire })}>
+        Vetar
+      </button>
+      <button type="button" onClick={() => toast.show('Guardado')}>
+        Otro aviso
+      </button>
+      <button type="button" onClick={() => toast.dismiss()}>
+        Cerrar aviso
+      </button>
+    </>
+  );
+}
+
+function renderToast(undo: () => void, onExpire: () => void) {
+  render(
+    <MemoryRouter>
+      <ToastProvider>
+        <ToastDemo undo={undo} onExpire={onExpire} />
+      </ToastProvider>
+    </MemoryRouter>,
   );
 }
 
@@ -140,5 +158,42 @@ describe('Toast', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // The veto goes in onExpire: only once the toast left the screen without «Deshacer», and only once.
+  it('reports once when it leaves without its undo: time out, replaced or dismissed; never after «Deshacer»', async () => {
+    const user = userEvent.setup();
+    const undo = vi.fn();
+    const onExpire = vi.fn();
+    renderToast(undo, onExpire);
+
+    await user.click(screen.getByRole('button', { name: 'Vetar' }));
+    await user.click(screen.getByRole('button', { name: 'Deshacer' }));
+    expect(undo).toHaveBeenCalledOnce();
+    expect(onExpire).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Vetar' }));
+    await user.click(screen.getByRole('button', { name: 'Otro aviso' }));
+    expect(onExpire).toHaveBeenCalledOnce();
+    expect(screen.getByRole('status')).toHaveTextContent('Guardado');
+
+    await user.click(screen.getByRole('button', { name: 'Vetar' }));
+    await user.click(screen.getByRole('button', { name: 'Cerrar aviso' }));
+    expect(onExpire).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole('button', { name: 'Cerrar aviso' }));
+    expect(onExpire).toHaveBeenCalledTimes(2);
+
+    vi.useFakeTimers();
+    try {
+      act(() => screen.getByRole('button', { name: 'Vetar' }).click());
+      act(() => vi.advanceTimersByTime(4900));
+      expect(onExpire).toHaveBeenCalledTimes(2);
+      act(() => vi.advanceTimersByTime(200));
+      expect(onExpire).toHaveBeenCalledTimes(3);
+      expect(screen.queryByText('Vetada')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(undo).toHaveBeenCalledOnce();
   });
 });

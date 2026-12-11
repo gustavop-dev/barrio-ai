@@ -1,33 +1,60 @@
+// «Vetar» (the confirm sheet with its mandatory note, then «Vetada» with «Deshacer» for 5 s: the reject waits that window
+// in pendingVeto.ts, as in the app), «Aprobar» for what waits in `approval` mode, and «Preparar la siguiente pieza»
+// behind the cost confirmation.
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useApproveAction, usePlanPiece, useVeto } from '../../api/hooks';
-import { Button, ConfirmModal, ErrorRetry, Note, useToast } from '../../components/ui';
+import { useApproveAction, usePlanPiece } from '../../api/hooks';
+import { Button, ConfirmModal, errorMessage, Note, useToast } from '../../components/ui';
 import { longDay } from './dates';
 import { APPROVED_MESSAGE, vetoConsequence, type VetoTarget } from './events';
+import { scheduleVeto, usePendingVeto } from './pendingVeto';
 
 export type { VetoTarget };
 
-/** «Aprobar» for what waits in `approval` mode: approves the exact version shown (`expectedHash`). */
-export function ApproveButton({ actionId, expectedHash, size, describedBy }: { actionId: string; expectedHash: string; size?: 'normal' | 'small'; describedBy?: string }) {
+/** «Aprobar» for what waits in `approval` mode: approves the exact version shown (`expectedHash`); an error is a toast. */
+export function ApproveButton({
+  actionId,
+  expectedHash,
+  size,
+  block = false,
+  describedBy,
+}: {
+  actionId: string;
+  expectedHash: string;
+  size?: 'normal' | 'small';
+  block?: boolean;
+  describedBy?: string;
+}) {
   const approve = useApproveAction();
   const toast = useToast();
   return (
-    <>
-      <Button
-        variant="primary"
-        size={size}
-        aria-describedby={describedBy}
-        loading={approve.isPending}
-        loadingLabel="Aprobando…"
-        onClick={() => approve.mutate({ actionId, expectedHash }, { onSuccess: () => toast.show(APPROVED_MESSAGE) })}
-      >
-        Aprobar
-      </Button>
-      <ErrorRetry error={approve.error} />
-    </>
+    <Button
+      variant="primary"
+      size={size}
+      block={block}
+      aria-describedby={describedBy}
+      loading={approve.isPending}
+      loadingLabel="Aprobando…"
+      onClick={() =>
+        approve.mutate(
+          { actionId, expectedHash },
+          {
+            onSuccess: () => toast.show(APPROVED_MESSAGE),
+            onError: (error) => toast.show(`No se pudo aprobar. ${errorMessage(error)}`, { tone: 'error' }),
+          },
+        )
+      }
+    >
+      Aprobar
+    </Button>
   );
 }
 
-/** «Vetar» with the mandatory-note modal (POST /operador/actions/<id>/reject). */
+/**
+ * «Vetar» with the mandatory-note modal. Confirming does not send the reject yet: «Vetada» shows with «Deshacer» for 5 s
+ * and the button waits as a disabled «Vetada»; the reject goes when the toast leaves (or at once if the app goes to the
+ * background), and an error then shows as a toast.
+ */
 export function VetoButton({
   target,
   block = false,
@@ -40,12 +67,35 @@ export function VetoButton({
   describedBy?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const veto = useVeto();
   const toast = useToast();
-  const close = () => {
+  const client = useQueryClient();
+  const waiting = usePendingVeto(target.actionId);
+
+  const confirm = (note: string) => {
     setOpen(false);
-    veto.reset();
+    const veto = scheduleVeto({
+      actionId: target.actionId,
+      note,
+      client,
+      onSettled: (error) => {
+        if (error) toast.show(`No se pudo vetar. ${errorMessage(error)}`, { tone: 'error' });
+      },
+    });
+    // The veto goes when this toast leaves the screen: «Deshacer» is never on screen once it has gone.
+    toast.show('Vetada', {
+      undo: () => toast.show(veto.undo() ? 'Veto deshecho' : 'El veto ya se había enviado'),
+      onExpire: veto.send,
+    });
   };
+
+  if (waiting) {
+    return (
+      <Button variant="danger" block={block} size={size} disabled aria-describedby={describedBy} title="Puedes deshacerlo en el aviso de abajo">
+        Vetada
+      </Button>
+    );
+  }
+
   return (
     <>
       <Button variant="danger" block={block} size={size} aria-describedby={describedBy} onClick={() => setOpen(true)}>
@@ -59,20 +109,8 @@ export function VetoButton({
           noteLabel="Nota"
           notePlaceholder="Por qué no debe salir"
           confirmLabel="Vetar"
-          busy={veto.isPending}
-          error={veto.error}
-          onClose={close}
-          onConfirm={(note) =>
-            veto.mutate(
-              { actionId: target.actionId, note },
-              {
-                onSuccess: () => {
-                  setOpen(false);
-                  toast.show('Vetada');
-                },
-              },
-            )
-          }
+          onClose={() => setOpen(false)}
+          onConfirm={confirm}
         >
           <p>{vetoConsequence(target)}</p>
         </ConfirmModal>

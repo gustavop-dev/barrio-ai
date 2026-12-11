@@ -1,21 +1,53 @@
-// The full timeline of what the team did (GET /api/v1/actividad): vista Lista and «Ver todo lo del día».
-import { useId } from 'react';
+// The full timeline of what the team did (GET /api/v1/actividad): vista Lista and «Ver todo lo del día». In the phone's
+// day panel the rows are compact, as in the app: one line with «…» that a tap unfolds in place (CompactRows.tsx).
+import { useId, type ReactNode } from 'react';
 import { useActividad } from '../../api/hooks';
 import type { ActividadTipo, ActivityItem, CalendarLayer, QueuedItem } from '../../api/types';
-import { Button, ChipStrip, EmptyState, ErrorRetry, FilterChip, Skeleton, Timeline, TimelineItem } from '../../components/ui';
+import { Button, ChipStrip, EmptyState, ErrorRetry, FilterChip, LAYER_COLOR, Skeleton, Timeline, TimelineItem } from '../../components/ui';
 import { formatTime } from '../../lib/format';
 import { dayOf, longDayTitle, relativeDay } from './dates';
 import { awaitingSentence, isNetworkCapability, itemLayer, itemLink, itemSentence, itemSub, queuedSentence, queuedWhen, stateBadge, TIPOS } from './events';
+import { CompactItem, OneLine } from './CompactRows';
 import { ApproveButton, VetoButton } from './Veto';
 
-/** One activity item as a timeline row, with the post excerpt, the full comment and «Por qué» folded. */
-export function ActivityRow({ item, timeZone }: { item: ActivityItem; timeZone: string }) {
+/** One activity item as a timeline row, with the post excerpt, the full comment and «Por qué» folded. Compact (the
+ * phone's day panel): one line that a tap unfolds with all of it. */
+export function ActivityRow({ item, timeZone, compact = false }: { item: ActivityItem; timeZone: string; compact?: boolean }) {
   const layer = itemLayer(item);
   const link = itemLink(item);
   // A reply on his own post shows the comment it answers; a comment or reaction elsewhere, the post.
   const excerptText = item.target?.kind === 'comment' ? item.target.comment_excerpt : item.target?.post_excerpt;
   const writes = item.capability === 'INT-03' || item.capability === 'INT-04';
   const expandable = (writes || item.capability === 'INT-02') && Boolean(excerptText || item.text || item.rationale);
+  const folded: ReactNode = expandable ? (
+    <>
+      {excerptText ? <p className="cal-excerpt">{excerptText}</p> : null}
+      {writes && item.text ? <p className="cal-comment">{item.text}</p> : null}
+      {item.rationale ? (
+        <details className="cal-why">
+          <summary>Por qué</summary>
+          <p>{item.rationale}</p>
+        </details>
+      ) : null}
+    </>
+  ) : null;
+  if (compact) {
+    return (
+      <CompactItem
+        color={layer ? LAYER_COLOR[layer] : 'var(--color-tinta-suave)'}
+        time={formatTime(item.at, timeZone)}
+        title={itemSentence(item)}
+        sub={itemSub(item)}
+        badge={stateBadge(item)}
+        agent={item.agent}
+        to={link?.to}
+        linkLabel={link?.label}
+        externalUrl={item.url}
+      >
+        {folded}
+      </CompactItem>
+    );
+  }
   return (
     <TimelineItem
       layer={layer ?? undefined}
@@ -30,40 +62,53 @@ export function ActivityRow({ item, timeZone }: { item: ActivityItem; timeZone: 
       externalUrl={item.url}
       expandLabel={item.capability === 'INT-04' ? 'Ver la respuesta' : item.capability === 'INT-03' ? 'Ver el comentario' : 'Ver el post'}
     >
-      {expandable ? (
-        <>
-          {excerptText ? <p className="cal-excerpt">{excerptText}</p> : null}
-          {writes && item.text ? <p className="cal-comment">{item.text}</p> : null}
-          {item.rationale ? (
-            <details className="cal-why">
-              <summary>Por qué</summary>
-              <p>{item.rationale}</p>
-            </details>
-          ) : null}
-        </>
-      ) : null}
+      {folded}
     </TimelineItem>
   );
 }
 
-/** A queued action with its Vetar (a network action discards the person); one that waits for approval also has Aprobar. */
-export function QueuedRow({ item, today, timeZone, windowOpen }: { item: QueuedItem; today: string; timeZone: string; windowOpen: boolean | undefined }) {
+/**
+ * A queued action with its Vetar (a network action discards the person); one that waits for approval also has Aprobar,
+ * and on the phone its two buttons go under the text (beside it they squeezed it into a narrow column). Compact (the
+ * phone's day panel): the sentence and when it goes out take one line each until a tap on them; the buttons stay.
+ */
+export function QueuedRow({
+  item,
+  today,
+  timeZone,
+  windowOpen,
+  compact = false,
+}: {
+  item: QueuedItem;
+  today: string;
+  timeZone: string;
+  windowOpen: boolean | undefined;
+  compact?: boolean;
+}) {
   const titleId = useId();
   const awaiting = Boolean(item.awaiting_approval && item.payload_hash);
+  const sentence = queuedSentence(item);
+  const when = awaiting ? awaitingSentence(item.expires_at, { today, timeZone }) : queuedWhen(item.expected_at, { today, timeZone, windowOpen });
   return (
-    <li className="cal-row">
-      <span className="cal-row-text">
-        <span id={titleId}>{queuedSentence(item)}</span>
-        <span className="cal-row-sub">
-          {awaiting ? awaitingSentence(item.expires_at, { today, timeZone }) : queuedWhen(item.expected_at, { today, timeZone, windowOpen })}
+    <li className={awaiting ? 'cal-row cal-queued awaiting' : 'cal-row cal-queued'} data-testid={`en-cola-${item.id}`}>
+      {compact ? (
+        <span className="cal-row-text">
+          <OneLine id={titleId} title={sentence} sub={when} />
         </span>
+      ) : (
+        <span className="cal-row-text">
+          <span id={titleId}>{sentence}</span>
+          <span className="cal-row-sub">{when}</span>
+        </span>
+      )}
+      <span className="cal-row-actions">
+        {awaiting ? <ApproveButton size="small" describedBy={titleId} actionId={item.id} expectedHash={item.payload_hash!} /> : null}
+        <VetoButton
+          size="small"
+          describedBy={titleId}
+          target={{ actionId: item.id, kind: 'accion', network: isNetworkCapability(item.capability), person: item.target?.name }}
+        />
       </span>
-      {awaiting ? <ApproveButton size="small" describedBy={titleId} actionId={item.id} expectedHash={item.payload_hash!} /> : null}
-      <VetoButton
-        size="small"
-        describedBy={titleId}
-        target={{ actionId: item.id, kind: 'accion', network: isNetworkCapability(item.capability), person: item.target?.name }}
-      />
     </li>
   );
 }
@@ -81,10 +126,12 @@ export interface ActivityListProps {
   timeZone: string;
   /** Hides the important items of layers turned off. */
   visible?: ReadonlySet<CalendarLayer>;
+  /** One-line rows that unfold in place (the phone's day panel). */
+  compact?: boolean;
 }
 
 /** Type chips, «Mostrar lo que no salió», the items and «Cargar más». */
-export function ActivityList({ desde = '', hasta = '', tipo, onTipo, noSalio, onNoSalio, grouped = false, today, timeZone, visible }: ActivityListProps) {
+export function ActivityList({ desde = '', hasta = '', tipo, onTipo, noSalio, onNoSalio, grouped = false, today, timeZone, visible, compact = false }: ActivityListProps) {
   const query = useActividad({ tipo, desde, hasta, noSalio });
   const switchId = useId();
   const items = (query.data?.pages.flatMap((page) => page.items) ?? []).filter((item) => {
@@ -138,11 +185,19 @@ export function ActivityList({ desde = '', hasta = '', tipo, onTipo, noSalio, on
             </section>
           ))
         : items.length ? (
-            <Timeline label="Todo lo del día">
-              {items.map((item) => (
-                <ActivityRow key={item.id} item={item} timeZone={timeZone} />
-              ))}
-            </Timeline>
+            compact ? (
+              <ul className="cal-crows" aria-label="Todo lo del día">
+                {items.map((item) => (
+                  <ActivityRow key={item.id} item={item} timeZone={timeZone} compact />
+                ))}
+              </ul>
+            ) : (
+              <Timeline label="Todo lo del día">
+                {items.map((item) => (
+                  <ActivityRow key={item.id} item={item} timeZone={timeZone} />
+                ))}
+              </Timeline>
+            )
           ) : null}
 
       {query.hasNextPage ? (

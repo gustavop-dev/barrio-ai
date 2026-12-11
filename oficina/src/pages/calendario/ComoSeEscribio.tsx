@@ -1,5 +1,7 @@
 // «Cómo se escribió»: brief, variants, readers, selection, verifier, repair round and sources, all folded by default.
-import { useState, type ReactNode } from 'react';
+// On the phone the variants are tabs over a horizontal pager, as in the app (movil/src/pieza/ComoSeEscribio.tsx): tap a
+// tab or swipe the card.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PieceDetail, Variant } from '../../api/types';
 import { IconChevronDown } from '../../components/icons';
 import { Badge, Section, TabBar, type Tone } from '../../components/ui';
@@ -27,6 +29,7 @@ import {
 } from '../../lib/editorial';
 import { excerpt, formatUsd } from '../../lib/format';
 import { communityEffects, communityTrace } from '../../../../compartido/src/logic/comunidad';
+import { matchesMedia, REDUCED_MOTION } from '../../lib/media';
 
 function Fold({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -113,10 +116,70 @@ function VariantCard({ name, variant, chosen }: { name: 'A' | 'B'; variant: Vari
   );
 }
 
+type VariantName = 'A' | 'B';
+const NAMES: readonly VariantName[] = ['A', 'B'];
+
+/** The phone: the two variants as tabs over a horizontal pager (CSS scroll snap); the tab follows the swipe. */
+function VariantTabs({ variants, decision }: { variants: NonNullable<PieceDetail['variants']>; decision: NonNullable<PieceDetail['selection']>['decision'] }) {
+  const [tab, setTab] = useState<VariantName>(decision === 'B' ? 'B' : 'A');
+  const pager = useRef<HTMLDivElement>(null);
+  const shown = useRef(tab);
+  useEffect(() => {
+    shown.current = tab;
+  }, [tab]);
+  // Once it has a width (the fold opened, the phone turned), the pager stands on the tab's card: B when B was chosen.
+  useEffect(() => {
+    const node = pager.current;
+    if (!node || typeof ResizeObserver !== 'function') return;
+    let width = 0;
+    const observer = new ResizeObserver(() => {
+      if (node.clientWidth === width) return;
+      width = node.clientWidth;
+      if (width) node.scrollLeft = NAMES.indexOf(shown.current) * width;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const choose = (name: VariantName) => {
+    setTab(name);
+    const node = pager.current;
+    if (!node) return;
+    const left = NAMES.indexOf(name) * node.clientWidth;
+    if (typeof node.scrollTo === 'function') node.scrollTo({ left, behavior: matchesMedia(REDUCED_MOTION) ? 'auto' : 'smooth' });
+    else node.scrollLeft = left;
+  };
+  return (
+    <>
+      <TabBar
+        label="Variante"
+        idPrefix="variante"
+        value={tab}
+        onChange={choose}
+        tabs={NAMES.map((name) => ({ value: name, label: decision === name ? `Variante ${name} · Elegida` : `Variante ${name}` }))}
+      />
+      <div
+        ref={pager}
+        className="pz-variant-pager"
+        data-testid="variantes"
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          if (!node.clientWidth) return;
+          const name = NAMES[Math.max(0, Math.min(NAMES.length - 1, Math.round(node.scrollLeft / node.clientWidth)))]!;
+          if (name !== tab) setTab(name);
+        }}
+      >
+        {NAMES.map((name) => (
+          <div key={name} role="tabpanel" id={`variante-${name}-panel`} aria-labelledby={`variante-${name}`} aria-hidden={name !== tab} className="pz-variant-page">
+            <VariantCard name={name} variant={name === 'A' ? variants.variant_a : variants.variant_b} chosen={variantChosen(decision, name)} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function VariantsFold({ piece, desktop, finished }: { piece: PieceDetail; desktop: boolean; finished: boolean }) {
-  const [tab, setTab] = useState<'A' | 'B'>(piece.selection?.decision === 'B' ? 'B' : 'A');
   const decision = piece.selection?.decision;
-  const chosen = (name: 'A' | 'B') => variantChosen(decision, name);
   const variants = piece.variants;
   return (
     <Fold title="Variantes A y B">
@@ -124,25 +187,11 @@ function VariantsFold({ piece, desktop, finished }: { piece: PieceDetail; deskto
         <NotYet finished={finished} />
       ) : desktop ? (
         <div className="pz-variants">
-          <VariantCard name="A" variant={variants.variant_a} chosen={chosen('A')} />
-          <VariantCard name="B" variant={variants.variant_b} chosen={chosen('B')} />
+          <VariantCard name="A" variant={variants.variant_a} chosen={variantChosen(decision, 'A')} />
+          <VariantCard name="B" variant={variants.variant_b} chosen={variantChosen(decision, 'B')} />
         </div>
       ) : (
-        <>
-          <TabBar
-            label="Variante"
-            idPrefix="variante"
-            value={tab}
-            onChange={setTab}
-            tabs={[
-              { value: 'A', label: decision === 'A' ? 'Variante A · Elegida' : 'Variante A' },
-              { value: 'B', label: decision === 'B' ? 'Variante B · Elegida' : 'Variante B' },
-            ]}
-          />
-          <div role="tabpanel" id={`variante-${tab}-panel`} aria-labelledby={`variante-${tab}`}>
-            <VariantCard name={tab} variant={tab === 'A' ? variants.variant_a : variants.variant_b} chosen={chosen(tab)} />
-          </div>
-        </>
+        <VariantTabs variants={variants} decision={decision} />
       )}
     </Fold>
   );
@@ -251,6 +300,25 @@ function VerifierFold({ piece, finished }: { piece: PieceDetail; finished: boole
         ) : null}
       </Field>
       <Field name="Afirmaciones comprobadas">{claims ? `${supported} de ${claims}` : null}</Field>
+      <Field name="Conservadas como observación">
+        {list(v.observations).length ? (
+          <ul className="pz-list">
+            {list(v.observations).map((item, index) => (
+              <li key={index}>
+                {label(ISSUE_LABEL, item.issue)}
+                {item.quote ? (
+                  <>
+                    {' '}
+                    <q lang="en">{item.quote}</q>
+                  </>
+                ) : null}
+                {item.detail ? <span className="text-suave"> · {item.detail}</span> : null}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </Field>
+      <Field name="Intento del día">{v.day_attempt && v.day_attempt.number > 1 ? `Intento ${v.day_attempt.number} de ${v.day_attempt.of}` : null}</Field>
     </Fold>
   );
 }
@@ -292,6 +360,9 @@ function RepairFold({ piece }: { piece: PieceDetail }) {
             ))}
           </ul>
         ) : null}
+      </Field>
+      <Field name="Segunda revisión">
+        {list(repair.resolution).length ? `${list(repair.resolution).filter((item) => item.resolved).length} de ${list(repair.resolution).length} resueltos` : null}
       </Field>
       <Field name="Nota">{repair.note || repair.rationale || null}</Field>
       <Field name="Texto antes de reparar">

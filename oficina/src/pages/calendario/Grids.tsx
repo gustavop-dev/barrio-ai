@@ -1,7 +1,12 @@
-// The calendar itself: the compact mobile week strip and month dots, and the desktop month and week grids.
-import { useRef, type CSSProperties } from 'react';
+// The calendar itself: the compact phone week strip and month dots, and the desktop month and week grids.
+//
+// On the phone (the app's Grids.tsx) the page shows a period and the selected day may be in another one: then no cell of
+// the page is selected (today keeps its mark). The selection is one dark piece that slides from day to day
+// (SelectionPill), drawn over the days' boxes and under their text; a neighbour page being swiped in (`preview`) has
+// none. The week strip carries the GASP letter of each day under its dots.
+import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import type { CalendarEvent, CalendarLayer, CalendarioDay } from '../../api/types';
+import type { CalendarEvent, CalendarGasp, CalendarLayer, CalendarioDay } from '../../api/types';
 import { LAYER_COLOR, LAYER_LABEL } from '../../components/ui';
 import {
   WEEKDAY_INITIALS,
@@ -18,8 +23,10 @@ import {
 import { chronological, dayDots, eventLink, eventSentence, eventShort, eventTime, hasPendingTuyo, importantEvents, isCritical, pieceOfDay, smallActions } from './events';
 
 export interface GridProps {
-  /** The selected day (AAAA-MM-DD). */
+  /** A day (AAAA-MM-DD) of the page's week or month. */
   fecha: string;
+  /** The selected day: only a page with its cell shows the selection. */
+  selected: string;
   today: string;
   byDate: ReadonlyMap<string, CalendarioDay>;
   visible: ReadonlySet<CalendarLayer>;
@@ -27,6 +34,11 @@ export interface GridProps {
   /** No data yet: cells render without dots or chips. */
   loading?: boolean;
   timeZone: string;
+}
+
+export interface PhoneGridProps extends GridProps {
+  /** A page beside the current one, drawn while it is swiped in: no selection, out of the tab order. */
+  preview?: boolean;
 }
 
 function Dots({ layers }: { layers: CalendarLayer[] }) {
@@ -39,53 +51,82 @@ function Dots({ layers }: { layers: CalendarLayer[] }) {
   );
 }
 
-/** «Sábado 7 de noviembre, hoy, Publicaciones y Red». */
-function dayLabel(day: string, today: string, layers: CalendarLayer[], extra: string[] = []): string {
+/** «Sábado 7 de noviembre, hoy, post de crecimiento, Publicaciones y Red». */
+function dayLabel(day: string, today: string, layers: CalendarLayer[], extra: string[] = [], gasp?: CalendarGasp | null): string {
   const parts = [longDayTitle(day)];
   if (day === today) parts.push('hoy');
+  if (gasp) parts.push(`post de ${gasp.label.toLowerCase()}`);
   if (layers.length) parts.push(layers.map((layer) => LAYER_LABEL[layer]).join(', '));
   return [...parts, ...extra].join(', ');
 }
 
-function dayClass(base: string, day: string, { fecha, today }: Pick<GridProps, 'fecha' | 'today'>, extra: (string | false)[] = []) {
-  return [base, day === today ? 'today' : '', day === fecha ? 'selected' : '', day < today ? 'past' : '', ...extra].filter(Boolean).join(' ');
+function dayClass(base: string, day: string, { selected, today }: { selected: string | null; today: string }, extra: (string | false)[] = []) {
+  return [base, day === today ? 'today' : '', day === selected ? 'selected' : '', day < today ? 'past' : '', ...extra].filter(Boolean).join(' ');
 }
 
-// ---------------------------------------------------------------- mobile
+// ---------------------------------------------------------------- phone
 
-/** Mobile: 7 days with their initial, number and one dot per layer. Swipe to change week. */
-export function WeekStrip({ fecha, today, byDate, visible, onSelect, loading, onShiftWeek }: GridProps & { onShiftWeek: (direction: 1 | -1) => void }) {
-  const start = useRef<{ x: number; y: number } | null>(null);
+/**
+ * The dark piece under the selected day. It springs to a newly tapped day of the same page (a CSS transition, off with
+ * reduced motion) and appears in place when the page changes, the first time and when the layout resizes.
+ */
+function SelectionPill({ grid, selected, page }: { grid: RefObject<HTMLElement | null>; selected: string; page: string }) {
+  const pill = useRef<HTMLSpanElement>(null);
+  const last = useRef<{ page: string; day: string } | null>(null);
+  useLayoutEffect(() => {
+    const box = grid.current;
+    const node = pill.current;
+    if (!box || !node) return;
+    const place = (travel: boolean) => {
+      const cell = box.querySelector<HTMLElement>(`[data-day="${selected}"]`);
+      if (!cell) return;
+      if (!travel) node.style.transition = 'none';
+      node.style.width = `${cell.offsetWidth}px`;
+      node.style.height = `${cell.offsetHeight}px`;
+      node.style.transform = `translate(${cell.offsetLeft}px, ${cell.offsetTop}px)`;
+      if (!travel) {
+        void node.offsetWidth; // the jump is laid out before the transition comes back
+        node.style.transition = '';
+      }
+    };
+    const previous = last.current;
+    place(Boolean(previous && previous.page === page && previous.day !== selected));
+    last.current = { page, day: selected };
+    if (typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(() => place(false));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [grid, selected, page]);
+  return <span ref={pill} className="cal-pill" aria-hidden="true" />;
+}
+
+/** Phone: 7 days with their initial, number, one dot per layer and the GASP letter. */
+export function WeekStrip({ fecha, selected, today, byDate, visible, onSelect, loading, preview = false }: PhoneGridProps) {
+  const grid = useRef<HTMLDivElement>(null);
+  const days = weekDays(fecha);
+  const shown = preview || !days.includes(selected) ? null : selected;
   return (
     <div
+      ref={grid}
       role="group"
       aria-label={`Semana del ${weekRangeLabel(fecha)}`}
       aria-busy={loading || undefined}
       className={loading ? 'cal-strip loading' : 'cal-strip'}
-      onTouchStart={(event) => {
-        const touch = event.touches[0];
-        start.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
-      }}
-      onTouchEnd={(event) => {
-        const from = start.current;
-        const touch = event.changedTouches[0];
-        start.current = null;
-        if (!from || !touch) return;
-        const dx = touch.clientX - from.x;
-        const dy = touch.clientY - from.y;
-        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) onShiftWeek(dx < 0 ? 1 : -1);
-      }}
     >
-      {weekDays(fecha).map((day) => {
-        const layers = dayDots(byDate.get(day), visible);
+      {days.map((day) => {
+        const data = byDate.get(day);
+        const layers = loading ? [] : dayDots(data, visible);
+        const gasp = data?.gasp;
         return (
           <button
             key={day}
             type="button"
-            className={dayClass('cal-strip-day', day, { fecha, today })}
-            aria-pressed={day === fecha}
+            data-day={day}
+            className={dayClass('cal-strip-day', day, { selected: shown, today })}
+            aria-pressed={day === shown}
             aria-current={day === today ? 'date' : undefined}
-            aria-label={dayLabel(day, today, layers)}
+            aria-label={dayLabel(day, today, layers, [], gasp)}
+            tabIndex={preview ? -1 : undefined}
             onClick={() => onSelect(day)}
           >
             <span className="cal-ini" aria-hidden="true">
@@ -95,9 +136,15 @@ export function WeekStrip({ fecha, today, byDate, visible, onSelect, loading, on
               {dayNumber(day)}
             </span>
             <Dots layers={layers} />
+            {gasp ? (
+              <span className="cal-gasp" aria-hidden="true" data-testid={preview ? undefined : `tipo-${day}`}>
+                {gasp.type}
+              </span>
+            ) : null}
           </button>
         );
       })}
+      {shown ? <SelectionPill grid={grid} selected={shown} page={days[0]!} /> : null}
     </div>
   );
 }
@@ -112,24 +159,29 @@ function WeekdayHeader({ className }: { className: string }) {
   );
 }
 
-/** Mobile month: a compact grid of dots, no text. Tapping a day opens it. */
-export function MonthDots({ fecha, today, byDate, visible, onSelect, loading }: GridProps) {
+/** Phone month: a compact grid of dots, no text. Tapping a day selects it. */
+export function MonthDots({ fecha, selected, today, byDate, visible, onSelect, loading, preview = false }: PhoneGridProps) {
+  const grid = useRef<HTMLDivElement>(null);
   const month = monthOf(fecha);
+  const days = monthGrid(fecha);
+  const shown = preview || !days.includes(selected) ? null : selected;
   return (
     <div className="cal-mdots-wrap">
       <WeekdayHeader className="cal-weekdays" />
-      <div role="group" aria-label="Días del mes" aria-busy={loading || undefined} className={loading ? 'cal-mdots loading' : 'cal-mdots'}>
-        {monthGrid(fecha).map((day) => {
-          const layers = dayDots(byDate.get(day), visible);
+      <div ref={grid} role="group" aria-label="Días del mes" aria-busy={loading || undefined} className={loading ? 'cal-mdots loading' : 'cal-mdots'}>
+        {days.map((day) => {
+          const layers = loading ? [] : dayDots(byDate.get(day), visible);
           const outside = monthOf(day) !== month;
           return (
             <button
               key={day}
               type="button"
-              className={dayClass('cal-mdots-day', day, { fecha, today }, [outside && 'outside'])}
-              aria-pressed={day === fecha}
+              data-day={day}
+              className={dayClass('cal-mdots-day', day, { selected: shown, today }, [outside && 'outside'])}
+              aria-pressed={day === shown}
               aria-current={day === today ? 'date' : undefined}
               aria-label={dayLabel(day, today, layers)}
+              tabIndex={preview ? -1 : undefined}
               onClick={() => onSelect(day)}
             >
               <span className="cal-num" aria-hidden="true">
@@ -139,6 +191,7 @@ export function MonthDots({ fecha, today, byDate, visible, onSelect, loading }: 
             </button>
           );
         })}
+        {shown ? <SelectionPill grid={grid} selected={shown} page={month} /> : null}
       </div>
     </div>
   );
@@ -176,7 +229,7 @@ function EventChip({ event, timeZone, past }: { event: CalendarEvent; timeZone: 
 const MAX_CHIPS = 3;
 
 /** Desktop month: up to 3 chips per day, «+N más», the «te toca» dot and «sin post» on past days without a piece. */
-export function MonthGrid({ fecha, today, byDate, visible, onSelect, loading, timeZone }: GridProps) {
+export function MonthGrid({ fecha, selected, today, byDate, visible, onSelect, loading, timeZone }: GridProps) {
   const month = monthOf(fecha);
   return (
     <div className="cal-month-wrap">
@@ -193,11 +246,11 @@ export function MonthGrid({ fecha, today, byDate, visible, onSelect, loading, ti
           const layers = dayDots(data, visible);
           const extra = [pending ? 'te toca algo' : '', noPost ? 'sin post' : ''].filter(Boolean);
           return (
-            <div key={day} className={dayClass('cal-mcell', day, { fecha, today }, [outside && 'outside', noPost && 'nopost'])}>
+            <div key={day} className={dayClass('cal-mcell', day, { selected, today }, [outside && 'outside', noPost && 'nopost'])}>
               <button
                 type="button"
                 className="cal-mcell-select"
-                aria-pressed={day === fecha}
+                aria-pressed={day === selected}
                 aria-current={day === today ? 'date' : undefined}
                 aria-label={dayLabel(day, today, layers, extra)}
                 onClick={() => onSelect(day)}
@@ -272,6 +325,7 @@ function placeEvents(events: CalendarEvent[], timeZone: string): { placed: Place
  */
 export function WeekGrid({
   fecha,
+  selected,
   today,
   byDate,
   visible,
@@ -301,8 +355,8 @@ export function WeekGrid({
           <button
             key={day}
             type="button"
-            className={dayClass('cal-week-day', day, { fecha, today })}
-            aria-pressed={day === fecha}
+            className={dayClass('cal-week-day', day, { selected, today })}
+            aria-pressed={day === selected}
             aria-current={day === today ? 'date' : undefined}
             aria-label={dayLabel(day, today, dayDots(byDate.get(day), visible))}
             onClick={() => onSelect(day)}
@@ -316,7 +370,7 @@ export function WeekGrid({
         {perDay.map(({ day, allDay }) => {
           const small = smallActions(byDate.get(day));
           return (
-            <ul key={day} className={day === fecha ? 'cal-week-cell selected' : 'cal-week-cell'} aria-label={`Todo el día, ${longDayTitle(day)}`}>
+            <ul key={day} className={day === selected ? 'cal-week-cell selected' : 'cal-week-cell'} aria-label={`Todo el día, ${longDayTitle(day)}`}>
               {allDay.map((event) => (
                 <li key={event.id}>
                   <EventChip event={event} timeZone={timeZone} past={day < today} />
@@ -342,7 +396,7 @@ export function WeekGrid({
         {perDay.map(({ day, placed, lanes }) => (
           <ul
             key={day}
-            className={day === fecha ? 'cal-week-col selected' : 'cal-week-col'}
+            className={day === selected ? 'cal-week-col selected' : 'cal-week-col'}
             style={{ height: hours.length * HOUR_PX }}
             aria-label={`Con hora, ${longDayTitle(day)}`}
           >

@@ -1,6 +1,9 @@
+// «Imagen» of a piece (the app's movil/src/pieza/PieceImages.tsx): the images in order, what the team did to his photo
+// («Editada con IA», «Recortada, sin IA» or «Se publica tal cual») with the original beside it (desktop) or one tap away
+// («Ver original» / «Ver editada» / «Ver recortada»), and the AI edit the verifier rejected, with why (IMG-11).
 import { useRef, useState } from 'react';
-import type { PieceImage, PieceMedia } from '../../../../compartido/src/api/imagenes';
-import { imageAspect, IMAGE_KIND_LABEL, orderedImages, reviewLines, TEMPLATE_LABEL } from '../../../../compartido/src/logic/imagenes';
+import type { PieceImage, PieceMedia, RejectedEdit } from '../../../../compartido/src/api/imagenes';
+import { imageAspect, IMAGE_KIND_LABEL, orderedImages, photoTreatment, reviewLines, TEMPLATE_LABEL } from '../../../../compartido/src/logic/imagenes';
 import { sameOrigin } from '../../api/capturas';
 import { Badge, Button, Card, Note, Section } from '../../components/ui';
 import '../../components/ui/imagenes.css';
@@ -15,12 +18,39 @@ function ImageFrame({ path, alt, ratio, active }: { path: string | undefined; al
   return <img key={attempt} src={src} alt={alt} style={{ aspectRatio: ratio }} onError={() => setFailed(true)} />;
 }
 
+/** IMG-11 criterion 3: the AI edit the visual check rejected stays visible, with why, so Gustavo judges it himself. */
+function Rejected({ edit, alt }: { edit: RejectedEdit; alt: string }) {
+  const ratio = edit.width && edit.height ? edit.width / edit.height : 4 / 5;
+  return (
+    <div className="piece-image-rejected" data-testid="piece-image-rejected">
+      <div className="piece-image-labels">
+        <Badge tone="warn">Edición con IA descartada</Badge>
+        <span className="t-detalle text-suave">No se publica</span>
+      </div>
+      <div className="piece-image-page">
+        <ImageFrame path={edit.url} alt={`Edición con IA descartada. ${alt}`} ratio={ratio} active />
+      </div>
+      {edit.reasons.length ? <p className="t-detalle">Por qué la descartó el verificador:</p> : null}
+      {edit.reasons.map((reason, i) => (
+        <p key={i} className="t-detalle text-suave">{`• ${reason}`}</p>
+      ))}
+    </div>
+  );
+}
+
+/** Whether the image has its source photo to compare: an AI edit or a crop of his photo. */
+const hasSource = (image: PieceImage) => {
+  const treatment = photoTreatment(image);
+  return (treatment === 'editada' || treatment === 'recortada') && Boolean(sameOrigin(image.source_photos[0]?.url));
+};
+
 function Gallery({ images, media }: { images: PieceImage[]; media: PieceMedia }) {
   const pager = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const [original, setOriginal] = useState(false);
   const current = images[index]!;
-  const compare = current.edited && Boolean(sameOrigin(current.source_photos[0]?.url));
+  const treatment = photoTreatment(current);
+  const compare = hasSource(current);
   const go = (next: number) => {
     setOriginal(false);
     setIndex(next);
@@ -29,7 +59,9 @@ function Gallery({ images, media }: { images: PieceImage[]; media: PieceMedia })
   return <div className="piece-images" data-testid="piece-images">
     <div className="piece-image-labels">
       <Badge tone="info">{IMAGE_KIND_LABEL[media.image_kind ?? current.kind]}</Badge>
-      {current.edited ? <Badge tone="info">Editada con IA</Badge> : current.kind === 'foto' ? <span>Se publica tal cual</span> : null}
+      {treatment === 'editada' ? <Badge tone="info">Editada con IA</Badge>
+        : treatment === 'recortada' ? <Badge tone="info">Recortada, sin IA</Badge>
+          : treatment === 'original' ? <span>Se publica tal cual</span> : null}
     </div>
     <div ref={pager} className="piece-image-pager" role="region" aria-label="Imágenes de la pieza" tabIndex={0}
       onScroll={(event) => {
@@ -39,11 +71,11 @@ function Gallery({ images, media }: { images: PieceImage[]; media: PieceMedia })
         if (next !== index) { setIndex(next); setOriginal(false); }
       }}>
       {images.map((image, page) => {
-        const hasOriginal = image.edited && Boolean(sameOrigin(image.source_photos[0]?.url));
+        const hasOriginal = hasSource(image);
         return <div key={image.id} className={`piece-image-page${hasOriginal ? ' has-original' : ''}${original && page === index ? ' show-original' : ''}`} aria-hidden={page !== index}>
           <figure className="piece-image-final">
             <ImageFrame path={image.url} alt={image.alt} ratio={imageAspect(image)} active={page === index} />
-            {hasOriginal ? <figcaption>Editada con IA</figcaption> : null}
+            {hasOriginal ? <figcaption>{photoTreatment(image) === 'recortada' ? 'Recortada, sin IA' : 'Editada con IA'}</figcaption> : null}
           </figure>
           {hasOriginal ? <figure className="piece-image-original">
             <ImageFrame path={image.source_photos[0]?.url} alt={`Original de la foto. ${image.alt}`} ratio={imageAspect(image)} active={page === index} />
@@ -57,7 +89,10 @@ function Gallery({ images, media }: { images: PieceImage[]; media: PieceMedia })
       <span aria-live="polite" data-testid="piece-image-count">{index + 1}/{images.length}</span>
       <Button size="small" disabled={index === images.length - 1} onClick={() => go(index + 1)}>Siguiente</Button>
     </div> : null}
-    {compare ? <Button className="piece-image-toggle" size="small" onClick={() => setOriginal((value) => !value)}>{original ? 'Ver editada' : 'Ver original'}</Button> : null}
+    {compare ? <Button className="piece-image-toggle" size="small" onClick={() => setOriginal((value) => !value)}>
+      {original ? (treatment === 'recortada' ? 'Ver recortada' : 'Ver editada') : 'Ver original'}
+    </Button> : null}
+    {current.rejected_edit && sameOrigin(current.rejected_edit.url) ? <Rejected key={current.rejected_edit.url} edit={current.rejected_edit} alt={current.alt} /> : null}
     {current.template ? <p className="t-detalle text-suave">Plantilla: {TEMPLATE_LABEL[current.template]}</p> : null}
     {current.reason || media.image_reason ? <p>{current.reason || media.image_reason}</p> : null}
     <p className="t-detalle text-suave">Texto alternativo: {current.alt}</p>
