@@ -1697,7 +1697,8 @@
           "collect_metrics",
           "collect_outcomes",
           "import_analytics",
-          "check_linkedin"
+          "check_linkedin",
+          "search_job_offers"
         ],
         "event_roles": []
       }
@@ -4592,6 +4593,12 @@
           "cadence": "Prueba diaria: una vez por día UTC desde LINKEDIN_CANARY_AFTER=12:00, las 14 lecturas del conector y lo que necesitan 4 escrituras, sin enviarlas (17 llamadas, dentro de los topes del servicio navegador); si no pudo correr, otra vez a la hora, hasta 3 al día; solo cuentas «directo» con el servicio navegador configurado.",
           "binding": "team_backend.autopiloto._canary",
           "deduplication": "ID determinista por cuenta, día UTC e intento; _pending impide duplicar; ninguna corrida más ese día cuando una ya juzgó LinkedIn."
+        },
+        {
+          "kind": "search_job_offers",
+          "cadence": "Ofertas de empleo: una vez por día local desde OFERTAS_HORA=06:00 para una cuenta sin pausa con al menos una búsqueda activa; cada búsqueda una vez y el detalle de las ofertas sin leer, dentro de OFERTAS_READ_CAPS=search=15,detail=40; OFERTAS_ENABLED=false (por defecto) lo apaga.",
+          "binding": "team_backend.autopiloto._job_offers",
+          "deduplication": "ID determinista por cuenta y día local; _pending impide duplicar; un intento al día aunque pare antes de terminar."
         }
       ],
       "loops": [],
@@ -5233,6 +5240,7 @@
       "collect_outcomes": "analista_barrio_resultados",
       "import_analytics": "analista_barrio_resultados",
       "check_linkedin": "operador_cuenta",
+      "search_job_offers": "operador_cuenta",
       "process_capture": "operador_cuenta",
       "weekly_summary": "analista_barrio_resultados",
       "read_inbox": "conversaciones_inbox",
@@ -5293,6 +5301,7 @@
       "read_inbox",
       "read_own_comments",
       "reconcile_action",
+      "search_job_offers",
       "sync_network"
     ],
     "network_ramp_stages": [

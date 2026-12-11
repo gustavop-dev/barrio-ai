@@ -1,0 +1,285 @@
+"""Job offers found on LinkedIn for a member (docs/plan-ofertas-empleo.md; Gustavo, 11/12/2026: «que empiece a buscar
+ofertas de trabajo, sí o sí full remoto, en inglés, preferiblemente en el exterior pero desde Colombia, porque algunas
+piden visa»). Everything is behind OFERTAS_ENABLED (default false): off, nothing here reads LinkedIn.
+
+One run per account (`run`): each active JobSearch once (the card of every offer, new ones stored), then the detail of
+the offers not read yet, newest first, and `screen` on each. Reads are counted before they leave under their own daily
+caps (OFERTAS_READ_CAPS, audit action `jobs.read`), apart from the network's: looking for offers never takes room from
+comments, the network or the referents, and a spent cap only leaves the rest for the next run.
+
+`screen` is fixed rules over the offer's text (USD 0, no model): is it remote, is it in English, and does it say who may
+apply (anywhere, Latin America, contractors) or who may not (residents of one country, work authorization, no
+sponsorship, a clearance). What a rule cannot tell stays «dudosa» for the member to read; a model that reads those is
+the next step and is not here. `reasons` keeps the labels of the rules that fired, never a sentence of the offer.
+
+Only reads. Nothing here applies, saves or messages anyone on LinkedIn."""
+import os
+import re
+from datetime import datetime, timezone as utc_zone
+from urllib.parse import urlsplit
+
+from django.db import transaction
+from django.utils import timezone
+
+from . import alertas_slack, idioma, operador
+from .connectors import ConnectorError, deferred, get_connector
+from .models import AuditEvent, ConnectorAccount, JobOffer, JobSearch
+
+RULE = 'ofertas-v1'
+READ_CAPS = {'search': 15, 'detail': 40}
+ON = ('1', 'true', 'yes', 'si', 'sí', 'on')
+JOB_ID = re.compile(r'\d{1,25}')
+
+COUNTRY = (r'(?:the\s+)?(?:u\.?s\.?a?\.?|united\s+states(?:\s+of\s+america)?|u\.?k\.?|united\s+kingdom|canada|australia|'
+           r'e\.?u\.?|european\s+union|europe|emea|germany|france|spain|netherlands|ireland|india)')
+# Who may NOT apply from Colombia. Each label is what the member reads; the patterns run on lowercased text.
+AGAINST = {
+    'solo_residentes': re.compile(
+        rf'\b{COUNTRY}[\s-]*(?:based|only|residents?|citizens?|nationals?)\b'
+        rf'|\b(?:must|need\s+to|required\s+to|have\s+to)\s+(?:currently\s+)?(?:reside|live|be\s+(?:based|located|residing))\s+(?:with)?in\s+{COUNTRY}'
+        rf'|\b(?:based|located|residing|reside)\s+in\s+{COUNTRY}\s+(?:only|is\s+required)'
+        rf'|\bremote\s*[-–(,:]?\s*{COUNTRY}\s+only\b'),
+    'permiso_de_trabajo': re.compile(
+        rf'\b(?:authori[sz]ed|authori[sz]ation|eligible|eligibility|legally\s+(?:able|permitted)|right|permit)\s+to\s+work\s+in\s+{COUNTRY}'
+        rf'|\bwork\s+authori[sz]ation\s+(?:in|for)\s+{COUNTRY}'),
+    'sin_patrocinio': re.compile(
+        r"\b(?:no|not|unable\s+to|cannot|can't|can\s+not|do\s+not|don't|does\s+not|doesn't|won't|will\s+not|without)\s+"
+        r'(?:currently\s+|able\s+to\s+)?(?:offer(?:ing)?\s+|provide\s+|providing\s+)?(?:visa\s+|work\s+visa\s+|immigration\s+|employment\s+)?'
+        r'sponsor(?:ship|ing)?\b'),
+    'autorizacion_de_seguridad': re.compile(r'\b(?:security\s+clearance|secret\s+clearance|public\s+trust|u\.?s\.?\s+citizenship\s+(?:is\s+)?required)\b'),
+}
+# Who MAY apply from Colombia.
+FOR = {
+    'cualquier_pais': re.compile(r'\b(?:work\s+from\s+anywhere|anywhere\s+in\s+the\s+world|worldwide|globally\s+distributed|'
+                                 r'fully\s+distributed|remote\s*[-–(,:]?\s*(?:global|worldwide|anywhere|international)|'
+                                 r'hire\s+(?:globally|internationally|anywhere)|any\s+(?:country|time\s*zone))\b'),
+    'latinoamerica': re.compile(r'\b(?:latam|latin\s+america|south\s+america|central\s+america|the\s+americas|colombia|'
+                                r'bogot[aá]|medell[ií]n|nearshore)\b'),
+    'contratista': re.compile(r'\b(?:independent\s+contractor|as\s+a\s+contractor|contractor\s+(?:role|position|agreement)|'
+                              r'b2b\s+contract|employer\s+of\s+record|via\s+(?:deel|remote\.com|oyster|rippling))\b'),
+}
+PLATFORMS = (('greenhouse', ('greenhouse.io',)), ('lever', ('lever.co',)), ('ashby', ('ashbyhq.com',)),
+             ('workday', ('myworkdayjobs.com', 'workday.com')), ('workable', ('workable.com',)),
+             ('smartrecruiters', ('smartrecruiters.com',)), ('bamboohr', ('bamboohr.com',)), ('teamtailor', ('teamtailor.com',)))
+
+
+class ReadCapReached(Exception):
+    pass
+
+
+def enabled():
+    """OFERTAS_ENABLED=true turns the search of job offers on; off (the default) nothing here reads LinkedIn."""
+    return os.environ.get('OFERTAS_ENABLED', 'false').strip().lower() in ON
+
+
+def read_caps():
+    """Reads a day per kind: OFERTAS_READ_CAPS='search=15,detail=40' changes either."""
+    caps = dict(READ_CAPS)
+    for item in filter(None, os.environ.get('OFERTAS_READ_CAPS', '').split(',')):
+        key, _, value = item.partition('=')
+        if key.strip() in caps and value.strip().isdigit():
+            caps[key.strip()] = int(value)
+    return caps
+
+
+def reads_today(account, kind, now=None):
+    day, _ = operador.period_starts(now)
+    return AuditEvent.objects.filter(action='jobs.read', target=str(account.id), metadata__kind=kind, created_at__gte=day).count()
+
+
+def _read(account, kind):
+    """Count a read before making it; a spent cap stops the read."""
+    cap = read_caps()[kind]
+    with transaction.atomic():
+        ConnectorAccount.objects.select_for_update().get(pk=account.pk)
+        if reads_today(account, kind) >= cap:
+            raise ReadCapReached(f'Tope diario de lecturas de ofertas «{kind}» alcanzado ({cap}).')
+        AuditEvent.objects.create(action='jobs.read', target=str(account.id), metadata={'kind': kind})
+
+
+def platform(url):
+    """The application platform of an external link, by its host; '' when it is none of the known ones."""
+    host = (urlsplit(url or '').hostname or '').lower()
+    return next((name for name, hosts in PLATFORMS if any(host == h or host.endswith('.' + h) for h in hosts)), '')
+
+
+def screen(title, description, location='', workplace=''):
+    """(eligibility, reasons, language) of an offer, by fixed rules. Not remote, or not in English: no_apta. A rule
+    against and none for: no_apta. One for and none against: apta. Both, or neither: dudosa (somebody reads it)."""
+    text = ' '.join(f'{title} {location} {description}'.lower().split())
+    language = idioma.detect(description) or ''
+    against = [label for label, pattern in AGAINST.items() if pattern.search(text)]
+    in_favor = [label for label, pattern in FOR.items() if pattern.search(text)]
+    reasons = against + in_favor
+    if workplace in ('onsite', 'hybrid'):
+        return JobOffer.Eligibility.UNFIT, ['no_remota'] + reasons, language
+    if language == 'es':
+        return JobOffer.Eligibility.UNFIT, ['no_en_ingles'] + reasons, language
+    if against and not in_favor:
+        return JobOffer.Eligibility.UNFIT, reasons, language
+    if in_favor and not against:
+        return JobOffer.Eligibility.FIT, reasons, language
+    return JobOffer.Eligibility.UNCLEAR, reasons or ['sin_senal'], language
+
+
+def _when(value):
+    try:
+        found = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return None
+    return found if timezone.is_aware(found) else found.replace(tzinfo=utc_zone.utc)
+
+
+def _label(search):
+    return f'{search.keywords} · {search.location_name or search.location_id or "sin ubicación"}'
+
+
+def _store_cards(account, search, cards):
+    """New offers of one search. One already known only learns that this search shows it too."""
+    new = 0
+    for card in cards:
+        jid = str(card.get('id') or '')
+        if not JOB_ID.fullmatch(jid):
+            continue
+        offer, created = JobOffer.objects.get_or_create(account=account, external_id=jid, defaults={
+            'title': (card.get('title') or '')[:300], 'company': (card.get('company') or '')[:200],
+            'location': (card.get('location') or '')[:200], 'url': (card.get('url') or '')[:500],
+            'listed_at': _when(card.get('listed_at')), 'found_by': [_label(search)]})
+        new += created
+        if not created and _label(search) not in offer.found_by:
+            offer.found_by = [*offer.found_by, _label(search)][-10:]
+            offer.save(update_fields=['found_by'])
+    return new
+
+
+def _store_detail(offer, job):
+    apply = job.get('apply') if isinstance(job.get('apply'), dict) else {}
+    kind = {'linkedin': JobOffer.Apply.LINKEDIN, 'external': JobOffer.Apply.EXTERNAL}.get(apply.get('kind'), JobOffer.Apply.UNKNOWN)
+    offer.title = (job.get('title') or offer.title)[:300]
+    offer.company = (job.get('company') or offer.company)[:200]
+    offer.location = (job.get('location') or offer.location)[:200]
+    offer.description = job.get('description') or ''
+    offer.workplace = job.get('workplace') if job.get('workplace') in ('remote', 'hybrid', 'onsite') else ''
+    offer.listed_at = _when(job.get('listed_at')) or offer.listed_at
+    offer.apply_kind = kind
+    offer.apply_url = (apply.get('url') or '')[:1000] if kind == JobOffer.Apply.EXTERNAL else ''
+    offer.platform = platform(offer.apply_url)
+    offer.eligibility, offer.reasons, offer.language = screen(offer.title, offer.description, offer.location, offer.workplace)
+    offer.rule = RULE
+    offer.detail_read_at = timezone.now()
+    offer.save()
+
+
+def _stopped(account, exc, result):
+    """A connector error ends the run: what is left waits for the next one. Only LinkedIn pushing back pauses."""
+    if exc.pause:
+        operador.set_account_pause(account, f'Ofertas detenidas por el proveedor: {exc}')
+    result.update(estado='en_espera' if deferred(exc) else 'error', error=str(exc), tipo=exc.kind)
+    return result
+
+
+def run(account, connector=None, now=None):
+    """One round for one account. Returns what happened, in the words the command and the logs show."""
+    result = {'estado': 'ok', 'busquedas': 0, 'nuevas': 0, 'leidas': 0, 'aptas': 0, 'dudosas': 0, 'no_aptas': 0}
+    if not enabled():
+        return dict(result, estado='apagado')
+    if account.paused:
+        return dict(result, estado='cuenta_en_pausa')
+    connector = connector or get_connector(account)
+    if not (hasattr(connector, 'search_jobs') and hasattr(connector, 'get_job')):
+        return dict(result, estado='sin_conector')  # the account's provider cannot look for offers yet: nothing is read
+    read = []
+    try:
+        for search in JobSearch.objects.filter(account=account, active=True):
+            _read(account, 'search')
+            cards = connector.search_jobs(search.keywords, location=search.location_id or None)
+            found = _store_cards(account, search, cards)
+            JobSearch.objects.filter(pk=search.pk).update(last_run_at=now or timezone.now(), last_found=len(cards))
+            result['busquedas'] += 1
+            result['nuevas'] += found
+        pending = JobOffer.objects.filter(account=account, detail_read_at__isnull=True, status=JobOffer.Status.NEW)
+        for offer in pending.order_by('-first_seen_at'):
+            _read(account, 'detail')
+            _store_detail(offer, connector.get_job(offer.external_id))
+            result['leidas'] += 1
+            read.append(offer)
+            result[{'apta': 'aptas', 'dudosa': 'dudosas', 'no_apta': 'no_aptas'}[offer.eligibility]] += 1
+    except ReadCapReached as exc:
+        result.update(estado='tope', error=str(exc))
+    except ConnectorError as exc:
+        result = _stopped(account, exc, result)
+    announce(account, result, read, now)  # what was read before a stop is told too
+    return result
+
+
+def daily_after():
+    """OFERTAS_HORA='06:00': the local time (the operator's zone) from which the daily round may be queued."""
+    hours, _, minutes = os.environ.get('OFERTAS_HORA', '06:00').strip().partition(':')
+    try:
+        return max(0, min(23, int(hours))) * 60 + max(0, min(59, int(minutes or 0)))
+    except ValueError:
+        return 6 * 60
+
+
+def daily_due(account, now=None):
+    """Whether the autopilot may queue today's round for the account: the switch on, the account not paused, at least
+    one active search and the local time past OFERTAS_HORA. Once a day is the job id's business (autopiloto)."""
+    if not enabled() or account.paused or not JobSearch.objects.filter(account=account, active=True).exists():
+        return False
+    local = (now or timezone.now()).astimezone(operador.local_tz())
+    return local.hour * 60 + local.minute >= daily_after()
+
+
+SLACK_ROWS = 10
+REASONS = {'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
+           'solo_residentes': 'pide residir en un país', 'permiso_de_trabajo': 'pide permiso de trabajo',
+           'sin_patrocinio': 'no patrocina visa', 'autorizacion_de_seguridad': 'pide autorización de seguridad',
+           'sin_senal': 'no dice quién puede postular'}
+APPLY = {'linkedin': 'se postula en LinkedIn', 'externa': 'se postula en otra web'}
+
+
+def _plain(value, limit=120):
+    """A value of the offer (written by somebody else) as plain Slack text: no markup, no link, one line."""
+    text = ' '.join(str(value or '').split())[:limit]
+    return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('*', '').replace('_', ' ').replace('`', '')
+
+
+def summary(account, result, read):
+    """The round in Slack: the counts, and up to SLACK_ROWS offers read in it that are fit or unclear, fit first. Never
+    the description of an offer. None when the round read none."""
+    if not read:
+        return None
+    order = {'apta': 0, 'dudosa': 1}
+    shown = sorted((o for o in read if o.eligibility in order), key=lambda o: order[o.eligibility])
+    lines = [f"*Ofertas de empleo* · {_plain(account.label)}",
+             f"{result['nuevas']} nuevas y {result['leidas']} leídas: {result['aptas']} aptas, {result['dudosas']} dudosas, "
+             f"{result['no_aptas']} no aptas."]
+    for offer in shown[:SLACK_ROWS]:
+        why = ', '.join(REASONS.get(r, r) for r in offer.reasons)
+        how = APPLY.get(offer.apply_kind, 'no se sabe cómo se postula') + (f' ({offer.platform})' if offer.platform else '')
+        link = f" · <https://www.linkedin.com/jobs/view/{offer.external_id}/|ver>" if JOB_ID.fullmatch(offer.external_id) else ''
+        lines.append(f"• {'Apta' if offer.eligibility == 'apta' else 'Dudosa'} · *{_plain(offer.title)}* · {_plain(offer.company)} · "
+                     f"{_plain(offer.location)} · {how} · {why}{link}")
+    if len(shown) > SLACK_ROWS:
+        lines.append(f'Y {len(shown) - SLACK_ROWS} más por ver.')
+    if result.get('error'):
+        lines.append(f"La ronda paró antes de terminar: {_plain(result['error'], 200)}")
+    return '\n'.join(lines)
+
+
+def announce(account, result, read, now=None):
+    """Send the round's summary to the summaries channel, once a local day per account; nothing without a webhook or
+    when the round read no offer."""
+    text = summary(account, result, read)
+    return bool(text) and alertas_slack.send(f'ofertas:{account.id}', text, now=now, channel='resumen')
+
+
+def board(account, eligibility=None, status=JobOffer.Status.NEW, limit=50):
+    """The offers to show: what the member has not decided on yet, the ones she can apply to first."""
+    rows = JobOffer.objects.filter(account=account, detail_read_at__isnull=False)
+    if status:
+        rows = rows.filter(status=status)
+    if eligibility:
+        rows = rows.filter(eligibility=eligibility)
+    order = {'apta': 0, 'dudosa': 1, 'no_apta': 2}
+    return sorted(rows[:500], key=lambda o: (order.get(o.eligibility, 3), -o.first_seen_at.timestamp()))[:limit]
