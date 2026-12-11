@@ -212,6 +212,29 @@
   display: flex;
 }
 
+/* Conexiones (the phone's first tab): rows grouped by when they accepted. */
+.conn-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.conn-head {
+  padding-top: 8px;
+}
+.conn-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.conn-row .person-row-top {
+  align-items: flex-start;
+}
+.conn-clear {
+  color: var(--color-tinta-suave);
+}
+
 /* ------------------------------------------------------------ person card */
 
 .persona {
@@ -450,6 +473,58 @@
 }
 .opp-card[draggable='true'] {
   cursor: grab;
+}
+
+/* The phone's long-press drag (useTouchDrag): no text selection or link menu while holding a card, the lifted card
+ * dimmed where it was, every stage a drop zone and a copy of the card under the finger. Nothing here may widen the
+ * page (the ghost stays inside the list's width). */
+.opp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.opp-card.touch-drag {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.opp-card.lifted {
+  opacity: 0.35;
+}
+.oportunidades.dragging .opp-group.zone {
+  border-radius: var(--radius-md);
+  outline: 2px dashed transparent;
+  outline-offset: 4px;
+}
+.oportunidades.dragging .opp-group.zone-on {
+  outline-color: var(--color-0ff1ce-hondo);
+}
+.opp-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  border: 2px dashed var(--color-linea);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-tinta-suave);
+}
+.opp-group.zone-on .opp-drop {
+  border-color: var(--color-0ff1ce-hondo);
+  color: var(--color-0ff1ce-hondo);
+}
+.opp-ghost {
+  position: fixed;
+  top: 0;
+  z-index: 40;
+  pointer-events: none;
+  will-change: transform;
+  transform-origin: 50% 30%;
+}
+.opp-ghost .opp-card {
+  border-color: var(--color-tinta-suave);
+  box-shadow: 0 12px 32px rgba(30, 30, 43, 0.18);
 }
 .opp-card-head {
   display: flex;
