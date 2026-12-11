@@ -631,6 +631,14 @@ button.resume:disabled {
     bottom: 24px;
   }
 }
+/* A sheet is open (Toast.tsx): on the phone the toast goes to the top, over the backdrop, never over the sheet's
+   buttons at the bottom. From 640px the modal is a centred card and the toast stays below. */
+@media (max-width: 639.98px) {
+  .toast-region.over-sheet {
+    top: calc(var(--safe-top) + 8px);
+    bottom: auto;
+  }
+}
 .toast {
   pointer-events: auto;
   max-width: 480px;

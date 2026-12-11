@@ -1,33 +1,64 @@
+// «Vetar» (the confirm sheet with its mandatory note; the reject is sent at once), «Aprobar» for what waits in
+// `approval` mode, and «Preparar la siguiente pieza» behind the cost confirmation.
+//
+// The PWA vetoes at once, without the app's 5 s «Deshacer» (movil/src/calendario/pendingVeto.ts): a web page can be
+// suspended, reloaded for a new version or closed while a veto waits, and a veto lost or sent late (when the piece may
+// already be going out) publishes what Gustavo rejected. Sent at once, the sheet stays open until the backend answers
+// and an error shows inside it, so he can try again.
 import { useState } from 'react';
 import { useApproveAction, usePlanPiece, useVeto } from '../../api/hooks';
-import { Button, ConfirmModal, ErrorRetry, Note, useToast } from '../../components/ui';
+import { Button, ConfirmModal, errorMessage, Note, useToast } from '../../components/ui';
 import { longDay } from './dates';
 import { APPROVED_MESSAGE, vetoConsequence, type VetoTarget } from './events';
 
 export type { VetoTarget };
 
-/** «Aprobar» for what waits in `approval` mode: approves the exact version shown (`expectedHash`). */
-export function ApproveButton({ actionId, expectedHash, size, describedBy }: { actionId: string; expectedHash: string; size?: 'normal' | 'small'; describedBy?: string }) {
+/** The note the backend keeps with a decision (DecisionInput, max_length=2000). */
+export const VETO_NOTE_MAX = 2000;
+
+/** «Aprobar» for what waits in `approval` mode: approves the exact version shown (`expectedHash`); an error is a toast. */
+export function ApproveButton({
+  actionId,
+  expectedHash,
+  size,
+  block = false,
+  describedBy,
+}: {
+  actionId: string;
+  expectedHash: string;
+  size?: 'normal' | 'small';
+  block?: boolean;
+  describedBy?: string;
+}) {
   const approve = useApproveAction();
   const toast = useToast();
   return (
-    <>
-      <Button
-        variant="primary"
-        size={size}
-        aria-describedby={describedBy}
-        loading={approve.isPending}
-        loadingLabel="Aprobando…"
-        onClick={() => approve.mutate({ actionId, expectedHash }, { onSuccess: () => toast.show(APPROVED_MESSAGE) })}
-      >
-        Aprobar
-      </Button>
-      <ErrorRetry error={approve.error} />
-    </>
+    <Button
+      variant="primary"
+      size={size}
+      block={block}
+      aria-describedby={describedBy}
+      loading={approve.isPending}
+      loadingLabel="Aprobando…"
+      onClick={() =>
+        approve.mutate(
+          { actionId, expectedHash },
+          {
+            onSuccess: () => toast.show(APPROVED_MESSAGE),
+            onError: (error) => toast.show(`No se pudo aprobar. ${errorMessage(error)}`, { tone: 'error' }),
+          },
+        )
+      }
+    >
+      Aprobar
+    </Button>
   );
 }
 
-/** «Vetar» with the mandatory-note modal (POST /operador/actions/<id>/reject). */
+/**
+ * «Vetar» with the mandatory-note sheet (POST /operador/actions/<id>/reject). Confirming sends it at once: the sheet
+ * stays open while it goes and with the error if it fails (confirming again retries); it closes with «Vetada» once sent.
+ */
 export function VetoButton({
   target,
   block = false,
@@ -58,7 +89,9 @@ export function VetoButton({
           note="required"
           noteLabel="Nota"
           notePlaceholder="Por qué no debe salir"
+          noteMax={VETO_NOTE_MAX}
           confirmLabel="Vetar"
+          busyLabel="Vetando…"
           busy={veto.isPending}
           error={veto.error}
           onClose={close}

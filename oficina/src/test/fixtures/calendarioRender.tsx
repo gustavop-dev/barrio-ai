@@ -6,6 +6,7 @@ import { CaptureProvider } from '../../capture/CaptureContext';
 import { Layout } from '../../components/Layout';
 import { ToastProvider } from '../../components/ui/Toast';
 import { Calendario } from '../../pages/Calendario';
+import { forgetVisiblePeriods } from '../../pages/calendario/period';
 import { PiezaDetalle } from '../../pages/PiezaDetalle';
 import { LocationProbe, testQueryClient } from '../render';
 
@@ -14,6 +15,8 @@ import { LocationProbe, testQueryClient } from '../render';
  * sheet. Independent of App.tsx so these tests only depend on the files they test.
  */
 export function renderCalendario(path: string) {
+  // The period on screen is remembered per history entry, and every first entry is «default».
+  forgetVisiblePeriods();
   const client = testQueryClient();
   const onCapture = vi.fn();
   const utils = render(

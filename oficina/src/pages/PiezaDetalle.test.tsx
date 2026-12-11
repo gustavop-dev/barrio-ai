@@ -45,6 +45,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** The toast on screen (the live region at the root). */
+const toast = () => document.querySelector<HTMLElement>('.toast-region')!;
+
 describe('Detalle de una pieza', () => {
   it('shows a published piece: result by cut, who commented, the final text and the way back to its day', async () => {
     server(PUBLISHED);
@@ -122,9 +125,28 @@ describe('Detalle de una pieza', () => {
     const dialog = screen.getByRole('dialog', { name: 'Vetar la pieza' });
     await user.type(within(dialog).getByLabelText(/Nota/), 'Prefiero otro tema');
     await user.click(within(dialog).getByRole('button', { name: 'Vetar' }));
+    // Sent at once; «Vetada» without «Deshacer».
     await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(1));
     expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')[0]!.body).toEqual({ note: 'Prefiero otro tema' });
-    expect(await screen.findByText('Vetada')).toBeInTheDocument();
+    expect(await within(toast()).findByText('Vetada')).toBeInTheDocument();
+    expect(within(toast()).queryByRole('button', { name: 'Deshacer' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the veto sheet open with the error when the veto fails', async () => {
+    const api = server(SCHEDULED, { 'POST /api/v1/operador/actions/act-8/reject': { status: 409, body: { detail: 'Solo se rechazan propuestas aún no ejecutadas.' } } });
+    const user = userEvent.setup();
+    vi.setSystemTime(new Date('2026-11-07T15:00:00Z'));
+    renderCalendario('/calendario/pieza/p8');
+    const veto = await screen.findByRole('region', { name: 'Veto' });
+    await user.click(within(veto).getByRole('button', { name: 'Vetar' }));
+    const dialog = screen.getByRole('dialog', { name: 'Vetar la pieza' });
+    await user.type(within(dialog).getByLabelText(/Nota/), 'Prefiero otro tema');
+    await user.click(within(dialog).getByRole('button', { name: 'Vetar' }));
+    await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/reject')).toHaveLength(1));
+    expect(await within(dialog).findByText('Solo se rechazan propuestas aún no ejecutadas.')).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Vetar la pieza' })).toBeInTheDocument();
+    expect(within(toast()).queryByText('Vetada')).toBeNull();
   });
 
   it('shows the 5 preparation steps while the piece is being prepared', async () => {
@@ -204,11 +226,15 @@ describe('Detalle de una pieza', () => {
     expect(within(folds[5]!).getByText('0,26 USD')).toBeInTheDocument();
   });
 
-  it('explains a blocked piece', async () => {
+  it('explains a blocked piece, its reasons folded under the title', async () => {
     server(piece({ status: 'blocked', state: 'blocked', action: null, verification: { verdict: 'blocked', model_verdict: 'ready_for_execution', blocking_reasons: ['Afirma una experiencia que no está en tu memoria confirmada.'] } }));
+    const user = userEvent.setup();
     renderCalendario('/calendario/pieza/p7');
-    expect(await screen.findByText('El verificador bloqueó la pieza')).toBeInTheDocument();
-    expect(screen.getAllByText('Afirma una experiencia que no está en tu memoria confirmada.')[0]).toBeInTheDocument();
+    const note = (await screen.findByText('El verificador bloqueó la pieza')).closest('.note') as HTMLElement;
+    const reason = within(note).getByText('Afirma una experiencia que no está en tu memoria confirmada.');
+    expect(reason).not.toBeVisible();
+    await user.click(within(note).getByText('Por qué se bloqueó'));
+    expect(reason).toBeVisible();
     expect(screen.getByText('Iba a salir a las 09:00')).toBeInTheDocument();
     expect(screen.getByText('Las guardas corrigieron al modelo')).toBeInTheDocument();
   });
@@ -227,6 +253,11 @@ describe('Detalle de una pieza', () => {
     const user = userEvent.setup();
     const { onCapture } = renderCalendario('/calendario/pieza/p7');
     expect((await screen.findAllByText('Contiene pitch agresivo o petición de contacto'))[0]).toBeInTheDocument();
+    // The two ways out come first; the reason is one tap away.
+    const note = screen.getByText('El verificador bloqueó la pieza').closest('.note') as HTMLElement;
+    const fold = within(note).getByText('Por qué se bloqueó').closest('details')!;
+    expect(within(note).getByRole('button', { name: 'Desestimar el bloqueo' }).compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(fold.open).toBe(false);
 
     await user.click(screen.getByRole('button', { name: 'Pedir un cambio' }));
     expect(onCapture).toHaveBeenCalledWith({ tipo: 'pieza', id: 'p7', label: 'Pieza del sábado 7 de noviembre' });
@@ -280,6 +311,85 @@ describe('Detalle de una pieza', () => {
     expect(within(repair).getByText('Quité el enlace del cierre.')).toBeInTheDocument();
     expect(within(repair).getByText('Most feature requests arrive as a solution. More at https://example.com')).toBeInTheDocument();
     expect(within(folds.at(-1)!).getByText('Reparación')).toBeInTheDocument();
+  });
+
+  it('shows what went out as an observation, the second review and the attempt of the day', async () => {
+    server(
+      piece({
+        verification: {
+          verdict: 'ready_for_execution',
+          model_verdict: 'blocked',
+          blocking_reasons: [],
+          rules: [],
+          findings: [{ issue: 'hook_not_delivered', severity: 'material', quote: 'Which decision', detail: 'The close is softer than the hook.' }],
+          observations: [{ issue: 'hook_not_delivered', quote: 'Which decision', detail: 'The close is softer than the hook.' }],
+          day_attempt: { number: 2, of: 2 },
+          repair: {
+            trigger: 'verificador',
+            findings: [{ source: 'verificador', issue: 'hook_not_delivered', quote: 'Which decision', detail: 'The close is softer than the hook.' }],
+            original_text: 'Most feature requests arrive as a solution.',
+            changes: [{ finding: 'hook_not_delivered', change: 'Cerré con la decisión que promete el gancho.' }],
+            outcome: 'reparada',
+            resolution: [{ source: 'verificador', issue: 'hook_not_delivered', resolved: false }],
+          },
+        },
+      }),
+    );
+    renderCalendario('/calendario/pieza/p7');
+    const how = await screen.findByRole('region', { name: 'Cómo se escribió' });
+    const fold = (title: string) => [...how.querySelectorAll('details')].find((item) => item.querySelector('summary')?.textContent === title)!;
+    const verifier = fold('Verificador');
+    const kept = within(verifier).getByText('Conservadas como observación').closest('.pz-field')!;
+    expect(kept.querySelector('li')?.textContent).toBe('Gancho incumplido Which decision · The close is softer than the hook.');
+    expect(within(verifier).getByText('Intento 2 de 2')).toBeInTheDocument();
+    expect(within(fold('Ronda de reparación')).getByText('0 de 1 resueltos')).toBeInTheDocument();
+  });
+
+  it('says nothing about observations or attempts when there are none', async () => {
+    server(piece({ verification: { verdict: 'ready_for_execution', model_verdict: 'ready_for_execution', blocking_reasons: [], rules: [], day_attempt: { number: 1, of: 2 } } }));
+    renderCalendario('/calendario/pieza/p7');
+    await screen.findByRole('region', { name: 'Cómo se escribió' });
+    expect(screen.queryByText('Conservadas como observación')).toBeNull();
+    expect(screen.queryByText('Intento del día')).toBeNull();
+  });
+
+  it('a discarded piece offers its way out first and folds why the policy did not approve it', async () => {
+    server(
+      piece({
+        status: 'discarded',
+        state: 'ready',
+        action: null,
+        note: 'El modo de aprobación no permite publicar este formato.',
+        rescue: { kind: 'verificador', override: false, change: true, why_not: '' },
+      }),
+    );
+    const user = userEvent.setup();
+    renderCalendario('/calendario/pieza/p7');
+    const note = (await screen.findByText('La política no aprobó la pieza')).closest('.note') as HTMLElement;
+    expect(within(note).getByRole('button', { name: 'Pedir un cambio' })).toBeInTheDocument();
+    const why = within(note).getByText('El modo de aprobación no permite publicar este formato.');
+    expect(why).not.toBeVisible();
+    await user.click(within(note).getByText('Por qué no la aprobó'));
+    expect(why).toBeVisible();
+  });
+
+  it('swipes between the variants on the phone, and the tab follows', async () => {
+    server(PUBLISHED);
+    const user = userEvent.setup();
+    renderCalendario('/calendario/pieza/p7');
+    const how = await screen.findByRole('region', { name: 'Cómo se escribió' });
+    const variants = [...how.querySelectorAll('details')][1]!;
+    await user.click(within(variants).getByText('Variantes A y B'));
+    const pager = within(variants).getByTestId('variantes');
+    const tabs = within(variants).getByRole('tablist', { name: 'Variante' });
+    // Both cards are in the pager; only the one on screen is exposed.
+    expect(within(variants).getAllByRole('tabpanel')).toHaveLength(1);
+    Object.defineProperty(pager, 'clientWidth', { configurable: true, value: 300 });
+    fireEvent.scroll(pager, { target: { scrollLeft: 300 } });
+    expect(within(tabs).getByRole('tab', { name: 'Variante B' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(variants).getByRole('tabpanel')).toHaveTextContent('Everyone wants AI everywhere.');
+    fireEvent.scroll(pager, { target: { scrollLeft: 0 } });
+    expect(within(tabs).getByRole('tab', { name: 'Variante A · Elegida' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('says when the rules stopped a piece before the verifier read it', async () => {
@@ -399,8 +509,21 @@ it('approves the received text-and-media hash without rebuilding it', async () =
   });
   const user = userEvent.setup();
   renderCalendario('/calendario/pieza/p8');
-  await user.click(await screen.findByRole('button', { name: 'Aprobar' }));
+  const approve = await within(await screen.findByRole('region', { name: 'Aprobación' })).findByRole('button', { name: 'Aprobar' });
+  expect(approve).toHaveClass('block'); // the whole width, as Vetar
+  await user.click(approve);
   await waitFor(() => expect(api.find('POST', '/api/v1/operador/actions/act-8/approve')[0]?.body).toEqual({ expected_hash: 'frozen-text-and-images', note: '' }));
+});
+
+it('says in a toast when the approval failed', async () => {
+  vi.setSystemTime(new Date('2026-11-07T15:00:00Z'));
+  server({ ...SCHEDULED, status: 'awaiting_approval', action: { id: 'act-8', state: 'proposed', payload_hash: 'h' } }, {
+    'POST /api/v1/operador/actions/act-8/approve': { status: 409, body: { detail: 'El texto cambió.' } },
+  });
+  const user = userEvent.setup();
+  renderCalendario('/calendario/pieza/p8');
+  await user.click(await screen.findByRole('button', { name: 'Aprobar' }));
+  expect(await within(toast()).findByText('No se pudo aprobar. El texto cambió.')).toBeInTheDocument();
 });
 
 it('hides the veto after the scheduled time even if the cached action still says approved', async () => {
@@ -419,6 +542,42 @@ it('explains a rejected edit while showing the original that will be published',
   expect(screen.getByText('Comprobación no aprobada')).toBeInTheDocument();
   expect(screen.queryByText('Editada con IA')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Ver original' })).toBeNull();
+});
+
+it('shows the AI edit the check rejected, with why, next to the original that goes out', async () => {
+  const rejected = { url: '/api/v1/editorial/pieces/p7/images/img-1/descartada?v=abc', reasons: ['La edición cambió un rostro'], width: 1080, height: 1350 };
+  server({ ...PUBLISHED, images: [pieceImage({ reason: 'Instrucción de Gustavo; edición descartada', review: { ok: false, reasons: ['La edición cambió un rostro'] }, rejected_edit: rejected })] });
+  renderCalendario('/calendario/pieza/p7');
+  const block = await screen.findByTestId('piece-image-rejected');
+  expect(within(block).getByText('Edición con IA descartada')).toBeInTheDocument();
+  expect(within(block).getByText('No se publica')).toBeInTheDocument();
+  expect(within(block).getByText('Por qué la descartó el verificador:')).toBeInTheDocument();
+  expect(within(block).getByText('• La edición cambió un rostro')).toBeInTheDocument();
+  expect(within(block).getByRole('img', { name: /^Edición con IA descartada\./ })).toHaveAttribute('src', rejected.url);
+  expect(screen.getByText('Se publica tal cual')).toBeInTheDocument();
+});
+
+it('keeps a rejected edit from another origin out of the page', async () => {
+  const rejected = { url: 'https://elsewhere.example/descartada.png', reasons: ['La edición cambió un rostro'] };
+  server({ ...PUBLISHED, images: [pieceImage({ rejected_edit: rejected })] });
+  renderCalendario('/calendario/pieza/p7');
+  await screen.findByTestId('piece-images');
+  expect(screen.queryByTestId('piece-image-rejected')).toBeNull();
+});
+
+it('marks a plain crop without AI apart from an AI edit and compares it with the original', async () => {
+  const reason = 'Decisión del equipo: adaptar el encuadre para LinkedIn; sale recortada a 1080×1350, centrada y sin IA';
+  server({ ...PUBLISHED, images: [pieceImage({ cropped: true, ai_edit: 'auto', width: 1080, height: 1350, mime: 'image/jpeg', reason })] });
+  const user = userEvent.setup();
+  renderCalendario('/calendario/pieza/p7');
+  expect(await screen.findByText(reason)).toBeInTheDocument();
+  expect(screen.getAllByText('Recortada, sin IA')[0]).toBeInTheDocument();
+  expect(screen.queryByText('Editada con IA')).toBeNull();
+  expect(screen.queryByText('Se publica tal cual')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Ver original' }));
+  expect(screen.getByAltText('Original de la foto. People sharing a product demonstration.')).toHaveAttribute('src', '/api/v1/galeria/f1/imagen');
+  await user.click(screen.getByRole('button', { name: 'Ver recortada' }));
+  expect(screen.getByRole('button', { name: 'Ver original' })).toBeInTheDocument();
 });
 
 it('labels the fixed brand card without claiming a dynamic visual verification', async () => {

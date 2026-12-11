@@ -1,9 +1,11 @@
 // /calendario/pieza/:pieceId: the result, the veto, the final text and how it was written (DISENO-VISTAS «Detalle de una pieza»).
+// Like the app (movil/src/pieza/PiezaScreen.tsx), a block shows its way out first and its reasons folded. Unlike the app,
+// a veto is sent at once, without «Deshacer» (calendario/Veto.tsx says why).
 import { Link, useParams } from 'react-router-dom';
 import { usePiece } from '../api/hooks';
 import { useCapture } from '../capture/CaptureContext';
 import { useTopBarBack, turnoAnchor } from '../components/Layout';
-import { IconChevronLeft, IconMicrofono } from '../components/icons';
+import { IconChevronDown, IconChevronLeft, IconMicrofono } from '../components/icons';
 import { Badge, Button, Card, charCount, CopyButton, ErrorRetry, Note, Page, Section, Skeleton, StageTrack } from '../components/ui';
 import { pieceStatus } from '../lib/editorial';
 import { formatNumber, formatTime, timeAgo } from '../lib/format';
@@ -20,18 +22,36 @@ import { PROVISIONAL_VOICE_LABEL } from './turno/model';
 import { ApproveButton, VetoButton } from './calendario/Veto';
 import './calendario/calendario.css';
 
+/** Why it was blocked, folded: the long reasons are there only when he opens them (as in the app). */
+function Reasons({ summary, reasons }: { summary: string; reasons: string[] }) {
+  return (
+    <details className="pz-fold pz-reasons">
+      <summary>
+        {reasons.length > 1 ? `${summary} · ${reasons.length}` : summary}
+        <IconChevronDown size={20} />
+      </summary>
+      <div className="pz-fold-body">
+        {reasons.map((reason, index) => (
+          <p key={index} className="t-detalle">
+            {reason}
+          </p>
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function StatusNote({ piece, label }: { piece: PieceDetailFull; label: string }) {
   const action = piece.action_detail;
-  // EDI-23: on a block he sees why and decides (ask for a change or dismiss it).
-  const rescue = piece.rescue ? <RescueActions piece={piece} label={label} /> : undefined;
+  // EDI-23: on a block he decides first (the buttons go right under the title) and opens the reasons only if he wants.
+  const rescue = piece.rescue ? <RescueActions piece={piece} label={label} /> : null;
   switch (piece.status) {
     case 'blocked': {
       const reasons = piece.verification?.blocking_reasons?.length ? piece.verification.blocking_reasons : piece.note ? [piece.note] : [];
       return (
-        <Note tone="error" title="El verificador bloqueó la pieza" role={null} actions={rescue}>
-          {reasons.map((reason, index) => (
-            <p key={index}>{reason}</p>
-          ))}
+        <Note tone="error" title="El verificador bloqueó la pieza" role={null}>
+          {rescue}
+          {reasons.length ? <Reasons summary="Por qué se bloqueó" reasons={reasons} /> : null}
         </Note>
       );
     }
@@ -47,12 +67,15 @@ function StatusNote({ piece, label }: { piece: PieceDetailFull; label: string })
           {action?.decision_note ? `Tu nota: ${action.decision_note}` : 'Ese día quedó sin publicación.'}
         </Note>
       );
-    case 'discarded':
+    case 'discarded': {
+      const why = action?.decision_note || piece.note;
       return (
-        <Note tone="info" title="La política no aprobó la pieza" role={null} actions={rescue}>
-          {action?.decision_note || piece.note || null}
+        <Note tone="info" title="La política no aprobó la pieza" role={null}>
+          {rescue}
+          {why ? <Reasons summary="Por qué no la aprobó" reasons={[why]} /> : null}
         </Note>
       );
+    }
     case 'failed':
       return (
         <Note tone="error" title="La publicación falló" role={null}>
@@ -197,7 +220,7 @@ export function PiezaDetalle() {
         <Section label="Aprobación" id="veto">
           <Card>
             <p>La publicación diaria espera tu aprobación: si la apruebas, sale a las {hour}; si la vetas, ese día quedará sin publicación.</p>
-            <ApproveButton actionId={piece.action.id} expectedHash={piece.action.payload_hash} />
+            <ApproveButton block actionId={piece.action.id} expectedHash={piece.action.payload_hash} />
             <VetoButton block target={{ actionId: piece.action.id, kind: 'pieza', when: `a las ${hour}` }} />
           </Card>
         </Section>

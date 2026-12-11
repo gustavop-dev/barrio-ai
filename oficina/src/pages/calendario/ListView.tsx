@@ -2,6 +2,7 @@
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import type { Actividad, ActividadTipo, CalendarLayer, UpcomingPiece } from '../../api/types';
+import { IconChevronRight } from '../../components/icons';
 import { Badge, Card, ErrorRetry, Section, Skeleton } from '../../components/ui';
 import { pieceStatus } from '../../lib/editorial';
 import { formatTime } from '../../lib/format';
@@ -10,11 +11,43 @@ import { dayOf, relativeDay } from './dates';
 import { firstLines, pieceMeta, pieceWhen, stageShort } from './piece';
 import { PlanNextButton, VetoButton } from './Veto';
 
-function UpcomingPieceCard({ piece, today, timeZone, now }: { piece: UpcomingPiece; today: string; timeZone: string; now: number }) {
+/** The next piece. On the phone the card's text opens the piece (chevron, thesis and first lines in two lines each). */
+function UpcomingPieceCard({ piece, today, timeZone, now, phone }: { piece: UpcomingPiece; today: string; timeZone: string; now: number; phone: boolean }) {
   const titleId = useId();
   const badge = pieceStatus(piece.status);
   const when = pieceWhen(piece.status, piece.scheduled_for, { today, timeZone, now });
   const meta = pieceMeta(piece);
+  const to = `/calendario/pieza/${encodeURIComponent(piece.piece_id)}`;
+  const veto =
+    piece.vetoable && piece.action ? (
+      <VetoButton block describedBy={titleId} target={{ actionId: piece.action.id, kind: 'pieza', when: `a las ${formatTime(piece.scheduled_for, timeZone)}` }} />
+    ) : null;
+  if (phone) {
+    return (
+      <Card className="cal-piece">
+        <Link to={to} className="cal-piece-open" data-testid="proxima-pieza">
+          <span className="cal-piece-head">
+            <Badge tone={badge.tone}>{badge.label}</Badge>
+            <span className="cal-piece-when">
+              <span className="t-detalle text-suave">{when}</span>
+              <IconChevronRight size={20} className="cal-piece-chevron" />
+            </span>
+          </span>
+          <span className="t-subtitulo cal-clamp" id={titleId} lang={piece.thesis ? 'en' : undefined}>
+            {piece.thesis || 'El equipo prepara la pieza'}
+          </span>
+          {piece.excerpt ? (
+            <span lang="en" className="text-suave cal-clamp">
+              {firstLines(piece.excerpt)}
+            </span>
+          ) : null}
+          {piece.status === 'preparing' ? <span className="t-detalle text-suave">Etapa: {stageShort(piece.stage)}</span> : null}
+          {meta ? <span className="t-detalle text-suave cal-clamp one">{meta}</span> : null}
+        </Link>
+        {veto}
+      </Card>
+    );
+  }
   return (
     <Card className="cal-piece" aria-labelledby={titleId}>
       <div className="cal-piece-head">
@@ -31,10 +64,8 @@ function UpcomingPieceCard({ piece, today, timeZone, now }: { piece: UpcomingPie
       ) : null}
       {piece.status === 'preparing' ? <p className="t-detalle text-suave">Etapa: {stageShort(piece.stage)}</p> : null}
       {meta ? <p className="t-detalle text-suave">{meta}</p> : null}
-      {piece.vetoable && piece.action ? (
-        <VetoButton block describedBy={titleId} target={{ actionId: piece.action.id, kind: 'pieza', when: `a las ${formatTime(piece.scheduled_for, timeZone)}` }} />
-      ) : null}
-      <Link to={`/calendario/pieza/${encodeURIComponent(piece.piece_id)}`} className="cal-textlink">
+      {veto}
+      <Link to={to} className="cal-textlink">
         Ver cómo se escribió
       </Link>
     </Card>
@@ -51,6 +82,7 @@ export function Proximo({
   timeZone,
   windowOpen,
   now,
+  phone = false,
 }: {
   upcoming: Actividad['upcoming'] | undefined;
   loading: boolean;
@@ -60,6 +92,7 @@ export function Proximo({
   timeZone: string;
   windowOpen: boolean | undefined;
   now: number;
+  phone?: boolean;
 }) {
   const pieces = upcoming?.pieces ?? [];
   const [first, ...later] = pieces;
@@ -70,7 +103,7 @@ export function Proximo({
       <ErrorRetry error={error} onRetry={onRetry} />
       {upcoming ? (
         first ? (
-          <UpcomingPieceCard piece={first} today={today} timeZone={timeZone} now={now} />
+          <UpcomingPieceCard piece={first} today={today} timeZone={timeZone} now={now} phone={phone} />
         ) : (
           <Card tone="dashed">
             <p>No hay pieza programada para los próximos días.</p>
@@ -120,6 +153,8 @@ export interface ListViewProps {
   visible: ReadonlySet<CalendarLayer>;
   windowOpen: boolean | undefined;
   now: number;
+  /** The phone: the next piece's card opens it with a tap. */
+  phone?: boolean;
 }
 
 export function ListView(props: ListViewProps) {
@@ -135,6 +170,7 @@ export function ListView(props: ListViewProps) {
           timeZone={props.timeZone}
           windowOpen={props.windowOpen}
           now={props.now}
+          phone={props.phone}
         />
       </div>
       <div className="cal-list-main">

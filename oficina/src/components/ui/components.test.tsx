@@ -1,5 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
@@ -8,6 +9,7 @@ import { ErrorRetry } from './ErrorRetry';
 import { ExternalLink } from './ExternalLink';
 import { Funnel } from './Funnel';
 import { Meter, meterTone } from './Meter';
+import { Modal } from './Modal';
 import { StageTrack } from './StageTrack';
 import { ToastProvider, useToast } from './Toast';
 
@@ -140,5 +142,44 @@ describe('Toast', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // QA at 390×844: a toast at the bottom sat on the next sheet's confirm button and took its taps.
+  it('moves out of an open sheet’s way: the region is marked while a sheet or modal is open', async () => {
+    const user = userEvent.setup();
+    function SheetDemo() {
+      const toast = useToast();
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => toast.show('Vetada')}>
+            Aviso
+          </button>
+          <button type="button" onClick={() => setOpen(true)}>
+            Abrir
+          </button>
+          {open ? (
+            <Modal title="Vetar la acción" onClose={() => setOpen(false)}>
+              <button type="button">Vetar</button>
+            </Modal>
+          ) : null}
+        </>
+      );
+    }
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <SheetDemo />
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+    const region = screen.getByRole('status');
+    await user.click(screen.getByRole('button', { name: 'Aviso' }));
+    expect(region).not.toHaveClass('over-sheet');
+    await user.click(screen.getByRole('button', { name: 'Abrir' }));
+    expect(region).toHaveClass('over-sheet');
+    expect(region).toHaveTextContent('Vetada');
+    await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(region).not.toHaveClass('over-sheet');
   });
 });
