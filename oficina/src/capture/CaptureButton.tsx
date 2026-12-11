@@ -11,7 +11,7 @@ import { useToast } from '../components/ui';
 import { CAPTURE_LABEL, useCapture } from './CaptureContext';
 import { IconCandado, IconChevronUp } from './icons';
 import { Wave } from './parts';
-import { getMicState, mmss, Recorder, useMicState, useRecorder } from './recorder';
+import { getMicState, micReadyToRecord, mmss, Recorder, useMicState, useRecorder } from './recorder';
 import { markCaptureUsed, useCaptureUsed } from './store';
 import './capture.css';
 
@@ -103,7 +103,7 @@ export function CaptureButton() {
     g.suppressClickUntil = Date.now() + 10_000;
     markCaptureUsed();
     const mic = getMicState();
-    if (mic !== 'granted') {
+    if (!micReadyToRecord(mic)) {
       // Explain before the browser asks; or say why there is no audio.
       openCapture(undefined, { mic: mic === 'denied' ? 'denied' : mic === 'unsupported' ? 'unsupported' : 'explain' });
       return;

@@ -14,7 +14,7 @@ Cómo entra Gustavo en la PWA (sesión de Django con cookie y CSRF) y en la app 
 | [ACC-03](#acc-03) | Bloqueo tras demasiados intentos | PWA · app · backend | funciona |
 | [ACC-04](#acc-04) | Volver a donde estaba después de entrar | PWA | funciona |
 | [ACC-05](#acc-05) | Sesión caducada o revocada | PWA · app · backend | funciona |
-| [ACC-06](#acc-06) | Seguir dentro al abrir la app | app · backend | funciona |
+| [ACC-06](#acc-06) | Seguir dentro al abrir la app | app · PWA · backend | funciona |
 | [ACC-07](#acc-07) | Cerrar sesión en la PWA | PWA · backend | funciona |
 | [ACC-08](#acc-08) | Cerrar sesión en la app | app · backend | funciona |
 | [ACC-09](#acc-09) | Dispositivos con la app | PWA · app · backend | parcial |
@@ -28,7 +28,7 @@ Cómo entra Gustavo en la PWA (sesión de Django con cookie y CSRF) y en la app 
 - **Dónde:** PWA · backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** entra con su usuario y su contraseña de Django.
-- **Código:** `GET /api/v1/auth/session` (fija la cookie CSRF), `POST /api/v1/auth/login {username, password}`; `Login.tsx`.
+- **Código:** `GET /api/v1/auth/session` (fija la cookie CSRF), `POST /api/v1/auth/login {username, password}`; `Login.tsx` (en Safari de un iPhone, sin instalar, muestra la pista «Instala 0ff1ce en tu iPhone»: `push/PushNotes.tsx`).
 - **Criterios de aceptación:**
   1. **Dado** que no tiene sesión, **cuando** abre la PWA, **entonces** ve «Comprobando sesión…» y después la pantalla de entrada con «La oficina de agentes de IA que trabaja tu LinkedIn.», «Entrar», «Usa tu usuario y contraseña de Django.», los campos «Usuario» y «Contraseña» (con «Mostrar contraseña») y «Entrar».
   2. **Dado** credenciales correctas, **cuando** pulsa «Entrar», **entonces** el botón dice «Entrando…», la API responde 200 con el usuario y llega a la Oficina (o a la ruta de `next`).
@@ -100,7 +100,7 @@ Cómo entra Gustavo en la PWA (sesión de Django con cookie y CSRF) y en la app 
 
 ### ACC-06 · Seguir dentro al abrir la app <a id="acc-06"></a>
 
-- **Dónde:** app · backend
+- **Dónde:** app · PWA · backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** abre la app y sigue dentro, sin volver a escribir la contraseña, aunque esté sin conexión o el servidor esté reiniciando.
 - **Código:** `movil/src/auth/session.tsx` (`restoreSession`: solo un 401 o `authenticated:false` olvidan el token; la consulta corre con `networkMode: 'always'` y, mientras falta el usuario, se repite al volver la red y cada 15 s), `movil/src/api/transport.ts` (`NetworkError`), `movil/src/api/token.ts`, `movil/src/app/_layout.tsx`.
@@ -111,20 +111,23 @@ Cómo entra Gustavo en la PWA (sesión de Django con cookie y CSRF) y en la app 
   4. **Dado** un token revocado, **cuando** abre la app, **entonces** la sesión responde `authenticated: false`, se borra el token y ve la pantalla de entrada.
   5. **Dado** que el almacén seguro no se puede leer, **cuando** abre la app, **entonces** ve la pantalla de entrada.
   6. **Dado** que la app conserva la sesión sin conexión, **cuando** vuelve la red, **entonces** recupera el usuario (para «Tu nota» y los permisos de LinkedIn), en vez de quedarse con `user: null` todo el arranque.
-- **Brechas código/docs:** sin red, las consultas de las vistas quedan en pausa (React Query con NetInfo): muestran «Leyendo…» o su esqueleto en vez de un error; la franja «Sin conexión…» lo explica. Antes del arreglo, la propia consulta de la sesión también quedaba en pausa y la app se quedaba en la pantalla de inicio (QA 42467388870).
-- **Cobertura QA:** ACC-06.1 en `movil/.maestro/01-entrada.yaml` y `movil/.maestro/02-navegacion.yaml` · ACC-06.2 y ACC-06.6 en `movil/.maestro/02-navegacion.yaml` (modo avión) · ACC-06.3 en `movil/.maestro/02-navegacion.yaml` (interruptor de fallos: `/auth/session` responde 502) y en `movil/src/auth/session.test.tsx` · ACC-06.4–5 en `session.test.tsx` · 2026-11-08 · pasa
+  7. **PWA:** **Dado** una sesión abierta, **cuando** la usa al menos una vez cada `DJANGO_SESSION_DAYS` días (180 por defecto), **entonces** no caduca: la primera petición de cada día la renueva con su duración entera (`SessionRenewalMiddleware`, una escritura al día). La cookie sigue `HttpOnly`, `SameSite=Strict` y `Secure` con HTTPS.
+  8. **PWA:** **Dado** que este dispositivo tenía la sesión abierta y abre la PWA sin conexión (o con el servidor respondiendo 5xx), **cuando** arranca, **entonces** entra en la oficina con la franja «Sin conexión. Mostrando lo último que cargó.» y pregunta la sesión cada 15 s; cuando responde, la franja se va. Un 401 o `authenticated: false` llevan a la entrada como siempre.
+- **Código PWA:** `agentes-linkedin/infra/src/team_backend/middleware.py` (`SessionRenewalMiddleware`), `settings.py` (`SESSION_COOKIE_AGE` desde `DJANGO_SESSION_DAYS`); `oficina/src/auth/session.tsx` (`checkSession`, marca `oficina.sesion.abierta` en `localStorage`, `networkMode: 'always'`, reintento cada `SESSION_RETRY_MS`), `Layout.tsx` (`OfflineStrip`).
+- **Brechas código/docs:** sin red, las consultas de las vistas quedan en pausa (React Query con NetInfo): muestran «Leyendo…» o su esqueleto en vez de un error; la franja «Sin conexión…» lo explica. Antes del arreglo, la propia consulta de la sesión también quedaba en pausa y la app se quedaba en la pantalla de inicio (QA 42467388870). PWA: en un arranque sin red las vistas no tienen nada guardado (la caché de React Query no se conserva entre arranques), así que muestran su error o su esqueleto hasta que vuelve la red.
+- **Cobertura QA:** ACC-06.1 en `movil/.maestro/01-entrada.yaml` y `movil/.maestro/02-navegacion.yaml` · ACC-06.2 y ACC-06.6 en `movil/.maestro/02-navegacion.yaml` (modo avión) · ACC-06.3 en `movil/.maestro/02-navegacion.yaml` (interruptor de fallos: `/auth/session` responde 502) y en `movil/src/auth/session.test.tsx` · ACC-06.4–5 en `session.test.tsx` · 2026-11-08 · pasa · ACC-06.7 en `team_backend/tests/test_sesion_web.py` · ACC-06.8 en `oficina/src/components/Layout.test.tsx`
 
 ### ACC-07 · Cerrar sesión en la PWA <a id="acc-07"></a>
 
 - **Dónde:** PWA · backend
 - **Estado:** funciona
-- **Qué hace para Gustavo:** sale de la PWA en este navegador.
-- **Código:** `POST /api/v1/auth/logout`; `ajustes/Sesion.tsx`.
+- **Qué hace para Gustavo:** sale de la PWA en este navegador, y ese navegador deja de recibir avisos (como en la app).
+- **Código:** `POST /api/v1/push/unsubscribe` y `POST /api/v1/auth/logout`; `ajustes/Sesion.tsx`, `push/push.ts` (`disablePushForLogout`).
 - **Criterios de aceptación:**
-  1. **Dado** Ajustes › Sesión y Acerca de, **cuando** lo abre, **entonces** ve «Has entrado como <usuario>.», «Cerrar sesión», «Cerrar sesión no desactiva las notificaciones de este dispositivo.», «Versión: oficina 0.1.0» y «Arte: LimeZu — Modern Interiors».
-  2. **Dado** «Cerrar sesión», **cuando** lo pulsa, **entonces** dice «Cerrando…», la API responde 204, se borran los datos en memoria y va a `/login`.
-  3. **Dado** un error, **cuando** vuelve, **entonces** se ve con el detalle y sigue dentro.
-  4. **Dado** que cerró sesión, **cuando** llega una notificación push a ese navegador, **entonces** sigue llegando (cerrar sesión no la desactiva).
+  1. **Dado** Ajustes › Sesión y Acerca de, **cuando** lo abre, **entonces** ve «Has entrado como <usuario>.», «Cerrar sesión», «Cerrar sesión en este dispositivo también apaga sus avisos.», «Versión: oficina 0.1.0» y «Arte: LimeZu — Modern Interiors».
+  2. **Dado** «Cerrar sesión», **cuando** lo pulsa, **entonces** pide confirmación: «Cerrar sesión», «Este dispositivo deja de recibir avisos. Para volver, entra con tu usuario y contraseña.», con «Cancelar» y «Cerrar sesión».
+  3. **Dado** que confirma, **cuando** sale, **entonces** dice «Cerrando…», primero se borra la suscripción push de este navegador (en el servidor y en el navegador; si no hay push, red o service worker, sigue igual, como mucho 4 s), la API responde 204, se borran los datos en memoria y va a `/login`.
+  4. **Dado** un error del logout, **cuando** vuelve, **entonces** se ve dentro de la confirmación y sigue dentro.
 - **Brechas código/docs:** —
 - **Cobertura QA:** pendiente
 

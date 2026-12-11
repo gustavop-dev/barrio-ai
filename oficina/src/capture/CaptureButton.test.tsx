@@ -128,6 +128,7 @@ describe('Botón de captura', () => {
 
   it('explains the microphone before asking for it', async () => {
     installFakeMedia();
+    localStorage.removeItem('oficina.microfono.permitido');
     resetMicStateForTests('prompt');
     const { onCapture, button } = renderButton();
     await startHold(button);
@@ -136,6 +137,22 @@ describe('Botón de captura', () => {
     fireEvent.pointerUp(button, at(200, 800));
     fireEvent.click(button);
     expect(onCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it('records at once on a device that allowed the microphone before, even if iOS asks again', async () => {
+    installFakeMedia();
+    localStorage.setItem('oficina.microfono.permitido', '1');
+    resetMicStateForTests('prompt');
+    try {
+      const { onCapture, button } = renderButton();
+      await startHold(button);
+      expect(button).toHaveClass('holding');
+      expect(onCapture).not.toHaveBeenCalled();
+      fireEvent.pointerMove(button, at(60, 800));
+      fireEvent.pointerUp(button, at(60, 800));
+    } finally {
+      localStorage.removeItem('oficina.microfono.permitido');
+    }
   });
 
   it('opens without audio when the microphone is blocked', async () => {

@@ -9,6 +9,7 @@ import { SessionBridge } from '../auth/session';
 import { ToastProvider } from '../components/ui/Toast';
 import { overviewFixture, tuTurnoFixture } from '../test/app';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../test/fakeServer';
+import { DESKTOP_MEDIA, PHONE_MEDIA, stubMedia } from '../test/media';
 import { LocationProbe, testQueryClient } from '../test/render';
 import { CAPTURE_LABEL, CaptureProvider } from './CaptureContext';
 import { installFakeMedia, removeFakeMedia } from './fakeMedia';
@@ -93,10 +94,32 @@ const photo = (name: string) => new File(['img'], name, { type: 'image/jpeg' });
 beforeEach(() => {
   resetCaptureStoreForTests();
   resetMicStateForTests();
+  // The Galería page is desktop-only now (on a phone /galeria goes to Ajustes › Fotos de perfil).
+  stubMedia(DESKTOP_MEDIA);
 });
 afterEach(() => removeFakeMedia());
 
 describe('Captura · hoja', () => {
+  it('offers «Foto para la galería» on the desktop and not on the phone, which has no Galería', async () => {
+    server({});
+    const user = userEvent.setup();
+    renderWithCapture();
+    await screen.findByRole('heading', { name: 'Galería', level: 1 });
+    await user.click(screen.getByRole('button', { name: CAPTURE_LABEL }));
+    expect(within(dialog()).getByRole('button', { name: 'Foto para la galería' })).toBeInTheDocument();
+    expect(within(dialog()).getByRole('button', { name: 'Idea para un post' })).toBeInTheDocument();
+  });
+
+  it('on the phone the purposes leave out the gallery', async () => {
+    stubMedia(PHONE_MEDIA);
+    server({});
+    renderWithCapture('/');
+    act(() => openCaptureSheet());
+    const sheet = await screen.findByRole('dialog', { name: 'Captura para el equipo' });
+    expect(within(sheet).getByRole('button', { name: 'Idea para un post' })).toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Foto para la galería' })).not.toBeInTheDocument();
+  });
+
   it('sends a note, a purpose and two photos in one multipart POST, then undoes it and gives the content back', async () => {
     document.cookie = 'csrftoken=tok';
     const api = server({

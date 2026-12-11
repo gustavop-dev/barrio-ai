@@ -39,7 +39,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        orientation: 'any',
+        // As the native app (app.json «orientation: portrait»): the phone layout is built for portrait.
+        orientation: 'portrait',
         theme_color: '#fffef8',
         background_color: '#f7f6f0',
         icons: [
@@ -51,7 +52,8 @@ export default defineConfig({
       injectManifest: {
         // App shell, fonts, brand and the office artwork. Nothing under /api/ is ever precached.
         globPatterns: ['**/*.{js,css,html,png,svg,woff2,json,txt}'],
-        globIgnores: ['**/node_modules/**'],
+        // The iPhone launch images are read by iOS when the app is installed, never by the app: not precached.
+        globIgnores: ['**/node_modules/**', 'icons/arranque/**'],
       },
       devOptions: { enabled: false },
     }),

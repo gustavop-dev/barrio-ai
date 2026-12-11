@@ -41,10 +41,12 @@
   text-decoration: none;
   font: inherit;
 }
-a.notif-row:hover,
-button.notif-row:hover {
-  color: var(--color-tinta);
-  background: var(--color-superficie);
+@media (hover: hover) {
+  a.notif-row:hover,
+  button.notif-row:hover {
+    color: var(--color-tinta);
+    background: var(--color-superficie);
+  }
 }
 .notif-row.unread {
   background: var(--color-superficie);

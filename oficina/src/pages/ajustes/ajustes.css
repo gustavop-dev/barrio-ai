@@ -35,9 +35,11 @@
   font-size: 14px;
   line-height: 20px;
 }
-.aj-index a:hover {
-  border-left-color: var(--color-tinta-suave);
-  background: var(--color-superficie);
+@media (hover: hover) {
+  .aj-index a:hover {
+    border-left-color: var(--color-tinta-suave);
+    background: var(--color-superficie);
+  }
 }
 
 .aj-sections {
@@ -47,7 +49,13 @@
   gap: 24px;
 }
 .aj-sections > section {
-  scroll-margin-top: 16px;
+  /* Phone: the sticky top bar covers the first 56px (plus the notch), so an #anchor lands below it. */
+  scroll-margin-top: calc(var(--topbar-h) + var(--safe-top) + 16px);
+}
+@media (min-width: 900px) {
+  .aj-sections > section {
+    scroll-margin-top: 16px;
+  }
 }
 
 .card.aj-card {
@@ -190,9 +198,11 @@
   color: var(--color-tinta);
   text-decoration: none;
 }
-.card.aj-linkcard:hover {
-  background: var(--color-papel);
-  color: var(--color-tinta);
+@media (hover: hover) {
+  .card.aj-linkcard:hover {
+    background: var(--color-papel);
+    color: var(--color-tinta);
+  }
 }
 .aj-linkcard-text {
   flex: 1;
@@ -222,4 +232,21 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Fotos de perfil: the role under each photo, on a superficie strip (as the native app's tiles). */
+.aj-foto-role {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2px 4px;
+  background: var(--color-superficie);
+  color: var(--color-tinta);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

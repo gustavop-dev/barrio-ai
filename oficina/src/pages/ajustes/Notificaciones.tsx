@@ -8,24 +8,11 @@ import { sendTestPush } from '../../api/endpoints';
 import { useAjustes } from '../../api/hooks';
 import { IconChevronDown } from '../../components/icons';
 import { Badge, Button, Card, ConfirmModal, ErrorRetry, Note, Section, errorMessage, useToast } from '../../components/ui';
+import { IphoneSteps } from '../../push/PushNotes';
 import { currentSubscription, detectPush, disablePush, enablePush } from '../../push/push';
 import { SwitchRow, Unavailable } from './shared';
 
 const PUSH_KEY = ['push-subscription'] as const;
-
-function IphoneSteps({ highlight }: { highlight: boolean }) {
-  return (
-    <Note tone={highlight ? 'warn' : 'info'} title="En iPhone o iPad" role={null}>
-      <p>Las notificaciones solo funcionan con 0ff1ce instalada en la pantalla de inicio (iOS 16.4 o posterior):</p>
-      <ol className="aj-steps">
-        <li>Abre esta página en Safari.</li>
-        <li>Toca Compartir y elige «Añadir a pantalla de inicio».</li>
-        <li>Abre 0ff1ce desde el icono nuevo, entra y vuelve a Ajustes.</li>
-        <li>Toca «Activar notificaciones» y acepta el permiso.</li>
-      </ol>
-    </Note>
-  );
-}
 
 function Device() {
   const queryClient = useQueryClient();

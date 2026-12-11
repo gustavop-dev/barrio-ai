@@ -7,6 +7,7 @@ import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { NetworkOnly } from 'workbox-strategies';
 import { parsePushPayload, safeTargetUrl } from './push/payload';
+import { notificationOptions, PUSH_RECEIVED, renewSubscription, SUBSCRIPTION_CHANGED, urlBase64ToUint8Array, type WorkerMessage } from './push/worker';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: (string | { url: string; revision: string | null })[] };
 
@@ -36,14 +37,53 @@ self.addEventListener('push', (event: PushEvent) => {
   const payload = parsePushPayload(raw);
   const url = safeTargetUrl(payload.url, self.location.origin);
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      tag: payload.tag,
-      data: { url },
-      icon: '/icons/icon-192.png',
-      badge: '/icons/badge-96.png',
-      lang: 'es',
-    }),
+    Promise.all([
+      self.registration.showNotification(payload.title, notificationOptions(payload, url)),
+      // An open app reloads Notificaciones and the Bandeja at once (PUS-06).
+      tellWindows({ type: PUSH_RECEIVED, tag: payload.tag }),
+    ]),
+  );
+});
+
+async function tellWindows(message: WorkerMessage) {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windows) client.postMessage(message);
+  return windows.length;
+}
+
+/** The session cookie travels with the worker's requests; the CSRF token only where the Cookie Store API exists. */
+async function saveFromWorker(subscription: PushSubscriptionJSON): Promise<boolean> {
+  const store = (self as unknown as { cookieStore?: { get(name: string): Promise<{ value?: string } | null> } }).cookieStore;
+  const csrf = store ? ((await store.get('csrftoken').catch(() => null))?.value ?? '') : '';
+  if (!csrf) return false;
+  const response = await fetch('/api/v1/push/subscriptions', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+    body: JSON.stringify(subscription),
+  });
+  return response.ok;
+}
+
+// The browser dropped or renewed the subscription (it may, at any time): subscribe again and tell the server, or ask
+// an open window to (it has the CSRF token); the next start of the app re-syncs it in any case.
+self.addEventListener('pushsubscriptionchange', (event: Event) => {
+  const change = event as ExtendableEvent & { oldSubscription?: PushSubscription | null; newSubscription?: PushSubscription | null };
+  change.waitUntil(
+    (async () => {
+      const { saved } = await renewSubscription({
+        newSubscription: change.newSubscription,
+        oldKey: change.oldSubscription?.options?.applicationServerKey,
+        fetchKey: async () => {
+          const response = await fetch('/api/v1/push/key', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+          const data = response.ok ? ((await response.json()) as { public_key?: string }) : null;
+          return data?.public_key ? urlBase64ToUint8Array(data.public_key) : null;
+        },
+        subscribe: (applicationServerKey) => self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }),
+        save: saveFromWorker,
+      }).catch(() => ({ saved: false }));
+      if (!saved) await tellWindows({ type: SUBSCRIPTION_CHANGED });
+    })(),
   );
 });
 

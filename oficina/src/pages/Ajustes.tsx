@@ -9,6 +9,7 @@ import { useYo } from '../api/hooks';
 import { Note, Page } from '../components/ui';
 import { AutonomiaSection } from './ajustes/Autonomia';
 import { CapturaSection } from './ajustes/Captura';
+import { FotosPerfilSection } from './ajustes/FotosPerfil';
 import { GastoSection } from './ajustes/Gasto';
 import { LinkedInSection } from './ajustes/LinkedIn';
 import { MaquinaSection } from './ajustes/Maquina';
@@ -22,6 +23,13 @@ import './ajustes/ajustes.css';
 
 // The anchors of the sub-index (the pause banner links to #maquina), shared with the native app.
 export { AJUSTES_SECTIONS } from '../../../compartido/src/logic/ajustes';
+
+/** The sub-index: the shared sections plus «Fotos de perfil» after Captura (a section of this app, as in the native one). */
+function indexSections(yo: Parameters<typeof ajustesSections>[0]): { id: string; label: string }[] {
+  const sections: { id: string; label: string }[] = ajustesSections(yo);
+  const at = sections.findIndex((section) => section.id === 'captura');
+  return [...sections.slice(0, at + 1), { id: 'fotos', label: 'Fotos de perfil' }, ...sections.slice(at + 1)];
+}
 
 export function Ajustes() {
   const yo = useYo();
@@ -37,7 +45,7 @@ export function Ajustes() {
       <div className="aj-layout">
         <nav className="aj-index desktop-only" aria-label="Secciones de Ajustes">
           <ul>
-            {ajustesSections(yo.data).map((section) => (
+            {indexSections(yo.data).map((section) => (
               <li key={section.id}>
                 <Link to={{ hash: `#${section.id}` }} replace>
                   {section.label}
@@ -53,6 +61,7 @@ export function Ajustes() {
           <GastoSection />
           <LinkedInSection />
           <CapturaSection />
+          <FotosPerfilSection />
           <NotificacionesSection />
           {member ? <MiPerfilSection /> : null}
           {member ? <MiVozSection /> : null}

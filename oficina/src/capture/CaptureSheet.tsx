@@ -26,7 +26,8 @@ import { CaptureHistory } from './History';
 import { IconCamara, IconCandado, IconDetener, IconPapelera } from './icons';
 import { FileThumb, Wave, useAudioPlayback } from './parts';
 import { Sheet } from './Sheet';
-import { audioFilename, getMicState, mmss, Recorder, refreshMicState, useRecorder, useRecorderStatus, type MicProblem, type RecordedAudio } from './recorder';
+import { audioFilename, getMicState, micReadyToRecord, mmss, Recorder, refreshMicState, useRecorder, useRecorderStatus, type MicProblem, type RecordedAudio } from './recorder';
+import { PHONE_LAYOUT, matchesMedia } from '../lib/media';
 import { closeCaptureSheet, openCaptureSheet, useCaptureSheet } from './store';
 import './capture.css';
 
@@ -277,6 +278,8 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
   const autoStopped = audio.kind === 'recording' ? audio.recorder.autoStopped : null;
   const readyAudio = audio.kind === 'done' ? audio.audio : autoStopped;
   const noteTooLong = nota.length > CAPTURE_LIMITS.noteChars;
+  // The phone has no Galería (like the app since 12/11/2026): there, a photo cannot be filed to it.
+  const purposes = matchesMedia(PHONE_LAYOUT) ? PURPOSES.filter((option) => option.value !== 'galeria') : PURPOSES;
   const galleryWithoutPhotos = para === 'galeria' && fotos.length === 0;
   const empty = !recording && !readyAudio && fotos.length === 0 && !nota.trim();
   const audioTooBig = Boolean(readyAudio && readyAudio.blob.size > CAPTURE_LIMITS.audioBytes);
@@ -305,7 +308,7 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
     if (state === 'unknown') state = await refreshMicState();
     if (state === 'unsupported') return setMic('unsupported');
     if (state === 'denied') return setMic('denied');
-    if (state !== 'granted' && mic !== 'explain') return setMic('explain');
+    if (!micReadyToRecord(state) && mic !== 'explain') return setMic('explain');
     setMic(null);
     setAudio({ kind: 'recording', recorder: Recorder.start(), locked: false });
   };
@@ -399,9 +402,14 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
 
   return (
     <>
-      <Sheet label="Captura para el equipo" onClose={close} suspended={confirmClose} className="cap-sheet">
-      <div className="cap-sheet-head">
-        <span className="cap-handle" aria-hidden="true" />
+      <Sheet
+        label="Captura para el equipo"
+        onClose={close}
+        suspended={confirmClose}
+        canClose={() => !sending && !(view === 'form' && hasContent)}
+        className="cap-sheet"
+      >
+      <div className="cap-sheet-head" data-sheet-grab>
         <div className="cap-headrow">
           <h2 className="t-subtitulo">Para el equipo</h2>
           <button type="button" className="cap-histlink" onClick={() => setView('history')}>
@@ -553,7 +561,7 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
               Para qué es (opcional)
             </p>
             <ChipStrip label="Para qué es" scroll={false}>
-              {PURPOSES.map((option) => (
+              {purposes.map((option) => (
                 <FilterChip key={option.value} pressed={para === option.value} onClick={() => setPara(para === option.value ? null : option.value)}>
                   {option.label}
                 </FilterChip>

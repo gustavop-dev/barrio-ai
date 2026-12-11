@@ -7,7 +7,7 @@ import { Layout } from './components/Layout';
 import { ToastProvider } from './components/ui/Toast';
 import { Ajustes } from './pages/Ajustes';
 import { Calendario } from './pages/Calendario';
-import { Galeria } from './pages/Galeria';
+import { GaleriaRoute } from './pages/Galeria';
 import { Login } from './pages/Login';
 import { Notificaciones } from './pages/Notificaciones';
 import { Oficina } from './pages/Oficina';
@@ -17,6 +17,9 @@ import { PiezaDetalle } from './pages/PiezaDetalle';
 import { Resultados } from './pages/Resultados';
 import { TuTurno } from './pages/TuTurno';
 import { MapaEquipo } from './pages/MapaEquipo';
+import { NoEncontrada } from './pages/NoEncontrada';
+import { useRecordNavigation } from './lib/navTrail';
+import { useReloadOnNavigation } from './pwa/updates';
 
 /** Old piece URLs (push notifications open /editorial/<id>) go to the piece detail. */
 function PieceRedirect() {
@@ -41,6 +44,8 @@ function AccionesRedirect() {
 }
 
 export function AppRoutes() {
+  useRecordNavigation();
+  useReloadOnNavigation();
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
@@ -61,7 +66,7 @@ export function AppRoutes() {
         <Route path="personas" element={<Personas />}>
           <Route path=":contactId" element={<Persona />} />
         </Route>
-        <Route path="galeria" element={<Galeria />} />
+        <Route path="galeria" element={<GaleriaRoute />} />
         <Route path="ajustes" element={<Ajustes />} />
         <Route path="equipo" element={<MapaEquipo />} />
 
@@ -76,8 +81,8 @@ export function AppRoutes() {
         <Route path="referentes" element={<KeepSearch to="/personas" extra={{ pestana: 'referentes' }} />} />
         <Route path="memoria" element={<Navigate to="/tu-turno/sabe" replace />} />
         <Route path="conocimiento" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NoEncontrada />} />
       </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

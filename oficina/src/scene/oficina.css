@@ -229,8 +229,10 @@
   color: var(--color-tinta);
   text-align: left;
 }
-.of-member:hover {
-  background: var(--color-papel);
+@media (hover: hover) {
+  .of-member:hover {
+    background: var(--color-papel);
+  }
 }
 .of-member-text {
   flex: 1;
@@ -356,8 +358,10 @@
   background: transparent;
   color: var(--color-tinta-suave);
 }
-.of-sheet-close:hover {
-  color: var(--color-tinta);
+@media (hover: hover) {
+  .of-sheet-close:hover {
+    color: var(--color-tinta);
+  }
 }
 .of-sheet-body {
   min-height: 0;

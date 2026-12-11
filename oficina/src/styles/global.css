@@ -39,8 +39,10 @@ a {
   color: var(--color-0ff1ce-hondo);
   text-underline-offset: 3px;
 }
-a:hover {
-  color: var(--color-tinta);
+@media (hover: hover) {
+  a:hover {
+    color: var(--color-tinta);
+  }
 }
 
 h1,
@@ -190,6 +192,72 @@ input[type='radio'] {
   z-index: 20;
 }
 
+/* Pull to refresh (components/ui/PullToRefresh): a small spinner that comes down from under the bars. */
+.ptr {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  margin-top: -36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-superficie);
+  box-shadow: 0 1px 4px rgb(30 30 43 / 0.18);
+  opacity: 0;
+  transform: translate(-50%, 0);
+  pointer-events: none;
+}
+.ptr:not(.refreshing) {
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+.ptr-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-linea);
+  border-top-color: var(--color-tinta-suave);
+  border-radius: 50%;
+}
+.ptr.ready .ptr-spinner {
+  border-top-color: var(--color-0ff1ce-hondo);
+}
+.ptr.refreshing .ptr-spinner {
+  border-top-color: var(--color-0ff1ce-hondo);
+  animation: spin 0.9s linear infinite;
+}
+@media (max-width: 899.98px) {
+  /* The page does not bounce or chain past its top: the pull is ours (and Chrome's own pull to refresh stays out). */
+  html {
+    overscroll-behavior-y: none;
+  }
+}
+
+/* One-off cards above the view: install the app (Safari), turn on notifications (installed app). */
+.shell-notes {
+  padding: 16px 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.shell-notes:empty {
+  display: none;
+}
+@media (min-width: 900px) {
+  .shell-notes {
+    padding: 24px 40px 0;
+  }
+}
+.install-steps {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .topbar {
   height: calc(var(--topbar-h) + var(--safe-top));
   padding: var(--safe-top) 4px 0 12px;
@@ -220,8 +288,10 @@ input[type='radio'] {
   font-size: 16px;
   line-height: 24px;
 }
-.topbar-back:hover {
-  color: var(--color-0ff1ce-hondo);
+@media (hover: hover) {
+  .topbar-back:hover {
+    color: var(--color-0ff1ce-hondo);
+  }
 }
 .topbar-nav {
   display: flex;
@@ -238,9 +308,11 @@ input[type='radio'] {
   border-radius: var(--radius-pill);
   color: var(--color-tinta-suave);
 }
-.topbar-icon:hover {
-  color: var(--color-tinta);
-  background: var(--color-papel);
+@media (hover: hover) {
+  .topbar-icon:hover {
+    color: var(--color-tinta);
+    background: var(--color-papel);
+  }
 }
 .topbar-icon[aria-current='page'] {
   color: var(--color-tinta);
@@ -276,9 +348,11 @@ input[type='radio'] {
   color: var(--color-tinta);
   text-decoration: none;
 }
-.pausebanner:hover {
-  color: var(--color-tinta);
-  background: var(--color-papel);
+@media (hover: hover) {
+  .pausebanner:hover {
+    color: var(--color-tinta);
+    background: var(--color-papel);
+  }
 }
 .pauseicon {
   width: 32px;
@@ -297,14 +371,16 @@ input[type='radio'] {
   font-size: 14px;
   line-height: 20px;
 }
+/* The title in tinta, as the native app's banner: the pause icon carries the alerta. */
 .pausetitle {
-  color: var(--color-alerta);
+  color: var(--color-tinta);
 }
 
+/* Tinta strip with papel text, as the native app's. */
 .offlinestrip {
   padding: 6px 16px;
-  background: var(--color-linea);
-  color: var(--color-tinta);
+  background: var(--color-tinta);
+  color: var(--color-papel);
   font-size: 14px;
   line-height: 20px;
 }
@@ -440,8 +516,10 @@ input[type='radio'] {
     flex: none;
     color: var(--color-tinta-suave);
   }
-  .sidebar nav a:hover {
-    background: var(--color-papel);
+  @media (hover: hover) {
+    .sidebar nav a:hover {
+      background: var(--color-papel);
+    }
   }
   .sidebar nav a[aria-current='page'] {
     background: var(--color-0ff1ce-claro);

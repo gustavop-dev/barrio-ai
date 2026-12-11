@@ -4,7 +4,7 @@
 // sonrisa, 02 Cuerpo del banner, 03 Identidad y gafas) and are never used in posts. Tap one for its sheet (role,
 // permission, instructions for Perfil, remove) and the full-screen viewer; «Subir fotos de perfil» adds more.
 import { useGaleria, type PhotoOutput } from '@compartido/api/capturas';
-import { PROFILE_ROLES, photoName } from '@compartido/logic/galeria';
+import { photoName, profilePhotosByRole, profileRoleLabel } from '@compartido/logic/galeria';
 import { setStatusBarStyle } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -19,16 +19,9 @@ import { colors, radius, shell, space } from '@/theme/tokens';
 const COLUMNS = 3;
 const GAP = 6;
 
-/** «01 · Pose y sonrisa», or «Sin asignar». */
-export function profileRoleLabel(photo: Pick<PhotoOutput, 'profile_role'>): string {
-  return PROFILE_ROLES.find((role) => role.value === (photo.profile_role ?? ''))?.label ?? 'Sin asignar';
-}
-
-/** The photos in role order (01, 02, 03), the unassigned ones after them, newest first within each. */
-export function byRole(photos: readonly PhotoOutput[]): PhotoOutput[] {
-  const rank = (photo: PhotoOutput) => (photo.profile_role ? Number(photo.profile_role) : 99);
-  return [...photos].sort((a, b) => rank(a) - rank(b));
-}
+// The role label and the order live in compartido (the PWA's Ajustes › Fotos de perfil uses them too).
+export { profileRoleLabel };
+export const byRole = profilePhotosByRole;
 
 function Tile({ photo, size, onOpen }: { photo: PhotoOutput; size: number; onOpen: () => void }) {
   const role = profileRoleLabel(photo);

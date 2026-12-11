@@ -107,6 +107,7 @@ function server(
     'GET /api/v1/linkedin/status': { body: status },
     'GET /api/v1/orientacion': { body: AJUSTES.orientation },
     'GET /api/v1/ajustes/preferencias': { body: { gallery_ai_edit: 'auto', updated_at: null } },
+    'GET /api/v1/galeria': { body: { count: 0, next: null, previous: null, results: [] } },
     ...extra,
   });
 }
@@ -139,11 +140,12 @@ describe('Ajustes · estructura', () => {
       '/ajustes#gasto',
       '/ajustes#linkedin',
       '/ajustes#captura',
+      '/ajustes#fotos',
       '/ajustes#notificaciones',
       '/ajustes#sabe',
       '/ajustes#sesion',
     ]);
-    for (const id of ['maquina', 'orientacion', 'autonomia', 'gasto', 'linkedin', 'captura', 'notificaciones', 'sabe', 'sesion']) {
+    for (const id of ['maquina', 'orientacion', 'autonomia', 'gasto', 'linkedin', 'captura', 'fotos', 'notificaciones', 'sabe', 'sesion']) {
       expect(document.getElementById(id)).not.toBeNull();
     }
   });
@@ -457,17 +459,51 @@ describe('Ajustes · lo demás', () => {
     expect(await within(link).findByText('3 datos confirmados')).toBeInTheDocument();
   });
 
-  it('logs out and returns to the login screen; shows the version and the art credit', async () => {
+  it('asks first, then logs out and returns to the login screen; shows the version and the art credit', async () => {
     const api = server(undefined, { 'POST /api/v1/auth/logout': { status: 204 } });
     const user = userEvent.setup();
     renderAt('/ajustes', routes);
     const section = region('Sesión y Acerca de');
     expect(await within(section).findByText('Has entrado como gustavo.')).toBeInTheDocument();
+    expect(within(section).getByText('Cerrar sesión en este dispositivo también apaga sus avisos.')).toBeInTheDocument();
     expect(within(section).getByText('oficina 0.1.0')).toBeInTheDocument();
     expect(within(section).getByRole('link', { name: /LimeZu en itch.io/ })).toHaveAttribute('href', 'https://limezu.itch.io/moderninteriors');
+
     await user.click(within(section).getByRole('button', { name: 'Cerrar sesión' }));
+    const confirm = screen.getByRole('dialog', { name: 'Cerrar sesión' });
+    expect(confirm).toHaveTextContent('Este dispositivo deja de recibir avisos. Para volver, entra con tu usuario y contraseña.');
+    await user.click(within(confirm).getByRole('button', { name: 'Cancelar' }));
+    expect(api.find('POST', '/api/v1/auth/logout')).toHaveLength(0);
+
+    await user.click(within(section).getByRole('button', { name: 'Cerrar sesión' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Cerrar sesión' })).getByRole('button', { name: 'Cerrar sesión' }));
     expect(await screen.findByText('Pantalla de login')).toBeInTheDocument();
     expect(api.find('POST', '/api/v1/auth/logout')).toHaveLength(1);
+  });
+
+  it('turns off this device\'s push before closing the session', async () => {
+    const api = server(undefined, {
+      'POST /api/v1/auth/logout': { status: 204 },
+      'POST /api/v1/push/unsubscribe': { status: 204 },
+    });
+    const unsubscribe = vi.fn(async () => true);
+    const subscription = { endpoint: 'https://push.example/abc', unsubscribe };
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { ready: Promise.resolve({ pushManager: { getSubscription: async () => subscription } }) },
+    });
+    vi.stubGlobal('PushManager', function PushManager() {});
+    vi.stubGlobal('Notification', Object.assign(function Notification() {}, { permission: 'granted' }));
+    const user = userEvent.setup();
+    renderAt('/ajustes', routes);
+    const section = region('Sesión y Acerca de');
+    await user.click(within(section).getByRole('button', { name: 'Cerrar sesión' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Cerrar sesión' })).getByRole('button', { name: 'Cerrar sesión' }));
+    expect(await screen.findByText('Pantalla de login')).toBeInTheDocument();
+    expect(api.find('POST', '/api/v1/push/unsubscribe')[0]?.body).toEqual({ endpoint: 'https://push.example/abc' });
+    expect(unsubscribe).toHaveBeenCalled();
+    const order = api.requests.map((request) => `${request.method} ${request.path}`);
+    expect(order.indexOf('POST /api/v1/push/unsubscribe')).toBeLessThan(order.indexOf('POST /api/v1/auth/logout'));
   });
 
   it('names the member, her role and her organization from «quién soy» (organizations, phase 5)', async () => {

@@ -67,3 +67,14 @@ export function profilePhotoPatch(photo: PhotoOutput, category: PhotoCategory, a
   if (role !== (photo.profile_role ?? '')) patch.profile_role = role;
   return patch;
 }
+
+/** «01 · Pose y sonrisa», or «Sin asignar» (Ajustes › Fotos de perfil, on each photo). */
+export function profileRoleLabel(photo: Pick<PhotoOutput, 'profile_role'>): string {
+  return PROFILE_ROLES.find((role) => role.value === (photo.profile_role ?? ''))?.label ?? 'Sin asignar';
+}
+
+/** The profile photos in role order (01, 02, 03), the unassigned ones after them, newest first within each. */
+export function profilePhotosByRole<T extends Pick<PhotoOutput, 'profile_role'>>(photos: readonly T[]): T[] {
+  const rank = (photo: T) => (photo.profile_role ? Number(photo.profile_role) : 99);
+  return [...photos].sort((a, b) => rank(a) - rank(b));
+}

@@ -1,6 +1,7 @@
 // Web Push subscription with the backend's VAPID key.
 
 import { deletePushSubscription, getPushKey, savePushSubscription } from '../api/endpoints';
+import { urlBase64ToUint8Array } from './worker';
 
 export interface PushSupport {
   /** Service worker, PushManager and Notification are all available. */
@@ -36,14 +37,8 @@ export function detectPush(): PushSupport {
   };
 }
 
-export function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
-  const padding = '='.repeat((4 - (base64.length % 4)) % 4);
-  const normalized = (base64 + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(normalized);
-  const output = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
-  return output;
-}
+// Also used by the service worker (src/sw.ts), which cannot import the API client.
+export { urlBase64ToUint8Array } from './worker';
 
 function sameKey(current: ArrayBuffer | null | undefined, wanted: Uint8Array): boolean {
   if (!current) return false;
@@ -89,7 +84,11 @@ export async function enablePush(): Promise<PushSubscription> {
         : 'No se concedió el permiso de notificaciones.',
     );
   }
-  const registration = await getRegistration();
+  return subscribeAndSave(await getRegistration());
+}
+
+/** Subscribes with the server's key (again, if the browser holds one for another key) and tells the server. */
+async function subscribeAndSave(registration: ServiceWorkerRegistration): Promise<PushSubscription> {
   const { public_key: publicKey } = await getPushKey();
   if (!publicKey) throw new PushError('El servidor no tiene clave VAPID configurada.');
   const applicationServerKey = urlBase64ToUint8Array(publicKey);
@@ -103,13 +102,47 @@ export async function enablePush(): Promise<PushSubscription> {
   return subscription;
 }
 
-export async function disablePush(): Promise<void> {
-  const registration = await getRegistration();
+/**
+ * At every start with the session open, and when the service worker says the subscription changed: if this device
+ * already allowed notifications, its subscription is checked and sent to the server again, silently (subscribing
+ * anew if the browser dropped it, as iOS does after a while or after an update). Gustavo never has to go to Ajustes
+ * to «activate» them again. Never asks for the permission, never throws.
+ */
+export async function syncPushSubscription(): Promise<'synced' | 'skipped' | 'failed'> {
+  const support = detectPush();
+  if (!support.supported || support.needsInstall || support.permission !== 'granted') return 'skipped';
+  try {
+    await subscribeAndSave(await getRegistration(5_000));
+    return 'synced';
+  } catch {
+    return 'failed';
+  }
+}
+
+export async function disablePush(timeoutMs?: number): Promise<void> {
+  const registration = await getRegistration(timeoutMs);
   const subscription = await registration.pushManager.getSubscription();
   if (!subscription) return;
   try {
     await deletePushSubscription(subscription.endpoint);
   } finally {
     await subscription.unsubscribe();
+  }
+}
+
+/**
+ * «Cerrar sesión» turns off this device's notifications first, while the session can still tell the server (as the
+ * native app unregisters its token before revoking it). Never throws and never holds the logout for long: without
+ * push, without a service worker or without network, the logout goes on.
+ */
+export async function disablePushForLogout(timeoutMs = 4000): Promise<void> {
+  if (!detectPush().supported) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([disablePush(timeoutMs), new Promise<void>((resolve) => (timer = setTimeout(resolve, timeoutMs)))]);
+  } catch {
+    // Best effort: the server also drops a subscription the push service reports as gone.
+  } finally {
+    clearTimeout(timer);
   }
 }

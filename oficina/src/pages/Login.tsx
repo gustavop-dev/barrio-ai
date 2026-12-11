@@ -4,10 +4,11 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, readCookie } from '../api/client';
 import { getSession, login } from '../api/endpoints';
 import { keys } from '../api/queryClient';
-import { useSession } from '../auth/session';
+import { rememberOpenSession, useSession } from '../auth/session';
 import { IconEye, IconEyeOff } from '../components/icons';
 import { errorMessage } from '../components/ui/ErrorRetry';
 import { usePageTitle } from '../components/ui/Page';
+import { InstallHint } from '../push/PushNotes';
 
 /** Only same-app paths are accepted as a destination after login. */
 export function safeNext(value: string | null): string {
@@ -68,6 +69,7 @@ export function Login() {
       return getSession();
     },
     onSuccess: (fresh) => {
+      rememberOpenSession(fresh.authenticated);
       queryClient.setQueryData(keys.session, fresh);
       setPassword('');
       navigate(next, { replace: true });
@@ -118,6 +120,7 @@ export function Login() {
             <h1 className="page-title">Entrar</h1>
             <p className="page-subtitle">Usa tu usuario y contraseña de Django.</p>
           </div>
+          <InstallHint />
 
           {problem === 'credentials' ? (
             <p className="login-alert" role="alert">

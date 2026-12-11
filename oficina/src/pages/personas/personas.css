@@ -161,8 +161,10 @@
   color: var(--color-tinta);
   text-decoration: none;
 }
-.person-row:hover .person-row-name {
-  text-decoration: underline;
+@media (hover: hover) {
+  .person-row:hover .person-row-name {
+    text-decoration: underline;
+  }
 }
 .person-row[aria-current='page'] {
   margin: 0 -12px;
@@ -264,8 +266,10 @@
   align-items: center;
   gap: 8px;
 }
-.persona-name a:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .persona-name a:hover {
+    text-decoration: underline;
+  }
 }
 .persona-name a svg {
   flex: none;
@@ -623,8 +627,10 @@
   font-size: 16px;
   line-height: 24px;
 }
-.opp-result:hover {
-  background: var(--color-0ff1ce-claro);
+@media (hover: hover) {
+  .opp-result:hover {
+    background: var(--color-0ff1ce-claro);
+  }
 }
 .opp-result-text {
   flex: 1;

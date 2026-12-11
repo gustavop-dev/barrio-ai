@@ -1,13 +1,14 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, matchPath, useLocation } from 'react-router-dom';
+import { useScrollMemory } from '../lib/scrollMemory';
 import { useOverview, useTuTurno } from '../api/hooks';
+import { sessionUnconfirmed, useSession } from '../auth/session';
 import { CaptureButton } from '../capture/CaptureButton';
 import { useCapture } from '../capture/CaptureContext';
 import { CaptureSheetHost } from '../capture/CaptureSheet';
 import {
   IconAjustes,
   IconCalendario,
-  IconChevronLeft,
   IconChevronRight,
   IconGaleria,
   IconMicrofono,
@@ -18,6 +19,9 @@ import {
   IconResultados,
   IconTuTurno,
 } from './icons';
+import { InstallHint, PushPrompt, usePushBridge } from '../push/PushNotes';
+import { BackLink } from './ui/BackLink';
+import { PullToRefresh } from './ui/PullToRefresh';
 import { EXTERNAL_HINT_ID } from './ui/ExternalLink';
 import { turnoAnchor } from '../../../compartido/src/logic/turno';
 
@@ -41,11 +45,14 @@ const AJUSTES: NavItem = { to: '/ajustes', label: 'Ajustes', icon: IconAjustes }
 
 /** Desktop sidebar: the eight views. */
 export const SIDEBAR_NAV: readonly NavItem[] = [OFICINA, TU_TURNO, NOTIFICACIONES, CALENDARIO, RESULTADOS, PERSONAS, GALERIA, AJUSTES];
-/** Mobile bottom bar, around the capture button in the centre. */
+/**
+ * Phone bottom bar, around the capture button in the centre, as the native app's tabs: Oficina, Resultados · capture ·
+ * Personas, Bandeja (with its counter). The Galería is not here: on a phone its profile photos live in Ajustes.
+ */
 export const BOTTOM_NAV_LEFT: readonly NavItem[] = [OFICINA, RESULTADOS];
-export const BOTTOM_NAV_RIGHT: readonly NavItem[] = [PERSONAS, GALERIA];
-/** Mobile top bar, right side. */
-export const TOP_NAV: readonly NavItem[] = [TU_TURNO, NOTIFICACIONES, CALENDARIO, AJUSTES];
+export const BOTTOM_NAV_RIGHT: readonly NavItem[] = [PERSONAS, { ...TU_TURNO, label: 'Bandeja' }];
+/** Phone top bar, right side. */
+export const TOP_NAV: readonly NavItem[] = [NOTIFICACIONES, CALENDARIO, AJUSTES];
 
 const ART_CREDIT_URL = 'https://limezu.itch.io/moderninteriors';
 
@@ -85,8 +92,9 @@ interface ShellState {
 const ShellContext = createContext<ShellState>({ back: null, setBack: () => {} });
 
 /**
- * On mobile, detail views replace the logo with «← {label}». /calendario/pieza/:id and
- * /personas/:id get one by default; call this to point it somewhere else (e.g. the piece's day).
+ * On mobile, detail views replace the logo with «‹ {label}». /calendario/pieza/:id and /personas/:id get one by
+ * default; call this to point it somewhere else (e.g. the piece's day). It is the fallback: when the view was opened
+ * from inside the app, the link goes back there and names it (components/ui/BackLink).
  */
 export function useTopBarBack(back: TopBarBack | null) {
   const { setBack } = useContext(ShellContext);
@@ -102,18 +110,6 @@ function defaultBack(pathname: string): TopBarBack | null {
   if (matchPath('/calendario/pieza/:pieceId', pathname)) return { to: '/calendario', label: 'Calendario' };
   if (matchPath('/personas/:contactId', pathname)) return { to: '/personas', label: 'Personas' };
   return null;
-}
-
-/** Scroll to the top on a new view, or to the #anchor when there is one. */
-function useScrollOnNavigate() {
-  const { pathname, hash } = useLocation();
-  useEffect(() => {
-    if (hash) {
-      document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.({ block: 'start' });
-      return;
-    }
-    window.scrollTo?.(0, 0);
-  }, [pathname, hash]);
 }
 
 // ---------------------------------------------------------------- banners
@@ -164,9 +160,11 @@ export function PauseBanner() {
   return null;
 }
 
+/** Offline, or opened without the server confirming the session yet (it is asked again every 15 s). */
 export function OfflineStrip() {
   const online = useOnline();
-  if (online) return null;
+  const session = useSession();
+  if (online && !sessionUnconfirmed(session.data)) return null;
   return (
     <p className="offlinestrip" role="status">
       Sin conexión. Mostrando lo último que cargó.
@@ -280,10 +278,7 @@ function TopBar({ turn, back }: { turn: TurnCount; back: TopBarBack | null }) {
   return (
     <header className="topbar">
       {back ? (
-        <Link to={back.to} className="topbar-back">
-          <IconChevronLeft size={20} />
-          {back.label}
-        </Link>
+        <BackLink fallback={back} className="topbar-back" />
       ) : (
         <Link to="/" className="topbar-brand" aria-label="0ff1ce, ir a la Oficina">
           <img src="/brand/firma-horizontal.svg" alt="0ff1ce" width={92} height={28} />
@@ -304,27 +299,28 @@ function TopBar({ turn, back }: { turn: TurnCount; back: TopBarBack | null }) {
   );
 }
 
-function BottomLink({ item }: { item: NavItem }) {
+function BottomLink({ item, turn }: { item: NavItem; turn: TurnCount }) {
   const Icon = item.icon;
   return (
-    <NavLink to={item.to} end={item.end}>
+    <NavLink to={item.to} end={item.end} aria-label={navLabel(item, turn)}>
       <span className="navpill" aria-hidden="true">
         <Icon />
+        <NavBadge item={item} turn={turn} />
       </span>
       <span className="navlabel">{item.label}</span>
     </NavLink>
   );
 }
 
-function BottomNav() {
+function BottomNav({ turn }: { turn: TurnCount }) {
   return (
     <nav className="bottomnav" aria-label="Secciones">
       {BOTTOM_NAV_LEFT.map((item) => (
-        <BottomLink key={item.to} item={item} />
+        <BottomLink key={item.to} item={item} turn={turn} />
       ))}
       <CaptureButton />
       {BOTTOM_NAV_RIGHT.map((item) => (
-        <BottomLink key={item.to} item={item} />
+        <BottomLink key={item.to} item={item} turn={turn} />
       ))}
     </nav>
   );
@@ -342,7 +338,9 @@ function Shell() {
   const location = useLocation();
   const { back } = useContext(ShellContext);
   const turn = useTurnCount();
-  useScrollOnNavigate();
+  const session = useSession();
+  useScrollMemory();
+  usePushBridge(Boolean(session.data?.user));
   const topBack = back ?? defaultBack(location.pathname);
 
   return (
@@ -356,12 +354,17 @@ function Shell() {
           <TopBar turn={turn} back={topBack} />
           <PauseBanner />
           <OfflineStrip />
+          <PullToRefresh />
         </div>
         <main id="contenido" className="shell-content" tabIndex={-1}>
+          <div className="shell-notes">
+            <InstallHint />
+            <PushPrompt />
+          </div>
           <Outlet />
         </main>
       </div>
-      <BottomNav />
+      <BottomNav turn={turn} />
       <CaptureSheetHost />
       <span id={EXTERNAL_HINT_ID} hidden>
         Se abre en otra pestaña
