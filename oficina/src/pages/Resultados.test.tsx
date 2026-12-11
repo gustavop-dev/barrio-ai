@@ -1,8 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { MOTION_OK } from '../components/ui';
+import { TOUCH } from '../lib/media';
 import { fakeServer } from '../test/fakeServer';
 import { kpi, negocioOn, resultadosFixture } from '../test/fixtures/resultados';
+import { PHONE_MEDIA, stubMedia } from '../test/media';
 import { renderAt } from '../test/render';
 import { dataUntil, Resultados } from './Resultados';
 import { sortPosts } from './resultados/PostsTable';
@@ -245,6 +248,120 @@ describe('Resultados', () => {
     expect(screen.getByText('Tasa de aceptación')).toBeInTheDocument();
     expect(screen.getByText('Gasto de IA')).toBeInTheDocument();
     window.removeEventListener('error', quiet);
+  });
+});
+
+describe('Resultados › Panorama on the phone and with motion', () => {
+  const withPiece = [...routes, { path: '/calendario/pieza/:id', element: <p>Pieza abierta</p> }];
+
+  it('on the phone «Periodo» is a segmented control, «Modalidad» stays a select', async () => {
+    stubMedia(PHONE_MEDIA);
+    const server = fakeServer({ 'GET /api/v1/resultados': { body: resultadosFixture() } });
+    const user = userEvent.setup();
+    renderAt('/resultados', routes);
+    await screen.findByText(/Periodo en curso/);
+    const period = within(screen.getByRole('group', { name: 'Periodo' }));
+    expect(period.getAllByRole('button').map((button) => button.textContent)).toEqual(['7 días', '28 días', '90 días']);
+    expect(period.getByRole('button', { name: '28 días' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Modalidad')).toHaveValue('todo');
+
+    await user.click(period.getByRole('button', { name: '7 días' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/resultados?dias=7'));
+    await waitFor(() => expect(server.find('GET', '/api/v1/resultados').at(-1)!.search.get('dias')).toBe('7'));
+    expect(period.getByRole('button', { name: '7 días' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('on the phone ⓘ opens the definition in a bottom sheet instead of unfolding it', async () => {
+    stubMedia(PHONE_MEDIA);
+    fakeServer({ 'GET /api/v1/resultados': { body: resultadosFixture() } });
+    const user = userEvent.setup();
+    renderAt('/resultados', routes);
+    const rate = (await screen.findByText('Tasa de aceptación')).closest('.kpi') as HTMLElement;
+    const info = within(rate).getByRole('button', { name: 'Definición de Tasa de aceptación' });
+    expect(info).toHaveAttribute('aria-haspopup', 'dialog');
+    expect(info).not.toHaveAttribute('aria-expanded');
+    await user.click(info);
+    const sheet = within(screen.getByRole('dialog', { name: 'Tasa de aceptación' }));
+    expect(sheet.getByText('Fórmula: conectados / (conectados + cerrados) × 100')).toBeInTheDocument();
+    expect(within(rate).queryByText(/Fórmula:/)).not.toBeInTheDocument();
+    await user.click(sheet.getByRole('button', { name: 'Cerrar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // The same in the team's stats.
+    await user.click(screen.getByRole('button', { name: 'Definición de Red' }));
+    expect(within(screen.getByRole('dialog', { name: 'Red' })).getByText(/Seguidos: Definición de prueba/)).toBeInTheDocument();
+  });
+
+  it('with a finger, a tap on a bar says its impressions and a second tap opens the piece', async () => {
+    stubMedia([...PHONE_MEDIA, TOUCH]);
+    fakeServer({ 'GET /api/v1/resultados': { body: resultadosFixture() } });
+    const user = userEvent.setup();
+    renderAt('/resultados', withPiece);
+    const bar = await screen.findByRole('button', { name: 'Post 1, 2 nov: 1.840 impresiones' });
+    expect(screen.queryByRole('link', { name: 'Post 1, 2 nov: 1.840 impresiones' })).not.toBeInTheDocument();
+    expect(screen.getByText('La línea es la mediana de las 4 semanas anteriores (1.250). Toca una barra para ver sus impresiones y otra vez para abrir la pieza.')).toBeInTheDocument();
+    expect(bar).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(bar);
+    expect(bar).toHaveAttribute('aria-pressed', 'true');
+    const readout = screen.getByText('Post 1, 2 nov: 1.840 impresiones', { selector: '.res-chart-readout span' }).parentElement as HTMLElement;
+    expect(within(readout).getByRole('link', { name: 'Abrir la pieza' })).toHaveAttribute('href', '/calendario/pieza/p-1');
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/resultados$/);
+
+    // Another bar moves the readout; a second tap on it opens its piece.
+    const second = screen.getByRole('button', { name: 'Post 2, 5 nov: 960 impresiones a las 24 h' });
+    await user.click(second);
+    expect(bar).toHaveAttribute('aria-pressed', 'false');
+    expect(readout).toHaveTextContent('Post 2, 5 nov: 960 impresiones a las 24 h');
+    await user.click(second);
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/calendario/pieza/p-2'));
+  });
+
+  it('shows the average engagement per post type with its posts and impressions, and hides it without types', async () => {
+    fakeServer({ 'GET /api/v1/resultados': { body: resultadosFixture() } });
+    renderAt('/resultados', routes);
+    const types = within(await screen.findByRole('list', { name: 'Interacción media por tipo de post' }));
+    const rows = types.getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Crecimiento · 2 posts · 1.400 impresiones2,9 %');
+    expect(rows[1]).toHaveTextContent('Autoridad · 1 post · 960 impresiones3,4 %');
+    expect(screen.getByRole('button', { name: 'Definición de Interacción media por tipo de post' })).toBeInTheDocument();
+  });
+
+  it('shows no chart per post type while no post carries a type', async () => {
+    const base = resultadosFixture();
+    fakeServer({ 'GET /api/v1/resultados': { body: { ...base, contenido: { ...base.contenido, by_type: { ...base.contenido.by_type!, items: [] } } } } });
+    renderAt('/resultados', routes);
+    await screen.findByRole('list', { name: 'Interacción media por pilar' });
+    expect(screen.queryByText('Interacción media por tipo de post')).not.toBeInTheDocument();
+  });
+
+  it('counts the figures up and grows the bars once, then leaves the exact figure', async () => {
+    stubMedia([MOTION_OK]);
+    fakeServer({ 'GET /api/v1/resultados': { body: resultadosFixture() } });
+    renderAt('/resultados', routes);
+    const rate = (await screen.findByText('Tasa de aceptación')).closest('.kpi') as HTMLElement;
+    const value = rate.querySelector('.kpi-value') as HTMLElement;
+    // While it counts, screen readers only get the final figure.
+    expect(value.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    expect(within(value).getByText('41 %')).toHaveClass('vh');
+    await waitFor(() => expect(value.querySelector('[aria-hidden="true"]')).toBeNull());
+    expect(value).toHaveTextContent(/^41 %$/);
+
+    const pillars = screen.getByRole('list', { name: 'Interacción media por pilar' }).closest('.res-card') as HTMLElement;
+    expect(pillars).toHaveClass('res-motion', 'is-shown');
+    expect(pillars.querySelector('.funnel-step')).toHaveStyle({ '--i': '0' });
+  });
+
+  it('without motion, the figures and the bars are simply there', async () => {
+    stubMedia(['(prefers-reduced-motion: reduce)']);
+    fakeServer({ 'GET /api/v1/resultados': { body: resultadosFixture() } });
+    renderAt('/resultados', routes);
+    const rate = (await screen.findByText('Tasa de aceptación')).closest('.kpi') as HTMLElement;
+    expect(rate.querySelector('.kpi-value')).toHaveTextContent(/^41 %$/);
+    expect(rate.querySelector('[aria-hidden="true"].countup, .countup')).toBeNull();
+    const pillars = screen.getByRole('list', { name: 'Interacción media por pilar' }).closest('.res-card') as HTMLElement;
+    expect(pillars).not.toHaveClass('res-motion');
   });
 });
 
