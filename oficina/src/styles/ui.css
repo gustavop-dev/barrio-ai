@@ -727,6 +727,17 @@ button.resume:disabled {
   flex-direction: column;
   gap: 4px;
 }
+/* The definition in a bottom sheet on the phone (Definition.tsx). */
+.definition-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.definition-sheet .definition-formula {
+  color: var(--color-tinta-suave);
+}
 .kpi-value {
   font-size: 32px;
   line-height: 40px;

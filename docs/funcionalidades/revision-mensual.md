@@ -2,7 +2,7 @@
 
 El primer lunes de cada mes, el analista de resultados revisa el mes que terminó contra el anterior y, solo si los datos lo respaldan, propone a Gustavo como mucho tres cambios de estrategia. Cada cambio cita la cifra que lo sostiene y frente a qué se compara, dice qué debería mejorar y con qué métrica se medirá. Gustavo aprueba, edita o rechaza cada uno por separado; solo lo aprobado entra en la orientación del equipo y se puede revertir. El resumen semanal solo observa: este es el único sitio donde se propone cambiar la estrategia.
 
-- **Código:** `agentes-linkedin/infra/src/team_backend/revision_mensual.py` (`stats`, `validate`, `run`, `queue`, `generate`, `approve`, `reject`, `revert`, `mark_seen`, `cards`, `overview`, `history`), `revision_views.py`, `rediseno_views.TuTurno` (tarea `estrategia`), `autopiloto._monthly_review`, modelos `MonthlyReview` y `StrategyChange` (migración `0043_revision_mensual`). Interfaz en la app móvil: `movil/src/resultados/RevisionMensual.tsx` y `movil/src/turno/` (la PWA aún no la muestra).
+- **Código:** `agentes-linkedin/infra/src/team_backend/revision_mensual.py` (`stats`, `validate`, `run`, `queue`, `generate`, `approve`, `reject`, `revert`, `mark_seen`, `cards`, `overview`, `history`), `revision_views.py`, `rediseno_views.TuTurno` (tarea `estrategia`), `autopiloto._monthly_review`, modelos `MonthlyReview` y `StrategyChange` (migración `0043_revision_mensual`). Interfaz en la app móvil: `movil/src/resultados/RevisionMensual.tsx` y `movil/src/turno/`; en la PWA: `oficina/src/pages/resultados/RevisionMensual.tsx` (pestaña «Revisión mensual» de Resultados y su resumen en «Panorama») y `oficina/src/pages/turno/`. Textos y reglas comunes en `compartido/src/logic/revisionMensual.ts`.
 - **Documentación:** este documento; ciclo `revision_mensual` y arista `cambio_de_estrategia` en [`grafo.yaml`](../../agentes-linkedin/equipos/grafo.yaml).
 - **Entorno de prueba:** Claude parcheado, como en `tests/test_revision_mensual.py`.
 - **Por miembro (organizaciones, fase 4):** una revisión por miembro y mes, con sus posts y su audiencia; los cambios que aprueba van a su orientación. El embudo de oportunidades y la cobertura de la analítica siguen siendo de la organización. Ver [ORG-18](organizaciones.md#org-18).
@@ -15,10 +15,10 @@ El primer lunes de cada mes, el analista de resultados revisa el mes que termin�
 | [MEN-02](#men-02) | Cifras del mes y del anterior, solo de la base | backend | funciona |
 | [MEN-03](#men-03) | De cero a tres cambios, cada uno con su evidencia | backend | funciona |
 | [MEN-04](#men-04) | Validador: cifras, métricas, rechazados y compuertas | backend | funciona |
-| [MEN-05](#men-05) | Cada cambio en Tu turno: aprobar, editar o rechazar | backend · app móvil | implementado |
+| [MEN-05](#men-05) | Cada cambio en Tu turno: aprobar, editar o rechazar | backend · app móvil · PWA | implementado |
 | [MEN-06](#men-06) | La orientación cambia por el camino de siempre y se revierte | backend | funciona |
 | [MEN-07](#men-07) | Qué pasó con los cambios del mes anterior | backend | funciona |
-| [MEN-08](#men-08) | Informe en Resultados, «Generar ahora» y aviso | backend · app móvil | implementado |
+| [MEN-08](#men-08) | Informe en Resultados, «Generar ahora» y aviso | backend · app móvil · PWA | implementado |
 | [MEN-09](#men-09) | Presupuesto mensual propio | backend | funciona |
 
 ---
@@ -135,8 +135,8 @@ El primer lunes de cada mes, el analista de resultados revisa el mes que termin�
   1. **Dado** `GET /api/v1/resultados/revision-mensual`, **cuando** se lee, **entonces** trae `latest` (con sus cambios y sus endpoints), `pending`, `previous` y `generate` (`available`, `reason`, `estimated_usd`, `max_usd`, `last_error`, `automatic_at`).
   2. **Dado** `POST …/generar` desde una sesión humana, **cuando** el mes pasado no tiene revisión y no hay otra en curso, **entonces** 202 con el trabajo; con el mismo `request_id`, 200 y el mismo trabajo; si no, 409.
   3. **Dado** la revisión guardada, **cuando** termina, **entonces** hay un aviso «Revisión de <mes> de <año>» en la capa «tuyo» con enlace a `/resultados#revision-mensual`, el titular y cuántos cambios esperan decisión.
-- **Brechas código/docs:** la oficina y la app no muestran aún el bloque de la revisión.
-- **Cobertura QA:** `ApiTests`, `RunTests` (pendiente de CI)
+- **Brechas código/docs:** la app y la PWA lo muestran en Resultados › «Revisión mensual» (`?pestana=mensual`; el enlace `/resultados#revision-mensual` abre esa pestaña), con un resumen en «Panorama» y el número de cambios por decidir en la pestaña. Cada cambio se decide ahí como en Tu turno (mismos textos, 600 caracteres, misma hoja de confirmación), y uno aprobado se revierte tras confirmarlo. «Generar ahora» pide confirmación con su coste y envía una sola petición por confirmación con su `request_id`. El estado sigue «parcial» hasta que CI cubra las decisiones.
+- **Cobertura QA:** `ApiTests`, `RunTests` (pendiente de CI) · interfaz: `movil/src/resultados/RevisionMensual.test.tsx`, `oficina/src/pages/resultados/RevisionMensual.test.tsx` (pendiente de CI)
 
 ### MEN-09 · Presupuesto mensual propio <a id="men-09"></a>
 

@@ -390,6 +390,9 @@ export interface ImpressionsView {
   referenceHeight: number | null;
   bars: ImpressionBar[];
   anyFallback: boolean;
+  /** What the dashed line is: «La línea es la mediana de las 4 semanas anteriores (1.250).», or that there is none. */
+  median: string;
+  /** `median` and «Toca una barra para ver la pieza.» */
   caption: string;
 }
 
@@ -410,16 +413,15 @@ export function impressionsChart(chart: Contenido['chart'], cut: Cut): Impressio
       label: `Post ${index + 1}, ${shortDate(bar.date)}: ${value === null ? 'sin dato' : `${formatNumber(value)} impresiones`}${bar.fallback ? ' a las 24 h' : ''}`,
     };
   });
+  const median = reference !== null ? `La línea es la mediana de las 4 semanas anteriores (${formatNumber(reference)}).` : 'Aún no hay mediana de las 4 semanas anteriores.';
   return {
     title: cut === '24h' ? 'Impresiones por post a las 24 h' : 'Impresiones por post a los 7 días',
     reference,
     referenceHeight: reference === null ? null : (reference / max) * 100,
     bars,
     anyFallback: bars.some((bar) => bar.fallback),
-    caption:
-      reference !== null
-        ? `La línea es la mediana de las 4 semanas anteriores (${formatNumber(reference)}). Toca una barra para ver la pieza.`
-        : 'Aún no hay mediana de las 4 semanas anteriores. Toca una barra para ver la pieza.',
+    median,
+    caption: `${median} Toca una barra para ver la pieza.`,
   };
 }
 

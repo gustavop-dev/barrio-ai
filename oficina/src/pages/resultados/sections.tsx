@@ -18,11 +18,12 @@ import {
   teamCount,
   withPeriod,
 } from '../../../../compartido/src/logic/resultados';
+import { GASP_LABEL } from '../../api/estrategia';
 import type { Kpi, Resultados } from '../../api/types';
-import { Avatar, Button, EmptyState, ErrorRetry, Funnel, KpiCard, LabelChip } from '../../components/ui';
+import { Avatar, Button, EmptyState, ErrorRetry, Funnel, KpiCard, LabelChip, useDefinition } from '../../components/ui';
 import { formatNumber, formatPct } from '../../lib/format';
 import { MODALITY_SHORT } from '../personas/labels';
-import { BarList, ChartCard, ImpressionsChart, InfoToggle, ModalitySplit } from './charts';
+import { BarList, ChartCard, ImpressionsChart, ModalitySplit } from './charts';
 import { pillarLabel, PostsTable } from './PostsTable';
 import { readNegocio, type NegocioOn } from './types';
 
@@ -196,12 +197,18 @@ export function Gente({ data }: { data: Resultados['audiencia'] }) {
 
 // ---------------------------------------------------------------- 3 · contenido
 
+/** «· 2 posts · 1.400 impresiones» after a GASP type (as the app). */
+function typeSub(item: { posts: number; median_impressions: number | null }): string {
+  return `· ${postsCount(item.posts)}${item.median_impressions !== null ? ` · ${formatNumber(item.median_impressions)} impresiones` : ''}`;
+}
+
 export function Contenido({ data }: { data: Resultados['contenido'] }) {
   const kpis = data.kpis;
   const cut = contenidoCut(data);
   const best = data.best_post;
   // Highest engagement first; pillars without data last.
   const pillars = sortPillars(data.by_pillar?.items);
+  const types = data.by_type?.items ?? [];
   return (
     <div className="res-stack">
       <div className="kpi-grid">
@@ -245,6 +252,25 @@ export function Contenido({ data }: { data: Resultados['contenido'] }) {
             <p className="res-muted">Sin posts con corte en el periodo.</p>
           )}
         </ChartCard>
+        {types.length ? (
+          // The weekly GASP strategy (estrategia.py): hidden until a post of the period carries a type.
+          <ChartCard title="Interacción media por tipo de post" formula={data.by_type?.formula}>
+            <BarList
+              label="Interacción media por tipo de post"
+              items={types.map((item) => ({
+                key: item.type,
+                label: (
+                  <>
+                    {GASP_LABEL[item.type] ?? item.type}
+                    <span className="res-muted"> {typeSub(item)}</span>
+                  </>
+                ),
+                value: item.value,
+                display: item.value === null ? undefined : formatPct(item.value),
+              }))}
+            />
+          </ChartCard>
+        ) : null}
       </div>
       <div className="res-subsection">
         <h3 className="res-card-title">Posts del periodo</h3>
@@ -280,12 +306,14 @@ function Definitions({ items }: { items: [string, Kpi | undefined][] }) {
 }
 
 function Stat({ label, definition, children }: { label: string; definition?: ReactNode; children: ReactNode }) {
+  const info = useDefinition({ label, definition, className: 'res-info' });
   return (
     <div className="res-stat">
       <div className="res-card-head">
         <p className="res-muted">{label}</p>
-        <InfoToggle label={label} definition={definition} />
+        {info.button}
       </div>
+      {info.panel}
       <p className="res-stat-value">{children}</p>
     </div>
   );
