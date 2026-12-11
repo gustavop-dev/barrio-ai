@@ -40,13 +40,15 @@ La bandeja de lo que viene o ya pasó y no le pide nada a Gustavo: la próxima p
 - **Dónde:** PWA · app · backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** ve solo lo nuevo y lo marca como leído, una por una o todo de golpe.
-- **Código:** `GET /api/v1/notificaciones?filtro=sin_leer`, `POST /api/v1/notificaciones/leer`; `useMarkNotificacionesRead` (actualización optimista).
+- **Código:** `GET /api/v1/notificaciones?filtro=sin_leer`, `POST /api/v1/notificaciones/leer`; `useMarkNotificacionesRead` (actualización optimista); PWA `oficina/src/pages/Notificaciones.tsx`; app `movil/src/notificaciones/NotificacionesScreen.tsx`.
 - **Criterios de aceptación:**
   1. **Dado** el chip «Sin leer», **cuando** lo elige, **entonces** solo aparecen las no leídas.
   2. **Dado** «Marcar todo como leído», **cuando** lo pulsa, **entonces** se envía `{todas: true}`, todas pierden «Nueva» al momento y la respuesta trae `unread: 0`.
   3. **Dado** una notificación no leída con enlace, **cuando** la abre, **entonces** se marca como leída (`{ids: [id]}`).
   4. **Dado** que marcar como leído falla, **cuando** vuelve el error, **entonces** las etiquetas «Nueva» vuelven y se ve «No se pudo marcar como leído».
   5. **Dado** un cuerpo sin `ids` ni `todas: true`, **cuando** se envía, **entonces** la API responde 400 «Envía ids o todas: true».
+  6. **Dado** el filtro, **cuando** lo abre, **entonces** tiene seis vistas: Todas, Sin leer, Próximo, Hoy, Ayer y Anteriores (`compartido/src/logic/notificaciones.ts`, `NOTIFICATION_VIEWS`). Solo «Sin leer» pregunta al servidor; las otras cuatro muestran su sección de lo que ya llegó. Vacía, una sección dice «Nada en «Hoy».» (o la que sea). En la app y en la PWA en el teléfono (menos de 900 px) es un desplegable («Filtrar notificaciones»); en el escritorio de la PWA, seis chips.
+  7. **Dado** el teléfono (app, o PWA con menos de 900 px), **cuando** se pinta una fila, **entonces** el título ocupa hasta 2 líneas y el detalle 1; una fila sin enlace se despliega al tocarla con todo su texto (y se marca leída), y se recoge con otro toque.
 - **Brechas código/docs:** —
 - **Cobertura QA:** E2E `06-notificaciones` (criterios 1 a 3), `06-notificaciones-destinos` (3) y `06-notificaciones-estados` (4: «No se pudo marcar como leído» y vuelven las «Nueva»). El 5, backend.
 

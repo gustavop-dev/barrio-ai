@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import type { TuTurno, TurnoCard, TurnoRecent } from '../../api/types';
 import { IconChevronDown } from '../../components/icons';
-import { Badge, EmptyState, ErrorRetry, Section, Skeleton } from '../../components/ui';
+import { Badge, ButtonLink, EmptyState, ErrorRetry, Section, Skeleton } from '../../components/ui';
+import { TurnoExitsContext, type CardExit, type PendingCards, type TurnoExits } from './exits';
 import { activeCards, agoText, dayAndTime, doneTodaySentence, groupByPriority, longDate, PRIORITY_LABEL, splitLater, toAgent, type PriorityGroup } from './model';
 import { TurnoCardView } from './TurnoCardView';
 import { useSeenCards } from './useSeenCards';
@@ -113,14 +114,30 @@ function NothingPending({ data }: { data: TuTurno }) {
   const sentence = doneTodaySentence(data.summary?.done_today);
   const next = data.summary?.next_piece;
   return (
-    <EmptyState title="Nada depende de ti hoy" action={<Link to="/calendario">Ver el Calendario</Link>}>
+    <EmptyState
+      title="Nada depende de ti hoy"
+      action={
+        <ButtonLink to="/calendario" variant="ghost">
+          Ver el Calendario
+        </ButtonLink>
+      }
+    >
       {sentence ? <p>{sentence}</p> : null}
       {next ? <p>La próxima pieza sale {dayAndTime(next.scheduled_for)}.</p> : null}
     </EmptyState>
   );
 }
 
-function Groups({ groups, fresh }: { groups: PriorityGroup[]; fresh: ReadonlySet<string> }) {
+/** A card on its way out: «Más tarde» slides it away, then it collapses and the list closes the gap (exits.ts). */
+function ExitRow({ exit, children }: { exit: CardExit | undefined; children: ReactNode }) {
+  return (
+    <div className="turno-exit" data-phase={exit?.phase} data-kind={exit?.kind} data-lead={exit?.lead}>
+      <div className="turno-exit-inner">{children}</div>
+    </div>
+  );
+}
+
+function Groups({ groups, fresh, exits }: { groups: PriorityGroup[]; fresh: ReadonlySet<string>; exits: Record<string, CardExit> }) {
   const observe = useSeenCards();
   return (
     <>
@@ -136,7 +153,9 @@ function Groups({ groups, fresh }: { groups: PriorityGroup[]; fresh: ReadonlySet
           }
         >
           {group.cards.map((card) => (
-            <TurnoCardView key={card.id} card={card} priority={group.priority} isNew={card.state === 'nueva' || fresh.has(card.id)} observe={observe} />
+            <ExitRow key={card.id} exit={exits[card.id]}>
+              <TurnoCardView card={card} priority={group.priority} isNew={card.state === 'nueva' || fresh.has(card.id)} observe={observe} exit={exits[card.id]} />
+            </ExitRow>
           ))}
         </Section>
       ))}
@@ -144,8 +163,16 @@ function Groups({ groups, fresh }: { groups: PriorityGroup[]; fresh: ReadonlySet
   );
 }
 
+export interface PendienteProps {
+  query: { data: TuTurno | undefined; isPending: boolean; error: unknown; refetch: () => unknown };
+  /** What the list draws: GET /tu-turno, held while a card is on its way out (useTurnoExits). */
+  cards: PendingCards;
+  exits: Record<string, CardExit>;
+  api: TurnoExits;
+}
+
 /** Pendiente: cards by priority, the expired ones in a neutral tone, then the folds. */
-export function Pendiente({ query }: { query: { data: TuTurno | undefined; isPending: boolean; error: unknown; refetch: () => unknown } }) {
+export function Pendiente({ query, cards, exits, api }: PendienteProps) {
   const view = pendingView(query.data);
   const fresh = useFreshIds(view.cards);
   useScrollToCard(Boolean(query.data));
@@ -153,20 +180,24 @@ export function Pendiente({ query }: { query: { data: TuTurno | undefined; isPen
   if (query.isPending) return <Skeleton variant="card" count={3} label="Cargando lo que depende de ti…" />;
   if (!query.data) return <ErrorRetry error={query.error} onRetry={() => void query.refetch()} />;
 
-  const nothing = view.groups.length === 0;
+  const nothing = cards.groups.length === 0;
   const quiet = nothing && !view.postponed.length && !view.recent.length;
   return (
-    <div className="turno-groups">
-      {query.error ? <ErrorRetry error={query.error} onRetry={() => void query.refetch()} title="No se pudo actualizar" /> : null}
-      {nothing ? <NothingPending data={query.data} /> : <Groups groups={view.groups} fresh={fresh} />}
-      {view.expired.length ? (
-        <Section id="turno-caducadas" label={`Ya no es urgente · ${view.expired.length}`}>
-          {view.expired.map((card) => (
-            <TurnoCardView key={card.id} card={card} priority={null} isNew={false} />
-          ))}
-        </Section>
-      ) : null}
-      {quiet ? null : <Folds postponed={view.postponed} recent={view.recent} />}
-    </div>
+    <TurnoExitsContext.Provider value={api}>
+      <div className="turno-groups">
+        {query.error ? <ErrorRetry error={query.error} onRetry={() => void query.refetch()} title="No se pudo actualizar" /> : null}
+        {nothing ? <NothingPending data={query.data} /> : <Groups groups={cards.groups} fresh={fresh} exits={exits} />}
+        {cards.expired.length ? (
+          <Section id="turno-caducadas" label={`Ya no es urgente · ${cards.expired.length}`}>
+            {cards.expired.map((card) => (
+              <ExitRow key={card.id} exit={exits[card.id]}>
+                <TurnoCardView card={card} priority={null} isNew={false} exit={exits[card.id]} />
+              </ExitRow>
+            ))}
+          </Section>
+        ) : null}
+        {quiet ? null : <Folds postponed={view.postponed} recent={view.recent} />}
+      </div>
+    </TurnoExitsContext.Provider>
   );
 }

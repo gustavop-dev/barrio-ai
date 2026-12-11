@@ -40,7 +40,7 @@ Con un gesto, Gustavo le manda al equipo una nota de voz, fotos y una nota escri
 - **Código:** PWA `capture/CaptureButton.tsx` (móvil) y el botón «Capturar» de la barra lateral (escritorio); app `movil/src/capture/CaptureButton.tsx`.
 - **Criterios de aceptación:**
   1. **Dado** el botón aguamarina en el centro de la barra inferior, **cuando** lo toca (menos de 220 ms), **entonces** se abre la hoja «Para el equipo» con «Grabar un audio», «Añadir una imagen» («Tomar foto», «Galería»), «Nota para el equipo (opcional)», «Para qué es (opcional)» y «Guardar y enviar al equipo».
-  2. **Dado** que nunca usó el botón, **cuando** ve la barra, **entonces** aparece la pista «Mantén oprimido para grabar. Toca para foto o nota.»; tras el primer uso no vuelve a salir. En la app la pista se va sola a los 4 s y se quita deslizándola de lado; si la desliza, no vuelve (`movil/src/components/Hint.tsx`).
+  2. **Dado** que nunca usó el botón, **cuando** ve la barra, **entonces** aparece la pista «Mantén oprimido para grabar. Toca para foto o nota.»; tras el primer uso no vuelve a salir. En la app la pista se va sola a los 4 s y se quita deslizándola de lado; si la desliza, no vuelve (`movil/src/components/Hint.tsx`). En la PWA también se va sola a los 4 s (vuelve en la próxima visita hasta que use el botón) y un toque sobre ella la quita para siempre, sin abrir la hoja.
   3. **Dado** la PWA en escritorio, **cuando** pulsa «Capturar» en la barra lateral, **entonces** se abre la misma hoja (en escritorio no hay mantener para grabar).
   4. **Dado** una vista de detalle en la app (pieza o persona), **cuando** se muestra, **entonces** la barra inferior y el botón de captura no aparecen.
 - **Brechas código/docs:** —
@@ -51,7 +51,7 @@ Con un gesto, Gustavo le manda al equipo una nota de voz, fotos y una nota escri
 - **Dónde:** PWA · app
 - **Estado:** funciona
 - **Qué hace para Gustavo:** mantiene el botón para grabar; desliza hacia arriba para seguir grabando sin el dedo, a la izquierda para descartar, o suelta para revisar el audio antes de enviarlo.
-- **Código:** PWA `CaptureButton.tsx` (umbrales en `:19-24`); app `CaptureButton.tsx`, `hold.ts`, tokens `theme/motion.ts` (`holdDelayMs 220`, `minHoldMs 600`, `lockDistance 64`, `discardDistance 110`).
+- **Código:** PWA `CaptureButton.tsx`, `hold.ts` (los mismos umbrales y proporciones que la app); app `CaptureButton.tsx`, `hold.ts`, tokens `theme/motion.ts` (`holdDelayMs 220`, `minHoldMs 600`, `lockDistance 64`, `discardDistance 110`).
 - **Criterios de aceptación:**
   1. **Dado** el micrófono permitido, **cuando** mantiene el botón 220 ms o más, **entonces** empieza a grabar y ve el tiempo, la onda, «Desliza hacia arriba para bloquear» y «‹ Desliza para cancelar».
   2. **Dado** que graba, **cuando** desliza 64 px hacia arriba, **entonces** la grabación sigue dentro de la hoja con «Grabando · bloqueado» y los botones «Descartar», «Pausar»/«Seguir» y «Terminar».
@@ -59,6 +59,7 @@ Con un gesto, Gustavo le manda al equipo una nota de voz, fotos y una nota escri
   4. **Dado** que graba, **cuando** suelta sin bloquear, **entonces** la hoja se abre con el audio terminado; nunca se envía solo.
   5. **Dado** que suelta antes de 600 ms desde que pulsó, **cuando** termina el gesto, **entonces** cuenta como un toque y no se graba nada.
   6. **Dado** 30 minutos de grabación, **cuando** se alcanzan, **entonces** la grabación se detiene sola y queda en la hoja.
+  7. **Dado** que graba, **cuando** mueve el dedo, **entonces** el botón lo sigue al 60 % hacia arriba y a la izquierda; subir oscurece la pantalla (hasta la mitad del velo), acerca el candado, que se ve más y se engancha cerca del punto de bloqueo; ir a la izquierda apaga el candado y la franja y abre una papelera cuya tapa se levanta. La PWA lo hace sin la coreografía completa de la app (el candado que se cierra, el botón que cae en la papelera).
 - **Brechas código/docs:** —
 - **Cobertura QA:** E2E `05-captura` (criterio 4: mantener el botón abre la hoja con el audio listo; grabar, descartar y terminar desde la hoja). Bloquear, deslizar para descartar y «Recuperar» necesitan el dedo quieto en pantalla mientras se mueve, que Maestro no hace: pruebas de Jest (`capture.test.tsx`) y el video del flujo.
 
@@ -117,10 +118,10 @@ Con un gesto, Gustavo le manda al equipo una nota de voz, fotos y una nota escri
 ### CAP-06 · Mensaje claro cuando un envío falla <a id="cap-06"></a>
 
 - **Dónde:** PWA · app
-- **Estado:** parcial
+- **Estado:** funciona
 - **Qué hace para Gustavo:** si algo sale mal al enviar, lo ve al momento, en español, sabe qué hacer y no pierde lo que grabó o escribió.
-- **Código:** app `CaptureSheet.tsx` (`SendError`: el motivo, «Tu audio, tus fotos y tu nota siguen aquí. Puedes reintentar.» y «Reintentar», justo encima del botón de enviar), `sendError.ts` (`describeSendError`), `movil/src/api/multipart.ts` (`UploadNetworkError`); PWA `oficina/src/capture/CaptureSheet.tsx`; común `compartido/src/api/errors.ts` (`errorMessage`).
-- **Lo que falta:** la app cumple los criterios desde el PR #43 (con sus propios títulos: sin conexión, «No hay conexión con el servidor» y «El envío no salió del teléfono. Comprueba tu red y vuelve a intentarlo.»; el 409, «No se puede enviar así ahora»). En la PWA falta el 7: no hay «Reintentar», se vuelve a pulsar «Guardar y enviar al equipo».
+- **Código:** app `CaptureSheet.tsx` (`SendError`: el motivo, «Tu audio, tus fotos y tu nota siguen aquí. Puedes reintentar.» y «Reintentar», justo encima del botón de enviar), `sendError.ts` (`describeSendError`), `movil/src/api/multipart.ts` (`UploadNetworkError`); PWA `oficina/src/capture/CaptureSheet.tsx` (el mismo `SendError`); común `compartido/src/logic/sendError.ts` (`describeSendError`, la app lo envuelve en `movil/src/capture/sendError.ts`) y `compartido/src/api/errors.ts` (`errorMessage`).
+- **Antes faltaba:** en la PWA no había «Reintentar» (el 7) ni títulos por caso. Desde la fase 2 de la PWA en el iPhone la PWA usa el mismo `SendError` que la app: las reglas y los textos están en `compartido/src/logic/sendError.ts` (`describeSendError`, `DRAFT_KEPT`); cada app dice cómo reconoce un archivo que no pudo leer y un envío sin red (la PWA: `NotReadableError` y `navigator.onLine`).
 - **Criterios de aceptación:**
   1. **Dado** un envío que falla por cualquier motivo, **cuando** vuelve el error, **entonces** la hoja sigue abierta con el audio, las fotos, la nota, «Para qué es», la visibilidad y el contexto intactos.
   2. **Dado** el mismo fallo, **cuando** vuelve el error, **entonces** Gustavo ve un mensaje en español sin tener que desplazarse (un aviso fijo junto al botón de enviar o un toast), además de la vibración en la app.
@@ -140,7 +141,7 @@ Con un gesto, Gustavo le manda al equipo una nota de voz, fotos y una nota escri
 - **Qué hace para Gustavo:** desde una pregunta, la ficha de una persona o una pieza, abre la captura ya ligada a eso, y el equipo sabe a qué se refiere.
 - **Código:** `contexto_tipo` y `contexto_id`; backend `capturas._route_question`, `_route_person`, `_route_piece` (y `retoque.run` para una pieza lista, en el mismo trabajo `process_capture`).
 - **Criterios de aceptación:**
-  1. **Dado** «Responder con audio» en una pregunta, **cuando** se abre la hoja, **entonces** muestra el chip «Responde a <agente>» con la pregunta. En la PWA trae además el selector «Visibilidad de tu respuesta» con «Si no eliges, se usa la que sugiere la pregunta.». En la app la hoja con contexto (pregunta, persona o pieza) es la sencilla: el chip, «Grabar un audio», «Añadir una imagen» y la nota; sin «Para qué es», visibilidad, «Edición con IA» ni «Lo que enviaste». La respuesta toma la visibilidad que sugiere la pregunta y la foto, el valor de Ajustes.
+  1. **Dado** «Responder con audio» en una pregunta, **cuando** se abre la hoja, **entonces** muestra el chip «Responde a <agente>» con la pregunta. En la PWA en el escritorio trae además el selector «Visibilidad de tu respuesta» con «Si no eliges, se usa la que sugiere la pregunta.». En la app, y en la PWA en el teléfono (menos de 900 px), la hoja con contexto (pregunta, persona o pieza) es la sencilla: el chip, «Grabar un audio», «Añadir una imagen» y la nota; sin «Para qué es», visibilidad, «Edición con IA» ni «Lo que enviaste». La respuesta toma la visibilidad que sugiere la pregunta y la foto, el valor de Ajustes.
   2. **Dado** esa captura enviada, **cuando** se procesa, **entonces** la pregunta queda respondida como Gustavo (las preguntas tipadas guardan «{pregunta} {texto}») y la captura termina en «Está en Lo que el equipo sabe de ti · Público» o «· Privado», con enlace a `/tu-turno/sabe`.
   3. **Dado** «Nota de voz» en una persona, **cuando** se procesa, **entonces** se añade una nota a la persona con `source: "captura"` y la captura dice «Quedó en las notas de <nombre>», con enlace a su ficha.
   4. **Dado** «Comentario para el equipo» en una pieza ya publicada, descartada o sin publicación pendiente, **cuando** se procesa, **entonces** aparece en «Tus comentarios para el equipo» de esa pieza y la captura dice «Quedó como comentario para el equipo en la pieza del <día>».
@@ -155,7 +156,7 @@ Con un gesto, Gustavo le manda al equipo una nota de voz, fotos y una nota escri
 - **Dónde:** PWA · app · backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** puede decir para qué es lo que manda; si no lo dice, el equipo lo clasifica y le explica por qué.
-- **Código:** campo `para`; backend `capturas._destination`, `classify` (Sonnet, propósito `capture-route`), `ROUTES`. La app ofrece «Idea para un post» y «Dato sobre mí» (la Galería y su «Foto para la galería» salieron de la app el 12/11/2026). «Propuesta de post» es lo mismo que una idea, y una pregunta se responde desde Tu turno. La PWA y la API conservan los cinco valores.
+- **Código:** campo `para`; backend `capturas._destination`, `classify` (Sonnet, propósito `capture-route`), `ROUTES`. La app ofrece «Idea para un post» y «Dato sobre mí» (la Galería y su «Foto para la galería» salieron de la app el 12/11/2026). «Propuesta de post» es lo mismo que una idea, y una pregunta se responde desde Tu turno. La PWA en el teléfono ofrece los mismos dos; en el escritorio y en la API siguen los cinco valores.
 - **Criterios de aceptación:**
   1. **Dado** «Idea para un post», **cuando** se procesa, **entonces** la captura queda «En la mesa editorial» con «Mesa editorial lo tendrá en cuenta» y llega al director ([EDI-17](motor-editorial.md#edi-17)).
   2. **Dado** «Dato sobre mí» o «Responde una pregunta» sin pregunta ligada, **cuando** se procesa, **entonces** se guarda un dato privado `nota.captura-<id>` y la captura dice «Está en Lo que el equipo sabe de ti · Privado».

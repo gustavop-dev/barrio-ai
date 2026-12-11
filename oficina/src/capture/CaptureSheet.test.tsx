@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CaptureOutput } from '../api/capturas';
 import { AppRoutes } from '../App';
 import { SessionBridge } from '../auth/session';
@@ -11,7 +11,9 @@ import { overviewFixture, tuTurnoFixture } from '../test/app';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../test/fakeServer';
 import { DESKTOP_MEDIA, PHONE_MEDIA, stubMedia } from '../test/media';
 import { LocationProbe, testQueryClient } from '../test/render';
+import { DRAFT_KEPT } from '../../../compartido/src/logic/sendError';
 import { CAPTURE_LABEL, CaptureProvider } from './CaptureContext';
+import { HINT_MS } from './hold';
 import { installFakeMedia, removeFakeMedia } from './fakeMedia';
 import { resetMicStateForTests } from './recorder';
 import { openCaptureSheet, resetCaptureStoreForTests } from './store';
@@ -118,6 +120,87 @@ describe('Captura · hoja', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Captura para el equipo' });
     expect(within(sheet).getByRole('button', { name: 'Idea para un post' })).toBeInTheDocument();
     expect(within(sheet).queryByRole('button', { name: 'Foto para la galería' })).not.toBeInTheDocument();
+    // The app's two purposes.
+    expect(within(within(sheet).getByRole('group', { name: 'Para qué es' })).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Idea para un post', 'Dato sobre mí']);
+  });
+
+  it('on the phone, with a context, it is the simple sheet: the context, audio, a photo and the note', async () => {
+    stubMedia(PHONE_MEDIA);
+    const api = server({
+      'GET /api/v1/preguntas': {
+        body: [{ id: 'q1', agent: 'director_editorial', agent_label: 'Director editorial', question: '¿Has liderado una migración?', suggested_public: false }],
+      },
+      'POST /api/v1/capturas': { status: 201, body: captureFixture() },
+    });
+    const user = userEvent.setup();
+    renderWithCapture('/');
+    act(() => openCaptureSheet({ tipo: 'pregunta', id: 'q1', label: '¿Has liderado una migración?' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Captura para el equipo' });
+    expect(await within(sheet).findByText('Responde a Director editorial')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Grabar un audio' })).toBeInTheDocument();
+    expect(within(sheet).getByText('Tomar foto')).toBeInTheDocument();
+    expect(within(sheet).queryByText('Para qué es (opcional)')).not.toBeInTheDocument();
+    expect(within(sheet).queryByText('Visibilidad de tu respuesta')).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: /^Lo que enviaste/ })).not.toBeInTheDocument();
+    expect(within(sheet).queryByText('Lo verás en «Lo que enviaste», arriba en esta hoja.')).not.toBeInTheDocument();
+
+    await user.type(within(sheet).getByLabelText('Nota para el equipo (opcional)'), 'Sí, por partes.');
+    await user.click(within(sheet).getByRole('button', { name: 'Guardar y enviar al equipo' }));
+    await screen.findByText('Enviado al equipo.');
+    const form = sentForm(api.fetch, '/api/v1/capturas');
+    expect(form.get('contexto_id')).toBe('q1');
+    // Its visibility is the one the question suggests (CONTRATO-API: public_use optional) and the team decides what it is.
+    expect(form.has('public_use')).toBe(false);
+    expect(form.has('para')).toBe(false);
+  });
+
+  it('says why a send failed, keeps the draft and retries it', async () => {
+    let fail = true;
+    const api = server({
+      'POST /api/v1/capturas': () => (fail ? { status: 413, body: { detail: 'Request Entity Too Large' } } : { status: 201, body: captureFixture() }),
+    });
+    const user = userEvent.setup();
+    renderWithCapture();
+    await screen.findByRole('heading', { name: 'Galería', level: 1 });
+    await user.click(screen.getByRole('button', { name: CAPTURE_LABEL }));
+    await user.type(within(dialog()).getByLabelText('Nota para el equipo (opcional)'), 'Una idea larga');
+    await user.click(within(dialog()).getByRole('button', { name: 'Guardar y enviar al equipo' }));
+
+    const problem = within(await within(dialog()).findByTestId('capture-send-error'));
+    expect(problem.getByText('El envío es demasiado grande')).toBeInTheDocument();
+    expect(problem.getByText('El audio puede pesar hasta 25 MB y cada foto hasta 10 MB. Quita alguna foto o graba un audio más corto.')).toBeInTheDocument();
+    expect(problem.getByText(DRAFT_KEPT)).toBeInTheDocument();
+    expect(problem.getByText('Detalle: HTTP 413')).toBeInTheDocument();
+    expect(within(dialog()).getByLabelText('Nota para el equipo (opcional)')).toHaveValue('Una idea larga');
+
+    fail = false;
+    await user.click(problem.getByRole('button', { name: 'Reintentar' }));
+    await screen.findByText('Enviado al equipo.');
+    expect(api.find('POST', '/api/v1/capturas')).toHaveLength(2);
+  });
+
+  it('tells a context it cannot take (409) and a send without network apart', async () => {
+    const api = server({ 'POST /api/v1/capturas': { status: 409, body: { detail: 'Esa pregunta ya está respondida.' } } });
+    const user = userEvent.setup();
+    renderWithCapture();
+    await screen.findByRole('heading', { name: 'Galería', level: 1 });
+    act(() => openCaptureSheet({ tipo: 'persona', id: 'p4', label: 'Lucía Ficticia' }));
+    await user.type(within(dialog()).getByLabelText('Nota para el equipo (opcional)'), 'Me escribió ayer');
+    await user.click(within(dialog()).getByRole('button', { name: 'Guardar y enviar al equipo' }));
+    const conflict = within(await within(dialog()).findByTestId('capture-send-error'));
+    expect(conflict.getByText('No se puede enviar así ahora')).toBeInTheDocument();
+    expect(conflict.getByText('Esa pregunta ya está respondida. Quita el contexto de arriba para enviarlo suelto.')).toBeInTheDocument();
+
+    api.on('POST /api/v1/capturas', () => {
+      throw new TypeError('Load failed');
+    });
+    const offline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await user.click(conflict.getByRole('button', { name: 'Reintentar' }));
+    const network = within(await within(dialog()).findByTestId('capture-send-error'));
+    expect(await network.findByText('No hay conexión con el servidor')).toBeInTheDocument();
+    expect(network.getByText('El envío no salió del teléfono. Comprueba tu red y vuelve a intentarlo.')).toBeInTheDocument();
+    expect(network.queryByText(/^Detalle:/)).not.toBeInTheDocument();
+    offline.mockRestore();
   });
 
   it('sends a note, a purpose and two photos in one multipart POST, then undoes it and gives the content back', async () => {
@@ -263,6 +346,32 @@ describe('Captura · hoja', () => {
     await user.click(within(dialog()).getByRole('button', { name: 'Cerrar sin enviar' }));
     expect(screen.queryByText('Mantén oprimido para grabar. Toca para foto o nota.')).not.toBeInTheDocument();
   });
+
+  it('the first-use hint leaves by itself after a while, and a tap removes it for good', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      server();
+      renderWithCapture();
+      await screen.findByRole('heading', { name: 'Galería', level: 1 });
+      expect(screen.getByText('Mantén oprimido para grabar. Toca para foto o nota.')).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(HINT_MS + 50);
+      });
+      expect(screen.queryByText('Mantén oprimido para grabar. Toca para foto o nota.')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a tap on the first-use hint removes it without opening the sheet', async () => {
+    server();
+    const user = userEvent.setup();
+    renderWithCapture();
+    await screen.findByRole('heading', { name: 'Galería', level: 1 });
+    await user.click(screen.getByRole('button', { name: /^Quitar el aviso/ }));
+    expect(screen.queryByText('Mantén oprimido para grabar. Toca para foto o nota.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Captura para el equipo' })).not.toBeInTheDocument();
+  });
 });
 
 describe('Captura · audio y micrófono', () => {
@@ -404,6 +513,24 @@ describe('Captura · Lo que enviaste', () => {
     expect(await within(dialog()).findByRole('button', { name: 'Deshacer' })).toBeInTheDocument();
     await waitFor(() => expect(within(dialog()).queryByRole('button', { name: 'Deshacer' })).not.toBeInTheDocument(), { timeout: 5000 });
     expect(within(dialog()).getByText('Idea para el post del jueves')).toBeInTheDocument();
+  });
+
+  it('takes an undone capture out of the list at once', async () => {
+    const sent = captureFixture({ id: 'c9', note: 'Idea para el post del jueves', state: 'idea', state_label: 'En la mesa editorial' });
+    const api = server({
+      'GET /api/v1/capturas': { body: { count: 1, next: null, previous: null, results: [sent] } },
+      'DELETE /api/v1/capturas/c9': () => ({ body: { ...sent, state: 'deshecha' } }),
+    });
+    const user = userEvent.setup();
+    renderWithCapture();
+    await screen.findByRole('heading', { name: 'Galería', level: 1 });
+    act(() => openCaptureSheet(undefined, { view: 'history' }));
+    // The list would come back with it for a moment (a slow refetch): it is gone before that.
+    api.on('GET /api/v1/capturas', () => new Promise(() => undefined));
+    await user.click(await within(dialog()).findByRole('button', { name: 'Deshacer' }));
+    await waitFor(() => expect(api.find('DELETE', '/api/v1/capturas/c9')).toHaveLength(1));
+    await waitFor(() => expect(within(dialog()).queryByText('Idea para el post del jueves')).not.toBeInTheDocument());
+    expect(await screen.findByText('Envío deshecho.')).toBeInTheDocument();
   });
 
   it('says so when nothing was sent yet', async () => {

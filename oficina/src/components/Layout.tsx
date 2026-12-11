@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, matchPath, useLocation } from 'react-router-dom';
 import { useScrollMemory } from '../lib/scrollMemory';
 import { useOverview, useTuTurno } from '../api/hooks';
@@ -24,6 +24,7 @@ import { BackLink } from './ui/BackLink';
 import { PullToRefresh } from './ui/PullToRefresh';
 import { EXTERNAL_HINT_ID } from './ui/ExternalLink';
 import { turnoAnchor } from '../../../compartido/src/logic/turno';
+import { useHeldTurno } from '../pages/turno/heldCount';
 
 type IconComponent = typeof IconOficina;
 
@@ -181,22 +182,45 @@ interface TurnCount {
   urgent: number;
   /** Unread notifications: only drives the bell dot, never a number. */
   unread: number;
+  /** GET /tu-turno has answered at least once (its first answer is not news: nothing pops). */
+  loaded: boolean;
 }
 
 /**
  * Badges from GET /api/v1/tu-turno: the Tu turno number (hidden at 0, alerta when `critical`) and
  * `notifications_unread` for the bell dot.
  */
+/**
+ * A card that Tu turno is still taking off the list keeps counting (useHeldTurno), so the counter drops together with
+ * the group's, once the card has left.
+ */
 function useTurnCount(): TurnCount {
   const turno = useTuTurno();
+  const held = useHeldTurno();
   const data = turno.data;
   const cards = data ? [...(data.alerts ?? []), ...(data.questions ?? []), ...(data.tasks?.perfil ?? []), ...(data.tasks?.conversaciones ?? [])] : [];
   return {
-    count: data?.count ?? 0,
-    critical: Boolean(data?.critical),
-    urgent: data?.urgent_count ?? cards.filter((card) => card.critical).length,
+    count: (data?.count ?? 0) + held.count,
+    critical: Boolean(data?.critical) || held.urgent > 0,
+    urgent: (data?.urgent_count ?? cards.filter((card) => card.critical).length) + held.urgent,
     unread: data?.notifications_unread ?? 0,
+    loaded: data !== undefined,
   };
+}
+
+/**
+ * How many times `value` has changed since GET /tu-turno first answered: the counter and the bell dot give a small pop
+ * each time (the first load is not news; reduced motion turns the pop off in CSS).
+ */
+function usePops(value: number, loaded: boolean): number {
+  const [pops, setPops] = useState(0);
+  const last = useRef<{ value: number; loaded: boolean }>({ value, loaded });
+  useEffect(() => {
+    const before = last.current;
+    last.current = { value, loaded };
+    if (before.loaded && loaded && before.value !== value) setPops((count) => count + 1);
+  }, [value, loaded]);
+  return pops;
 }
 
 /** «Bandeja de entrada, 6 pendientes, 1 urgente». */
@@ -211,18 +235,20 @@ function notificationsLabel(unread: number): string {
   return unread > 0 ? 'Notificaciones, hay novedades' : 'Notificaciones';
 }
 
-function Counter({ count, critical }: Pick<TurnCount, 'count' | 'critical'>) {
+function Counter({ count, critical, loaded }: Pick<TurnCount, 'count' | 'critical' | 'loaded'>) {
+  const pops = usePops(count, loaded);
   if (count <= 0) return null;
   return (
-    <span className="navcount" data-tone={critical ? 'critical' : 'neutral'} aria-hidden="true">
+    <span key={pops} className={pops ? 'navcount pop' : 'navcount'} data-tone={critical ? 'critical' : 'neutral'} aria-hidden="true">
       {count > 99 ? '99+' : count}
     </span>
   );
 }
 
-function UnreadDot({ unread }: { unread: number }) {
+function UnreadDot({ unread, loaded }: { unread: number; loaded: boolean }) {
+  const pops = usePops(unread, loaded);
   if (unread <= 0) return null;
-  return <span className="navdot" aria-hidden="true" />;
+  return <span key={pops} className={pops ? 'navdot pop' : 'navdot'} aria-hidden="true" />;
 }
 
 function navLabel(item: NavItem, turn: TurnCount): string | undefined {
@@ -232,8 +258,8 @@ function navLabel(item: NavItem, turn: TurnCount): string | undefined {
 }
 
 function NavBadge({ item, turn }: { item: NavItem; turn: TurnCount }) {
-  if (item.to === TU_TURNO.to) return <Counter count={turn.count} critical={turn.critical} />;
-  if (item.to === NOTIFICACIONES.to) return <UnreadDot unread={turn.unread} />;
+  if (item.to === TU_TURNO.to) return <Counter count={turn.count} critical={turn.critical} loaded={turn.loaded} />;
+  if (item.to === NOTIFICACIONES.to) return <UnreadDot unread={turn.unread} loaded={turn.loaded} />;
   return null;
 }
 

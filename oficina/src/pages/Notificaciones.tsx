@@ -1,16 +1,20 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError } from '../api/client';
-import { useMarkNotificacionesRead, useNotificaciones, type NotificationFilter, type NotificationItem } from '../api/notificaciones';
+import { useMarkNotificacionesRead, useNotificaciones, type NotificationItem } from '../api/notificaciones';
 import { CALENDAR_LAYERS } from '../api/types';
 import { Badge, Button, Card, ChipStrip, ErrorRetry, FilterChip, LAYER_COLOR, Page, Section, Skeleton } from '../components/ui';
-import { groupNotifications, isUnread, timeLabel } from './notificaciones/model';
+import { PHONE_LAYOUT, useMedia } from '../lib/media';
+import {
+  filterNotificationGroups,
+  groupNotifications,
+  isUnread,
+  NOTIFICATION_VIEWS,
+  notificationFilterOf,
+  timeLabel,
+  type NotificationView,
+} from './notificaciones/model';
 import './notificaciones/notificaciones.css';
-
-const FILTERS: readonly { value: NotificationFilter; label: string }[] = [
-  { value: 'todas', label: 'Todas' },
-  { value: 'sin_leer', label: 'Sin leer' },
-];
 
 /** The backend does not serve Notificaciones yet (404/501): the intentional «Aún no disponible», never an error. */
 function isUnavailable(error: unknown): boolean {
@@ -21,9 +25,14 @@ function dotColor(item: NotificationItem): string {
   return (CALENDAR_LAYERS as readonly string[]).includes(item.layer) ? LAYER_COLOR[item.layer] : 'var(--color-linea)';
 }
 
-function Row({ item, upcoming, onOpen }: { item: NotificationItem; upcoming: boolean; onOpen: (item: NotificationItem) => void }) {
+/** An in-app destination: the row opens it. Anything else marks the item read and stays here. */
+const isInAppPath = (link: string | null | undefined): link is string => Boolean(link && link.startsWith('/') && !link.startsWith('//'));
+
+function Row({ item, upcoming, phone, onOpen }: { item: NotificationItem; upcoming: boolean; phone: boolean; onOpen: (item: NotificationItem) => void }) {
   const unread = isUnread(item);
   const time = timeLabel(item, upcoming);
+  // On the phone a row shows two lines of title and one of detail; without a link, a tap unfolds the whole text in place.
+  const [expanded, setExpanded] = useState(false);
   const content: ReactNode = (
     <>
       <span className="notif-dot" aria-hidden="true" style={{ background: dotColor(item) }} />
@@ -39,13 +48,27 @@ function Row({ item, upcoming, onOpen }: { item: NotificationItem; upcoming: boo
       ) : null}
     </>
   );
-  const className = unread ? 'notif-row unread' : 'notif-row';
-  // In-app destinations only; anything else marks the item read and stays here.
-  if (item.link && item.link.startsWith('/') && !item.link.startsWith('//')) {
+  const className = ['notif-row', unread ? 'unread' : '', expanded ? 'full' : ''].filter(Boolean).join(' ');
+  if (isInAppPath(item.link)) {
     return (
       <Link to={item.link} className={className} onClick={() => onOpen(item)}>
         {content}
       </Link>
+    );
+  }
+  if (phone) {
+    return (
+      <button
+        type="button"
+        className={className}
+        aria-expanded={expanded}
+        onClick={() => {
+          setExpanded((value) => !value);
+          onOpen(item);
+        }}
+      >
+        {content}
+      </button>
     );
   }
   return unread ? (
@@ -62,11 +85,15 @@ function Row({ item, upcoming, onOpen }: { item: NotificationItem; upcoming: boo
  * Opening an item marks it read; the bell dot follows through Tu turno's `notifications_unread`.
  */
 export function Notificaciones() {
-  const [filtro, setFiltro] = useState<NotificationFilter>('todas');
+  const phone = useMedia(PHONE_LAYOUT);
+  const [view, setView] = useState<NotificationView>('todas');
+  // Only «Sin leer» filters on the server; Próximo, Hoy, Ayer and Anteriores pick their section of what came back.
+  const filtro = notificationFilterOf(view);
   const query = useNotificaciones(filtro);
   const mark = useMarkNotificacionesRead();
-  const groups = groupNotifications(query.data, filtro);
+  const groups = useMemo(() => filterNotificationGroups(groupNotifications(query.data, filtro), view), [query.data, filtro, view]);
   const unread = query.data?.unread ?? 0;
+  const viewLabel = NOTIFICATION_VIEWS.find((option) => option.value === view)?.label ?? '';
 
   const open = (item: NotificationItem) => {
     if (isUnread(item)) mark.mutate({ ids: [item.id] });
@@ -83,13 +110,25 @@ export function Notificaciones() {
       width="narrow"
     >
       <div className="notif-bar">
-        <ChipStrip label="Filtrar" className="notif-filters">
-          {FILTERS.map((filter) => (
-            <FilterChip key={filter.value} pressed={filtro === filter.value} onClick={() => setFiltro(filter.value)}>
-              {filter.label}
-            </FilterChip>
-          ))}
-        </ChipStrip>
+        {phone ? (
+          <div className="notif-filters">
+            <select className="notif-select" aria-label="Filtrar notificaciones" value={view} onChange={(event) => setView(event.target.value as NotificationView)}>
+              {NOTIFICATION_VIEWS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <ChipStrip label="Filtrar" className="notif-filters">
+            {NOTIFICATION_VIEWS.map((option) => (
+              <FilterChip key={option.value} pressed={view === option.value} onClick={() => setView(option.value)}>
+                {option.label}
+              </FilterChip>
+            ))}
+          </ChipStrip>
+        )}
         <Button variant="ghost" size="small" className="notif-readall" disabled={!query.data || unread <= 0 || mark.isPending} onClick={() => mark.mutate({ todas: true })}>
           Marcar todo como leído
         </Button>
@@ -109,13 +148,15 @@ export function Notificaciones() {
           <ul className="notif-list">
             {group.items.map((item) => (
               <li key={item.id}>
-                <Row item={item} upcoming={group.upcoming} onOpen={open} />
+                <Row item={item} upcoming={group.upcoming} phone={phone} onOpen={open} />
               </li>
             ))}
           </ul>
         </Section>
       ))}
-      {query.data && !groups.length ? <p className="notif-empty">No hay nada nuevo. Lo de días anteriores sigue en el Calendario.</p> : null}
+      {query.data && !groups.length ? (
+        <p className="notif-empty">{view === 'todas' || view === 'sin_leer' ? 'No hay nada nuevo. Lo de días anteriores sigue en el Calendario.' : `Nada en «${viewLabel}».`}</p>
+      ) : null}
       <p className="notif-foot">
         Se guardan 7 días. Lo anterior está en el <Link to="/calendario">Calendario</Link>.
       </p>
