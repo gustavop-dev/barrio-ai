@@ -38,6 +38,8 @@ En `npm run dev` no hay service worker. Para probar la instalación y las notifi
 - `src/components/ui/DialogSheet.tsx`: la hoja única del teléfono (Modal, ConfirmModal, captura y fotos): sube desde abajo, se arrastra para cerrarla, se coloca sobre el teclado de iOS (`visualViewport`) y bloquea la página de detrás (`scrollLock.ts`). Desde 640px es la tarjeta centrada.
 - `src/components/ui/PullToRefresh.tsx`: tirar para actualizar en el teléfono, para todas las vistas (`useNoPullToRefresh()` lo apaga en una).
 - `src/lib/navTrail.ts` + `components/ui/BackLink.tsx` (el «‹» vuelve a la vista desde la que se abrió) y `src/lib/scrollMemory.ts` (cada vista recuerda su scroll).
+- `src/lib/media.ts`: los cortes del teléfono (`PHONE_LAYOUT` < 900px, `PHONE_SHEETS` < 640px) y `useMedia`, que se actualiza al girar o redimensionar. Lo que solo cambia en el teléfono (tarjetas recogidas con «Ver más», deslizar, listas de opciones, el filtro de Notificaciones, la hoja de captura sencilla) se decide con él; los tests, sin `stubMedia`, ven el escritorio.
+- `src/pages/turno/`: Tu turno como en la app. Las reglas de cada tarjeta (título, resumen, qué acción pregunta antes y qué envía, los avisos, qué hace cada deslizamiento) vienen de `compartido/src/logic/turnoCard.ts`; `SwipeableCard.tsx` + `swipe.ts` (deslizar con el dedo), `exits.ts` (check, pausa y recogida al resolver; la lista y sus contadores esperan a que la tarjeta se vaya) y `heldCount.ts` (el contador de la Bandeja también espera).
 - `public/assets/`: arte original de LimeZu, copiado tal cual con su `CREDITS.txt`.
 
 ### Escena y estado real
