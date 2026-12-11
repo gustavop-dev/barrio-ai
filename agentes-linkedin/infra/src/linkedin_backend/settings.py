@@ -12,7 +12,7 @@ INSTALLED_APPS=['django.contrib.admin','django.contrib.auth','django.contrib.con
 MIDDLEWARE=['django.middleware.security.SecurityMiddleware','whitenoise.middleware.WhiteNoiseMiddleware',
  'django.contrib.sessions.middleware.SessionMiddleware','django.middleware.common.CommonMiddleware',
  'django.middleware.csrf.CsrfViewMiddleware','django.contrib.auth.middleware.AuthenticationMiddleware',
- 'django.contrib.messages.middleware.MessageMiddleware','django.middleware.clickjacking.XFrameOptionsMiddleware',
+ 'team_backend.middleware.SessionRenewalMiddleware','django.contrib.messages.middleware.MessageMiddleware','django.middleware.clickjacking.XFrameOptionsMiddleware',
  'team_backend.middleware.RequestIdMiddleware']
 ROOT_URLCONF='linkedin_backend.urls'
 WSGI_APPLICATION='linkedin_backend.wsgi.application'
@@ -83,6 +83,9 @@ WEB_GITHUB_README_CHARS=int(os.environ.get('WEB_GITHUB_README_CHARS','8000'))
 WEB_GITHUB_TIMEOUT_S=float(os.environ.get('WEB_GITHUB_TIMEOUT_S','10'))
 SESSION_COOKIE_HTTPONLY=True
 SESSION_COOKIE_SAMESITE='Strict'
+# The PWA's session lasts like the app's device token (ACC-06): DJANGO_SESSION_DAYS (180 by default) counted from the last
+# day it was used. team_backend.middleware.SessionRenewalMiddleware renews it at most once a day, not on every request.
+SESSION_COOKIE_AGE=max(1,int(os.environ.get('DJANGO_SESSION_DAYS') or '180'))*24*60*60
 CSRF_COOKIE_SAMESITE='Strict'
 SESSION_COOKIE_SECURE=os.environ.get('DJANGO_HTTPS','false')=='true'
 CSRF_COOKIE_SECURE=SESSION_COOKIE_SECURE

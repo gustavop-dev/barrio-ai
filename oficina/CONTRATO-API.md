@@ -99,6 +99,8 @@ respuesta cambia; cambian de quién son los números:
 
 ## Sesión
 
+La cookie de sesión dura `DJANGO_SESSION_DAYS` (180 por defecto) desde el último día en que se usó, como el token de la app, que no caduca: la primera petición respondida de cada día con la sesión abierta la renueva y el servidor vuelve a enviar la cookie con su duración entera (`SessionRenewalMiddleware`, una escritura de sesión al día). Sigue `HttpOnly`, `SameSite=Strict` y `Secure` con HTTPS.
+
 | Método y ruta | Cuerpo | Respuesta |
 | --- | --- | --- |
 | GET `/api/v1/auth/session` | — | `{ authenticated, user: { username, is_superuser, permissions: [codename…] } \| null }`. Además fija la cookie CSRF. |
