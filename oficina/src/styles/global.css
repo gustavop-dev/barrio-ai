@@ -336,6 +336,25 @@ input[type='radio'] {
   top: 9px;
   right: 10px;
 }
+/* The counter and the dot pop when their value changes (never on the first load; Layout's usePops). */
+.navcount.pop,
+.navdot.pop {
+  animation: navpop 260ms ease-out;
+}
+@keyframes navpop {
+  40% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .navcount.pop,
+  .navdot.pop {
+    animation: none;
+  }
+}
 
 /* Global pause banner: under the top bar, on every view. */
 .pausebanner {

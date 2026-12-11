@@ -5,6 +5,8 @@ import type { TurnoCard } from '../api/types';
 import { latestNavigate, latestNavigationType, overviewFixture, renderApp, tuTurnoFixture } from '../test/app';
 import { fakeServer, SESSION_OK } from '../test/fakeServer';
 import { DESKTOP_MEDIA, stubMedia } from '../test/media';
+import { keys } from '../api/queryClient';
+import { setHeldTurno } from '../pages/turno/heldCount';
 import { turnoAnchor, turnLabel } from './Layout';
 
 function card(overrides: Partial<TurnoCard> = {}): TurnoCard {
@@ -93,6 +95,34 @@ describe('Layout · navegación', () => {
     const bell = within(topBar()).getByRole('link', { name: 'Notificaciones, hay novedades' });
     expect(bell.querySelector('.navdot')).not.toBeNull();
     expect(bell).not.toHaveTextContent('4');
+  });
+
+  it('pops the counter and the bell dot when they change, never on the first load', async () => {
+    let turno = tuTurnoFixture({ count: 2, questions: [card(), card({ id: 'question:q2' })], notifications_unread: 0 });
+    fakeServer({
+      'GET /api/v1/auth/session': { body: SESSION_OK },
+      'GET /api/v1/tu-turno': () => ({ body: turno }),
+      'GET /api/v1/operador/overview': { body: overviewFixture() },
+    });
+    const { client } = renderApp('/resultados');
+    const first = await within(await bottomBarReady()).findByRole('link', { name: 'Bandeja de entrada, 2 pendientes' });
+    expect(first.querySelector('.navcount')).not.toHaveClass('pop');
+    turno = tuTurnoFixture({ count: 3, questions: [card(), card({ id: 'question:q2' }), card({ id: 'question:q3' })], notifications_unread: 1 });
+    await act(() => client.invalidateQueries({ queryKey: keys.tuTurno }));
+    const next = await within(bottomBar()).findByRole('link', { name: 'Bandeja de entrada, 3 pendientes' });
+    expect(next.querySelector('.navcount')).toHaveClass('pop');
+    expect(within(topBar()).getByRole('link', { name: 'Notificaciones, hay novedades' }).querySelector('.navdot')).toHaveClass('pop');
+  });
+
+  it('keeps counting a card that Tu turno is still taking off the list', async () => {
+    server(tuTurnoFixture({ count: 1, questions: [card()] }));
+    renderApp('/resultados');
+    await within(await bottomBarReady()).findByRole('link', { name: 'Bandeja de entrada, 1 pendiente' });
+    act(() => setHeldTurno({ count: 1, urgent: 1 }));
+    const held = within(bottomBar()).getByRole('link', { name: 'Bandeja de entrada, 2 pendientes, 1 urgente' });
+    expect(held.querySelector('.navcount')).toHaveAttribute('data-tone', 'critical');
+    act(() => setHeldTurno({ count: 0, urgent: 0 }));
+    expect(within(bottomBar()).getByRole('link', { name: 'Bandeja de entrada, 1 pendiente' })).toBeInTheDocument();
   });
 
   it('paints the counter red when there is a critical notice', async () => {
