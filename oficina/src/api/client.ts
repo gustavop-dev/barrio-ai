@@ -23,13 +23,14 @@ export function readCookie(name: string, cookieString: string = document.cookie)
   return null;
 }
 
-function send(path: string, { method, headers, body, signal }: TransportRequest): Promise<Response> {
+function send(path: string, { method, headers, body, signal, keepalive }: TransportRequest): Promise<Response> {
   const withCsrf = { ...headers };
   if (!isSafeMethod(method)) {
     const token = readCookie('csrftoken');
     if (token) withCsrf['X-CSRFToken'] = token;
   }
-  return fetch(path, { method, headers: withCsrf, body, credentials: 'same-origin', signal });
+  // `keepalive`: the request outlives the page (a veto sent as the app goes to the background or reloads).
+  return fetch(path, { method, headers: withCsrf, body, credentials: 'same-origin', signal, ...(keepalive ? { keepalive } : {}) });
 }
 
 /** The browser transport: relative URLs, the session cookie, and the CSRF header on unsafe methods. */

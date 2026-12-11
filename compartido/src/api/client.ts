@@ -35,6 +35,8 @@ export interface TransportRequest {
   headers: Record<string, string>;
   body: string | FormData | undefined;
   signal: AbortSignal | undefined;
+  /** The request may outlive the page (fetch `keepalive`): a veto sent as the PWA goes to the background. Optional. */
+  keepalive?: boolean;
 }
 
 export interface Transport {
@@ -98,6 +100,8 @@ export interface RequestOptions {
   method?: string;
   body?: unknown;
   signal?: AbortSignal;
+  /** See TransportRequest.keepalive; transports that cannot honour it ignore it. */
+  keepalive?: boolean;
 }
 
 async function parseBody(response: Response): Promise<unknown> {
@@ -120,7 +124,7 @@ function isFormData(body: unknown): body is FormData {
   return typeof FormData !== 'undefined' && body instanceof FormData;
 }
 
-function encode({ method = 'GET', body, signal }: RequestOptions): TransportRequest {
+function encode({ method = 'GET', body, signal, keepalive }: RequestOptions): TransportRequest {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined && !isFormData(body)) headers['Content-Type'] = 'application/json';
   return {
@@ -128,6 +132,7 @@ function encode({ method = 'GET', body, signal }: RequestOptions): TransportRequ
     headers,
     body: body === undefined ? undefined : isFormData(body) ? body : JSON.stringify(body),
     signal,
+    ...(keepalive ? { keepalive } : {}),
   };
 }
 

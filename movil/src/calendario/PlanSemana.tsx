@@ -6,17 +6,16 @@ import {
   GASP_LABEL,
   GASP_PURPOSE,
   GASP_TYPES,
-  SIGNAL_LABEL,
   useCambiarDia,
   useMoverDias,
   usePlanearSemana,
   useSemana,
-  type AudienceSignalKind,
   type GaspType,
   type PlanDay,
   type WeekPlan,
 } from '@compartido/api/estrategia';
 import { longDayTitle, shortDay, weekDays } from '@compartido/logic/dates';
+import { evidenceLine, monthLine, PLAN_STATE_NOTE } from '@compartido/logic/estrategia';
 import { formatUsd } from '@compartido/logic/format';
 import { newRequestId } from '@compartido/logic/resultados';
 import { useState } from 'react';
@@ -25,24 +24,8 @@ import { Badge, Button, Card, ConfirmSheet, errorMessage, Fold, Note, Options, S
 import { haptic } from '@/theme/motion';
 import { colors, radius, space } from '@/theme/tokens';
 
-const STATE_NOTE: Record<string, string> = {
-  discarded: 'Idea descartada: el director decide ese día.',
-  capture: 'Una idea tuya ocupa este día.',
-  used: 'Ya se preparó el post de este día.',
-};
-
-/** «Algo que contaste de un comprador: …», or why the idea has no audience signal. */
-export function evidenceLine(day: PlanDay): string | null {
-  if (!day.idea) return null;
-  if (!day.evidence_ok || !day.audience_evidence) return 'Sin señal de la audiencia todavía: el director la busca ese día.';
-  const label = SIGNAL_LABEL[day.audience_evidence.kind as AudienceSignalKind] ?? 'Señal de la audiencia';
-  return day.audience_evidence.note ? `${label}: ${day.audience_evidence.note}` : label;
-}
-
-/** «Crecimiento 36 % · Autoridad 29 % · Venta 21 % · Personal 14 %» over the four weeks from this one. */
-export function monthLine(plan: WeekPlan): string {
-  return GASP_TYPES.map((type) => `${GASP_LABEL[type]} ${Math.round(plan.month_share[type]?.pct ?? 0)} %`).join(' · ');
-}
+// The lines are shared with the PWA (oficina/src/pages/calendario/PlanSemana.tsx).
+export { evidenceLine, monthLine };
 
 function DayRow({ day, onPress }: { day: PlanDay; onPress: (day: PlanDay) => void }) {
   const evidence = evidenceLine(day);
@@ -76,9 +59,9 @@ function DayRow({ day, onPress }: { day: PlanDay; onPress: (day: PlanDay) => voi
             {evidence}
           </T>
         ) : null}
-        {STATE_NOTE[day.state] ? (
+        {PLAN_STATE_NOTE[day.state] ? (
           <T variant="detalle" soft>
-            {STATE_NOTE[day.state]}
+            {PLAN_STATE_NOTE[day.state]}
           </T>
         ) : null}
       </View>
