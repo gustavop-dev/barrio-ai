@@ -1,13 +1,14 @@
 // Page scroll lock for sheets and modals. `body.style.overflow = 'hidden'` alone does not hold on iOS Safari: a finger
 // on the backdrop, or on a sheet whose content does not scroll, still moves the page behind (and the rubber band).
-// While locked: html and body get `overflow: hidden` (desktop, keyboard), a non-passive touchmove listener cancels
-// every touch move that is not scrolling something inside an open sheet, and the page's scroll position is put back
-// on unlock (iOS may pan the page to show a focused field). The page is never moved to `position: fixed`: the
-// sticky top bar stays where it is behind the backdrop.
+// While locked: body gets `overflow: hidden` (desktop, keyboard), a non-passive touchmove listener cancels every touch
+// move that is not scrolling something inside an open sheet, and the page's scroll position is put back on unlock (iOS
+// may pan the page to show a focused field). Only body is locked, never html: with html no longer `visible` the body
+// stops handing its overflow to the viewport and becomes its own scroller at 0, and the sticky bars jump off screen.
+// The page is never moved to `position: fixed` either: the sticky top bar stays where it is behind the backdrop.
 
 let locks = 0;
 let savedY = 0;
-let savedStyles: { html: string; body: string } | null = null;
+let savedOverflow: string | null = null;
 const roots = new Set<HTMLElement>();
 let startY = 0;
 
@@ -54,9 +55,7 @@ export function lockScroll(root?: HTMLElement | null): () => void {
   if (root) roots.add(root);
   if (locks === 0) {
     savedY = window.scrollY;
-    const html = document.documentElement;
-    savedStyles = { html: html.style.overflow, body: document.body.style.overflow };
-    html.style.overflow = 'hidden';
+    savedOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     document.addEventListener('touchstart', onTouchStart, { passive: true });
     document.addEventListener('touchmove', onTouchMove, { passive: false });
@@ -71,10 +70,9 @@ export function lockScroll(root?: HTMLElement | null): () => void {
     if (locks > 0) return;
     document.removeEventListener('touchstart', onTouchStart);
     document.removeEventListener('touchmove', onTouchMove);
-    if (savedStyles) {
-      document.documentElement.style.overflow = savedStyles.html;
-      document.body.style.overflow = savedStyles.body;
-      savedStyles = null;
+    if (savedOverflow !== null) {
+      document.body.style.overflow = savedOverflow;
+      savedOverflow = null;
     }
     if (Math.abs(window.scrollY - savedY) > 1) window.scrollTo?.(0, savedY);
   };

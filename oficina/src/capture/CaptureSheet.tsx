@@ -27,6 +27,7 @@ import { IconCamara, IconCandado, IconDetener, IconPapelera } from './icons';
 import { FileThumb, Wave, useAudioPlayback } from './parts';
 import { Sheet } from './Sheet';
 import { audioFilename, getMicState, micReadyToRecord, mmss, Recorder, refreshMicState, useRecorder, useRecorderStatus, type MicProblem, type RecordedAudio } from './recorder';
+import { PHONE_LAYOUT, matchesMedia } from '../lib/media';
 import { closeCaptureSheet, openCaptureSheet, useCaptureSheet } from './store';
 import './capture.css';
 
@@ -277,6 +278,8 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
   const autoStopped = audio.kind === 'recording' ? audio.recorder.autoStopped : null;
   const readyAudio = audio.kind === 'done' ? audio.audio : autoStopped;
   const noteTooLong = nota.length > CAPTURE_LIMITS.noteChars;
+  // The phone has no Galería (like the app since 12/11/2026): there, a photo cannot be filed to it.
+  const purposes = matchesMedia(PHONE_LAYOUT) ? PURPOSES.filter((option) => option.value !== 'galeria') : PURPOSES;
   const galleryWithoutPhotos = para === 'galeria' && fotos.length === 0;
   const empty = !recording && !readyAudio && fotos.length === 0 && !nota.trim();
   const audioTooBig = Boolean(readyAudio && readyAudio.blob.size > CAPTURE_LIMITS.audioBytes);
@@ -558,7 +561,7 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
               Para qué es (opcional)
             </p>
             <ChipStrip label="Para qué es" scroll={false}>
-              {PURPOSES.map((option) => (
+              {purposes.map((option) => (
                 <FilterChip key={option.value} pressed={para === option.value} onClick={() => setPara(para === option.value ? null : option.value)}>
                   {option.label}
                 </FilterChip>

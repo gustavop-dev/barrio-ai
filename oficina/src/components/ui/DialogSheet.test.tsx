@@ -147,7 +147,8 @@ describe('DialogSheet', () => {
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 300 });
     try {
       const { backdrop, dialog } = sheet();
-      expect(document.documentElement.style.overflow).toBe('hidden');
+      // Only body: locking html too would turn body into its own scroller and move the sticky bars off screen.
+      expect(document.documentElement.style.overflow).toBe('');
       expect(document.body.style.overflow).toBe('hidden');
       fireEvent.touchStart(backdrop, { touches: [{ clientY: 100 }] });
       expect(fireEvent.touchMove(backdrop, { touches: [{ clientY: 160 }] })).toBe(false);
