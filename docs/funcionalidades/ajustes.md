@@ -20,7 +20,7 @@ Los controles que Gustavo toca poco: la parada total, la orientación para el eq
 | [AJU-09](#aju-09) | Edición con IA por defecto en las fotos nuevas | PWA · app · backend | funciona |
 | [AJU-10](#aju-10) | Acceso a «Lo que el equipo sabe de ti» | PWA · app · backend | funciona |
 | [AJU-11](#aju-11) | Orden y anclas de Ajustes | PWA · app | funciona |
-| [AJU-12](#aju-12) | Fotos de perfil | app · backend | funciona |
+| [AJU-12](#aju-12) | Fotos de perfil | app · PWA · backend | funciona |
 | [AJU-13](#aju-13) | Conectar LinkedIn en el navegador del servidor (cuenta `directo`) | app · backend · navegador | parcial |
 
 ---
@@ -165,7 +165,7 @@ Los controles que Gustavo toca poco: la parada total, la orientación para el eq
 - **Código:** `GET|PATCH /api/v1/ajustes/preferencias {gallery_ai_edit}`; `ajustes/Captura.tsx` y `AIEditControl.tsx` de ambas interfaces.
 - **Criterios de aceptación:**
   1. **Dado** el selector «Edición con IA», **cuando** cambia la opción, **entonces** envía `gallery_ai_edit` (no/auto/si) y muestra «Edición con IA guardada para las fotos nuevas.».
-  2. **Dado** ese valor guardado, **cuando** adjunta fotos en captura o sube a Galería, **entonces** lo toman las fotos nuevas; las existentes no cambian.
+  2. **Dado** ese valor guardado, **cuando** adjunta fotos en captura o sube a Galería, **entonces** lo toman las fotos nuevas; las existentes no cambian. Debajo del selector dice «Es el valor por defecto de cada foto nueva que envías con el botón aguamarina.» (PWA y app; la PWA ya no remite a la Galería).
   3. **Dado** un error al guardar, **cuando** termina, **entonces** vuelve la selección anterior y aparece el aviso de error.
   4. **Dado** que las preferencias no han cargado o se están guardando, **cuando** mira el selector, **entonces** está desactivado.
 - **Brechas código/docs:** implementación terminada; validación de fase 2 en CI pendiente.
@@ -190,25 +190,26 @@ Los controles que Gustavo toca poco: la parada total, la orientación para el eq
 - **Qué hace para Gustavo:** encuentra cada sección en el mismo orden, y los enlaces le llevan directo a la sección.
 - **Código:** PWA `Ajustes.tsx`, `compartido/src/logic/ajustes.ts` (anclas); app `ajustes/AjustesScreen.tsx` (`?ancla=`).
 - **Criterios de aceptación:**
-  1. **Dado** Ajustes, **cuando** lo abre, **entonces** las secciones van en este orden: Máquina, Orientación para el equipo, Autonomía y límites, Gasto de IA, LinkedIn oficial, Captura y galería (en la app, «Captura» seguida de «Fotos de perfil»), Notificaciones, Lo que el equipo sabe de ti, Sesión y Acerca de.
-  2. **Dado** el enlace `/ajustes#maquina` en la PWA (o `?ancla=maquina` en la app), **cuando** lo abre, **entonces** baja a esa sección; `ancla=autonomia` abre además el pliegue. En la app, `ancla=fotos` baja a Fotos de perfil, y un enlace viejo a `/galeria` llega ahí.
-  3. **Dado** la PWA en escritorio, **cuando** abre Ajustes, **entonces** ve un índice a la izquierda que salta a cada sección.
+  1. **Dado** Ajustes, **cuando** lo abre, **entonces** las secciones van en este orden: Máquina, Orientación para el equipo, Autonomía y límites, Gasto de IA, LinkedIn oficial, Captura y galería (en la app, «Captura»), Fotos de perfil, Notificaciones, Lo que el equipo sabe de ti, Sesión y Acerca de.
+  2. **Dado** el enlace `/ajustes#maquina` en la PWA (o `?ancla=maquina` en la app), **cuando** lo abre, **entonces** baja a esa sección; `ancla=autonomia` abre además el pliegue. `ancla=fotos` (en la PWA `#fotos`, que espera a que carguen las secciones de arriba) baja a Fotos de perfil, y un enlace viejo a `/galeria` llega ahí (en la PWA, solo en el teléfono).
+  3. **Dado** la PWA en escritorio, **cuando** abre Ajustes, **entonces** ve un índice a la izquierda que salta a cada sección (también «Fotos de perfil»).
   4. **Dado** la app, **cuando** abre Ajustes, **entonces** llega desde el icono de la barra superior.
-- **Brechas código/docs:** la app no tiene «tirar para recargar» en Ajustes.
+- **Brechas código/docs:** la app no tiene «tirar para recargar» en Ajustes (la PWA sí, en el teléfono, como en todas sus vistas).
 - **Cobertura QA:** pendiente
 
 ### AJU-12 · Fotos de perfil <a id="aju-12"></a>
 
-- **Dónde:** app · backend
+- **Dónde:** app · PWA · backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** ve y cuida en Ajustes las fotos con las que Perfil prepara sus retratos y el banner, sin una Galería aparte (12/11/2026: «la de galería nunca la uso, solo existe ahí para las fotos de perfil»).
-- **Código:** app `ajustes/FotosPerfil.tsx` (sección `fotos` de `AjustesScreen.tsx`), `fotos/PhotoSheet.tsx`, `fotos/PhotoViewer.tsx`, `fotos/upload.ts`; `GET /api/v1/galeria?filtro=perfil`, `POST /api/v1/galeria` con `category=perfil` y `profile_edit=true`, `PATCH`/`DELETE /api/v1/galeria/<id>`. Ver [GAL-08](galeria.md#gal-08).
+- **Código:** app `ajustes/FotosPerfil.tsx` (sección `fotos` de `AjustesScreen.tsx`), `fotos/PhotoSheet.tsx`, `fotos/PhotoViewer.tsx`, `fotos/upload.ts`; PWA `pages/ajustes/FotosPerfil.tsx` (sección `fotos` de `Ajustes.tsx`, en escritorio y teléfono), `pages/galeria/PhotoSheet.tsx` con `variant="perfil"`, `pages/galeria/usePhotoUpload.ts`; orden y etiqueta en `compartido/src/logic/galeria.ts`; `GET /api/v1/galeria?filtro=perfil`, `POST /api/v1/galeria` con `category=perfil` y `profile_edit=true`, `PATCH`/`DELETE /api/v1/galeria/<id>`. Ver [GAL-08](galeria.md#gal-08).
 - **Criterios de aceptación:**
   1. **Dado** fotos de categoría Perfil, **cuando** abre Ajustes, **entonces** ve «Fotos de perfil» con «Las fotos con las que Perfil prepara tus retratos y el banner. Nunca se usan en posts.» y una rejilla de tres columnas ordenada por función (01 · Pose y sonrisa, 02 · Cuerpo del banner, 03 · Identidad y gafas, y las «Sin asignar» al final), cada foto con su función.
   2. **Dado** ninguna foto de perfil, **cuando** abre la sección, **entonces** ve «Todavía no hay fotos de perfil. Sube una pose con sonrisa, una de cuerpo para el banner y una de identidad.».
   3. **Dado** «Subir fotos de perfil», **cuando** elige fotos en el teléfono, **entonces** suben como categoría Perfil con permiso para Perfil, con su progreso y el aviso «Fotos subidas a Perfil.».
   4. **Dado** una foto, **cuando** la toca, **entonces** se abre su hoja: función, permiso, «Instrucciones para Perfil», «Edición con IA», «Guardar» (solo envía lo que cambió) y «Quitar la foto» tras confirmar; la imagen abre el visor a pantalla completa, que recorre las fotos en el orden de la rejilla. La hoja no ofrece cambiar la categoría a «Posts».
-- **Cobertura QA:** Jest `FotosPerfil.test.tsx` (1 a 4) y `AjustesScreen.test.tsx` (`ancla=fotos`); Maestro `18-perfil` (1 y 3).
+- **Brechas código/docs:** la PWA todavía no tiene el visor a pantalla completa (criterio 4) ni el progreso foto por foto de la subida (criterio 3: solo «Subiendo…»).
+- **Cobertura QA:** Jest `FotosPerfil.test.tsx` (1 a 4) y `AjustesScreen.test.tsx` (`ancla=fotos`); Maestro `18-perfil` (1 y 3); Vitest de la PWA `pages/ajustes/FotosPerfil.test.tsx` (1 a 4 sin visor) y `Layout.test.tsx` (`/galeria` en el teléfono).
 
 ### AJU-13 · Conectar LinkedIn en el navegador del servidor (cuenta `directo`) <a id="aju-13"></a>
 

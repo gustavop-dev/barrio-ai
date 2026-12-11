@@ -18,7 +18,7 @@ Los avisos que llegan al teléfono o al navegador aunque 0ff1ce esté cerrada: W
 | [PUS-07](#pus-07) | Registrar el teléfono para recibir avisos | app · backend | parcial |
 | [PUS-08](#pus-08) | Tocar un aviso en el teléfono | app | funciona |
 | [PUS-09](#pus-09) | Envío desde el servidor | backend | funciona |
-| [PUS-10](#pus-10) | Avisos con la app abierta | app | funciona |
+| [PUS-10](#pus-10) | Avisos con la app abierta | app · PWA | funciona |
 | [PUS-11](#pus-11) | Copia de las alertas a un webhook | backend | funciona |
 
 ---
@@ -28,7 +28,7 @@ Los avisos que llegan al teléfono o al navegador aunque 0ff1ce esté cerrada: W
 - **Dónde:** PWA · backend
 - **Estado:** con fallo conocido
 - **Qué hace para Gustavo:** en Ajustes › Notificaciones activa los avisos en este navegador o en la PWA instalada en su teléfono.
-- **Código:** `GET /api/v1/push/key`, `POST /api/v1/push/subscriptions`; `push.ts` (`enablePush`, `currentSubscription`).
+- **Código:** `GET /api/v1/push/key`, `POST /api/v1/push/subscriptions`; `push.ts` (`enablePush`, `currentSubscription`, `syncPushSubscription`), `push/PushNotes.tsx` (`PushPrompt`, `InstallHint`, `usePushBridge`), `sw.ts` (`pushsubscriptionchange`).
 - **El fallo:** si el navegador se suscribe pero `POST /api/v1/push/subscriptions` falla, la pantalla dice «Activadas» y ofrece «Probar» y «Desactivar», porque el estado se lee solo del navegador (`pushManager.getSubscription()`); solo el texto del error indica que el servidor no guardó nada.
 - **Criterios de aceptación:**
   1. **Dado** un navegador compatible, **cuando** abre la sección, **entonces** ve el estado («Activadas», «Bloqueadas», «Desactivadas», «Comprobando…», «No disponibles» o «Instala la app») y «Te avisan aquí de lo que pide tu acción (Tu turno) y de lo importante que pasa (Notificaciones).».
@@ -39,8 +39,12 @@ Los avisos que llegan al teléfono o al navegador aunque 0ff1ce esté cerrada: W
   6. **Dado** que el servidor no guardó la suscripción, **cuando** termina, **entonces** el estado no dice «Activadas» y se puede reintentar. **Hoy falla.**
   7. **Dado** un endpoint que no es HTTPS o sin claves `p256dh`/`auth`, **cuando** llega a la API, **entonces** responde 400.
   8. **Dado** la misma suscripción enviada otra vez, **cuando** llega, **entonces** responde 200 y la actualiza; la primera vez, 201.
+  9. **Dado** el permiso ya concedido en este dispositivo, **cuando** abre la PWA con la sesión confirmada, **entonces** la suscripción se comprueba y se envía otra vez en silencio (se rehace si el navegador la soltó o cambió la clave), sin pedir nada ni pasar por Ajustes.
+  10. **Dado** que el navegador renueva o suelta la suscripción (`pushsubscriptionchange`), **cuando** pasa, **entonces** el service worker se suscribe otra vez con la misma clave (o la del servidor) y la guarda si puede leer la cookie CSRF (Cookie Store API); si no, se lo pide a una ventana abierta, y el siguiente arranque la sincroniza de todos modos.
+  11. **Dado** la PWA instalada en un iPhone con el permiso sin pedir, **cuando** la abre, **entonces** ve la tarjeta «Activa las notificaciones» con «Activar notificaciones» (pide el permiso dentro del toque) y «Ahora no» (no vuelve en ese dispositivo; Ajustes sigue teniendo el botón).
+  12. **Dado** un iPhone con la PWA abierta en Safari sin instalar, **cuando** está en la entrada o dentro, **entonces** ve «Instala 0ff1ce en tu iPhone» con los pasos de Compartir › «Añadir a pantalla de inicio» y «Ahora no».
 - **Brechas código/docs:** —
-- **Cobertura QA:** pendiente
+- **Cobertura QA:** PUS-01.9–12 en `oficina/src/push/push.test.ts` y `PushNotes.test.tsx` (unitarias; el comportamiento real de iOS necesita un iPhone)
 
 ### PUS-02 · Probar una notificación <a id="pus-02"></a>
 
@@ -109,7 +113,7 @@ Los avisos que llegan al teléfono o al navegador aunque 0ff1ce esté cerrada: W
 - **Qué hace para Gustavo:** el aviso aparece aunque la PWA esté cerrada, y al tocarlo se abre la vista correcta.
 - **Código:** `oficina/src/sw.ts` (`push`, `notificationclick`), `oficina/src/push/payload.ts` (`safeTargetUrl`).
 - **Criterios de aceptación:**
-  1. **Dado** una push `{title, body, url, tag}`, **cuando** llega, **entonces** se muestra con el título (o «0ff1ce»), el cuerpo, el icono y la insignia de 0ff1ce.
+  1. **Dado** una push `{title, body, url, tag}`, **cuando** llega, **entonces** se muestra con el título (o «0ff1ce»), el cuerpo, el icono y la insignia de 0ff1ce. Cada push es un aviso propio: la notificación no lleva `tag` (iOS reemplazaba la anterior del mismo tipo sin avisar); el servidor ya deduplica por `ref` y el tag viaja en `data`.
   2. **Dado** que toca el aviso y ya hay una ventana en esa URL, **cuando** lo toca, **entonces** se enfoca esa ventana; si hay otra ventana de la PWA, navega a la URL; si no, abre una nueva.
   3. **Dado** una URL de otro origen, **cuando** toca el aviso, **entonces** abre `/`.
   4. **Dado** las URL que envía el backend (`/tu-turno`, `/calendario/pieza/<id>`, `/resultados#resumen`, `/?enviado=1`, `/ajustes`, `/calendario?vista=lista&…`), **cuando** se abren, **entonces** cada una lleva a su vista.
@@ -173,10 +177,11 @@ Los avisos que llegan al teléfono o al navegador aunque 0ff1ce esté cerrada: W
 - **Dónde:** app
 - **Estado:** funciona
 - **Qué hace para Gustavo:** si llega un aviso mientras usa la app, lo ve arriba y la campana se mueve.
-- **Código:** `movil/src/push/register.ts` (manejador en primer plano), `movil/src/notificaciones/arrival.ts`, `TopBar.tsx`.
+- **Código:** `movil/src/push/register.ts` (manejador en primer plano), `movil/src/notificaciones/arrival.ts`, `TopBar.tsx`; PWA `oficina/src/sw.ts` (`postMessage` a las ventanas abiertas) y `push/PushNotes.tsx` (`usePushBridge`).
 - **Criterios de aceptación:**
   1. **Dado** la app abierta, **cuando** llega un aviso, **entonces** se muestra como banner, sin sonido ni número en el icono.
   2. **Dado** ese aviso, **cuando** llega, **entonces** Notificaciones y Tu turno se actualizan, la campana se balancea y el teléfono vibra una vez.
+  3. **PWA:** **Dado** la PWA abierta, **cuando** llega una push, **entonces** el service worker avisa a la ventana y Notificaciones y la Bandeja se recargan al momento.
 - **Brechas código/docs:** —
 - **Cobertura QA:** Sin E2E: necesita una push real con la app abierta.
 

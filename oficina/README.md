@@ -33,7 +33,11 @@ En `npm run dev` no hay service worker. Para probar la instalación y las notifi
 - `src/api/`: cliente `fetch` (`credentials: 'same-origin'`, cabecera `X-CSRFToken` desde la cookie `csrftoken`, 401/403 → login, `detail` de los 409), tipos del contrato y consultas con TanStack Query.
 - `src/scene/`: la escena portada a TypeScript. `roles.ts` define equipos, roles y posiciones; `simulation.ts`, la lógica pura (estado real → pose, paseos); `render.ts` dibuja en canvas con los sprites de LimeZu; `OfficeCanvas.tsx` es el componente.
 - `src/pages/`: Login, Oficina, Máquina, Acciones, Contenido (calendario editorial) y Pieza (detalle), Referentes, Red (resumen y contactos), Conocimiento, Memoria y Ajustes (LinkedIn oficial y push). `/editorial/<id>`, la URL de las notificaciones de piezas, redirige a `/contenido/<id>`.
-- `src/sw.ts`: service worker propio (`injectManifest`). Precarga el shell y los sprites, maneja `push` y `notificationclick`, y nunca cachea `/api/`.
+- `src/sw.ts`: service worker propio (`injectManifest`). Precarga el shell y los sprites, maneja `push`, `notificationclick` y `pushsubscriptionchange`, avisa a las ventanas abiertas de cada push y nunca cachea `/api/`.
+- `src/pwa/updates.ts`: versiones nuevas. Al volver al primer plano se busca una (como mucho una vez por minuto); la recarga espera a que no se pierda nada (ni escribiendo, ni con una hoja o un modal abiertos, ni grabando) y llega al cambiar de vista o al irse la app al fondo.
+- `src/components/ui/DialogSheet.tsx`: la hoja única del teléfono (Modal, ConfirmModal, captura y fotos): sube desde abajo, se arrastra para cerrarla, se coloca sobre el teclado de iOS (`visualViewport`) y bloquea la página de detrás (`scrollLock.ts`). Desde 640px es la tarjeta centrada.
+- `src/components/ui/PullToRefresh.tsx`: tirar para actualizar en el teléfono, para todas las vistas (`useNoPullToRefresh()` lo apaga en una).
+- `src/lib/navTrail.ts` + `components/ui/BackLink.tsx` (el «‹» vuelve a la vista desde la que se abrió) y `src/lib/scrollMemory.ts` (cada vista recuerda su scroll).
 - `public/assets/`: arte original de LimeZu, copiado tal cual con su `CREDITS.txt`.
 
 ### Escena y estado real
@@ -58,15 +62,19 @@ Relaciones (`relaciones_comunidad`, `conversaciones_inbox`) se sienta en las dos
 - `apple-touch-icon.png` (180 px) y `favicon-32.png`;
 - `badge-96.png`, una silueta blanca para la insignia de notificación en Android.
 
+Además genera las imágenes de arranque del iPhone (`public/icons/arranque/`, papel con el isotipo, 13 tamaños en vertical) que `index.html` enlaza con `apple-touch-startup-image`; no se precargan en el service worker. El manifest fija `orientation: portrait`, como la app.
+
 Los PNG generados se versionan, así que el build no necesita ejecutar el script.
 
 ## Notificaciones push
 
 En **Ajustes**, «Activar notificaciones» pide permiso, obtiene la clave VAPID (`GET /api/v1/push/key`), suscribe el service worker y envía `PushSubscription.toJSON()` al backend. El permiso se pide antes de cualquier petición de red porque iOS solo lo muestra dentro del gesto del usuario.
 
-En iPhone o iPad (iOS 16.4 o posterior), Web Push solo funciona con la app añadida a la pantalla de inicio: Safari → Compartir → «Añadir a pantalla de inicio». La propia pantalla de Ajustes lo explica.
+En iPhone o iPad (iOS 16.4 o posterior), Web Push solo funciona con la app añadida a la pantalla de inicio: Safari → Compartir → «Añadir a pantalla de inicio». La propia pantalla de Ajustes lo explica, y en Safari la entrada y la app muestran una pista descartable con esos pasos. En la app instalada con el permiso sin pedir, una tarjeta «Activa las notificaciones» lo pide dentro del toque.
 
-El service worker muestra `{title, body, tag}` y guarda `url` en la notificación. Al tocarla, enfoca una ventana que ya esté en esa URL, navega una ventana de la app o abre una nueva. Solo acepta URLs del mismo origen.
+Con el permiso ya concedido, cada arranque con la sesión confirmada comprueba la suscripción y la vuelve a enviar en silencio (`syncPushSubscription`); si el navegador la renueva (`pushsubscriptionchange`), el service worker se suscribe otra vez y la guarda, o se lo pide a una ventana abierta. Cerrar sesión borra antes la suscripción de este dispositivo.
+
+El service worker muestra `{title, body}` sin `tag` (cada aviso se ve; el servidor ya deduplica), guarda `url` y el tag en `data`, y avisa a las ventanas abiertas para que recarguen Notificaciones y la Bandeja. Al tocarla, enfoca una ventana que ya esté en esa URL, navega una ventana de la app o abre una nueva. Solo acepta URLs del mismo origen.
 
 ## Despliegue
 
