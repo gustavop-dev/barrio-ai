@@ -315,6 +315,24 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
     expect(open).toHaveBeenCalledTimes(2);
   });
 
+  it('in the installed app opens no window ahead: the answer brings the link, opened by its own tap', async () => {
+    const open = vi.fn(() => null);
+    vi.stubGlobal('open', open);
+    stubMedia(['(display-mode: standalone)']);
+    withAccount(directo({ connect: { enabled: true, last: null } }), {
+      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t' } },
+      'GET /api/v1/operador/conexiones/login-1': { body: { login: login('esperando'), url: null } },
+    });
+    const user = userEvent.setup();
+    renderAt('/ajustes', routes);
+    const machine = await screen.findByRole('region', { name: 'Máquina' });
+    await user.click(await within(machine).findByRole('button', { name: 'Conectar LinkedIn: LinkedIn prueba' }));
+    const link = await within(machine).findByRole('link', { name: 'Abrir la pantalla de LinkedIn' });
+    expect(link).toHaveAttribute('href', 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t');
+    expect(open).not.toHaveBeenCalled();
+    expect(within(machine).getByRole('button', { name: 'Abrir de nuevo' })).toBeInTheDocument();
+  });
+
   it('says when the server browser is not available, and closes the window it opened', async () => {
     const { win } = fakeWindow();
     withAccount(directo({ connect: { enabled: true, last: null } }), {

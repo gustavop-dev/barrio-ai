@@ -165,32 +165,33 @@ export function Oportunidades() {
     const previous = opportunity.stage;
     setStageLocally(opportunity.id, stage);
     moving.current.add(opportunity.id);
-    update.mutate(
-      { opportunityId: opportunity.id, patch: { stage } },
-      {
-        onSuccess: () =>
+    // mutateAsync, not mutate's own callbacks: those only run for the last call of this hook, so a second card moved
+    // while the first is on its way would leave the first without its toast, its way back or its release from `moving`.
+    update
+      .mutateAsync({ opportunityId: opportunity.id, patch: { stage } })
+      .then(
+        () =>
           toast.show(`Movida a «${OPPORTUNITY_STAGE_LABEL[stage]}»`, {
             undo: () => {
+              if (moving.current.has(opportunity.id)) return;
               setStageLocally(opportunity.id, previous);
-              update.mutate(
-                { opportunityId: opportunity.id, patch: { stage: previous } },
-                {
-                  // The undo failed: the card goes back to where the server still has it, and Gustavo is told.
-                  onError: () => {
-                    setStageLocally(opportunity.id, stage);
-                    toast.show(undoFailedToast(stage), { tone: 'error' });
-                  },
-                },
-              );
+              moving.current.add(opportunity.id);
+              update
+                .mutateAsync({ opportunityId: opportunity.id, patch: { stage: previous } })
+                // The undo failed: the card goes back to where the server still has it, and Gustavo is told.
+                .catch(() => {
+                  setStageLocally(opportunity.id, stage);
+                  toast.show(undoFailedToast(stage), { tone: 'error' });
+                })
+                .finally(() => moving.current.delete(opportunity.id));
             },
           }),
-        onError: () => {
+        () => {
           setStageLocally(opportunity.id, previous);
           toast.show('No se pudo cambiar la etapa', { tone: 'error' });
         },
-        onSettled: () => moving.current.delete(opportunity.id),
-      },
-    );
+      )
+      .finally(() => moving.current.delete(opportunity.id));
   };
 
   const edit = (opportunity: Opportunity) => setForm({ opportunity });

@@ -21,6 +21,7 @@ import type { Account, AccountLogin, AccountLoginAnswer, Control, Overview } fro
 import { whenLabel } from '../../capture/parts';
 import { Badge, Button, ButtonLink, Card, ConfirmModal, ErrorRetry, Note, Section, Skeleton, useToast } from '../../components/ui';
 import { timeAgo } from '../../lib/format';
+import { isStandalone } from '../../lib/media';
 import { Row } from './shared';
 
 // Shared with the native app: compartido/src/logic/ajustes.ts.
@@ -138,16 +139,20 @@ function StateNote({ line }: { line: { text: string; tone: string } }) {
 }
 
 /**
- * The server's browser page (same origin, a single-use ticket of two minutes) in a new window: in the iPhone's
- * installed app that is the in-app browser over the app, which keeps asking how the login goes and shows it on return.
- * The window opens in the tap itself (a popup opened after the answer would be blocked) and gets its address when the
- * answer comes; it closes if there is none. If the browser refused it anyway, a link opens it with one more tap.
+ * The server's browser page (same origin, a single-use ticket of two minutes) in a new window, while this page keeps
+ * asking how the login goes and shows it on return. In a browser the window opens in the tap itself (a popup opened
+ * after the answer would be blocked) and gets its address when the answer comes; it closes if there is none. If the
+ * browser refused it anyway, a link opens it with one more tap. In the app installed on the home screen no window is
+ * opened ahead (what iOS does with an empty one there is not known: it could leave a blank screen over the app): the
+ * answer brings the link «Abrir la pantalla de LinkedIn», opened by a tap of its own.
  */
 function useRemoteView() {
   const waiting = useRef<Window | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const prepare = () => {
     setLink(null);
+    waiting.current = null;
+    if (isStandalone()) return;
     try {
       waiting.current = window.open('', '_blank');
     } catch {
@@ -166,7 +171,7 @@ function useRemoteView() {
       win.location.href = url;
       return;
     }
-    const opened = window.open(url, '_blank');
+    const opened = isStandalone() ? null : window.open(url, '_blank');
     if (opened) opened.opener = null;
     else setLink(url);
   };

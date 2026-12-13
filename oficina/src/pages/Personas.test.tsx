@@ -518,6 +518,42 @@ describe('Personas · Oportunidades', () => {
       expect(await screen.findByText('Movida a «Reunión»')).toBeInTheDocument();
       expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1);
     });
+
+    it('a second card moved meanwhile leaves the first one its way back and frees it for another drag', async () => {
+      stubMedia(PHONE_MEDIA);
+      placeGroups();
+      let fail: () => void = () => {};
+      const api = server({
+        'GET /api/v1/oportunidades': page(board),
+        'PATCH /api/v1/oportunidades/o-1': () =>
+          new Promise((resolve) => {
+            fail = () => resolve({ status: 500, body: { detail: 'Error del servidor' } });
+          }),
+        'PATCH /api/v1/oportunidades/o-2': ({ body }) => ({ body: { ...board[1], ...(body as object) } }),
+      });
+      renderApp('/personas?pestana=oportunidades');
+      const lucia = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+      fireEvent.touchStart(lucia, finger(120, 560));
+      await hold();
+      fireEvent.touchMove(lucia, finger(120, 340));
+      fireEvent.touchEnd(lucia, { touches: [] });
+      await waitFor(() => expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1));
+
+      // Another card moves while the first is still on its way.
+      const marta = screen.getByRole('article', { name: 'Marta Inventada, Conversación' });
+      await userEvent.selectOptions(within(marta).getByRole('combobox', { name: /^Etapa de Marta Inventada/ }), 'propuesta');
+      expect(await screen.findByText('Movida a «Propuesta»')).toBeInTheDocument();
+
+      // The first one fails: it goes back to its stage, says so, and can be lifted again.
+      act(() => fail());
+      expect(await screen.findByText('No se pudo cambiar la etapa')).toBeInTheDocument();
+      const back = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+      fireEvent.touchStart(back, finger(120, 560));
+      await hold();
+      expect(back).toHaveClass('lifted');
+      fireEvent.touchCancel(back, { touches: [] });
+      expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1);
+    });
   });
 
   it('shows a board with a column per stage on desktop', async () => {
