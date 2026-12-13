@@ -263,7 +263,7 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
   it('starts a login, opens the server browser in a window opened by the tap, and shows when it is connected', async () => {
     const { win, open } = fakeWindow();
     const api = withAccount(directo({ connect: { enabled: true, last: null } }), {
-      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t' } },
+      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: `${window.location.origin}/api/v1/linkedin/pantalla/entrar?ticket=t` } },
       'GET /api/v1/operador/conexiones/login-1': { body: { login: login('conectada', { finished_at: new Date().toISOString() }), url: null } },
     });
     const user = userEvent.setup();
@@ -272,7 +272,7 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
     expect(await within(machine).findByText(/Escribes la clave y el código en la propia página de LinkedIn/)).toBeInTheDocument();
     await user.click(within(machine).getByRole('button', { name: 'Conectar LinkedIn: LinkedIn prueba' }));
     expect(open).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(win.location.href).toBe('http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t'));
+    await waitFor(() => expect(win.location.href).toBe(`${window.location.origin}/api/v1/linkedin/pantalla/entrar?ticket=t`));
     expect(win.opener).toBeNull();
     expect(api.find('POST', '/api/v1/operador/accounts/acc-d/conexion')).toHaveLength(1);
     expect(await within(machine).findByText('LinkedIn conectado hace un momento.')).toBeInTheDocument();
@@ -283,7 +283,7 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
     const { win } = fakeWindow();
     const api = withAccount(directo({ connect: { enabled: true, last: login('esperando') } }), {
       'GET /api/v1/operador/conexiones/login-1': { body: { login: login('esperando'), url: null } },
-      'POST /api/v1/operador/conexiones/login-1/enlace': { body: { login: login('esperando'), url: 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=u' } },
+      'POST /api/v1/operador/conexiones/login-1/enlace': { body: { login: login('esperando'), url: `${window.location.origin}/api/v1/linkedin/pantalla/entrar?ticket=u` } },
       'POST /api/v1/operador/conexiones/login-1/cancelar': { body: { login: login('cancelada', { finished_at: new Date().toISOString() }), url: null } },
     });
     const user = userEvent.setup();
@@ -291,7 +291,7 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
     const machine = await screen.findByRole('region', { name: 'Máquina' });
     expect(await within(machine).findByText(/^Esperando a que entres en LinkedIn \(hasta las/)).toBeInTheDocument();
     await user.click(within(machine).getByRole('button', { name: 'Abrir de nuevo' }));
-    await waitFor(() => expect(win.location.href).toBe('http://localhost/api/v1/linkedin/pantalla/entrar?ticket=u'));
+    await waitFor(() => expect(win.location.href).toBe(`${window.location.origin}/api/v1/linkedin/pantalla/entrar?ticket=u`));
     await user.click(within(machine).getByRole('button', { name: 'Cancelar la conexión' }));
     expect(await within(machine).findByText('Conexión cancelada hace un momento.')).toBeInTheDocument();
     expect(api.find('POST', '/api/v1/operador/conexiones/login-1/cancelar')).toHaveLength(1);
@@ -302,7 +302,7 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
     const open = vi.fn(() => null);
     vi.stubGlobal('open', open);
     withAccount(directo({ connect: { enabled: true, last: null } }), {
-      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t' } },
+      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: `${window.location.origin}/api/v1/linkedin/pantalla/entrar?ticket=t` } },
       'GET /api/v1/operador/conexiones/login-1': { body: { login: login('esperando'), url: null } },
     });
     const user = userEvent.setup();
@@ -310,9 +310,25 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
     const machine = await screen.findByRole('region', { name: 'Máquina' });
     await user.click(await within(machine).findByRole('button', { name: 'Conectar LinkedIn: LinkedIn prueba' }));
     const link = await within(machine).findByRole('link', { name: 'Abrir la pantalla de LinkedIn' });
-    expect(link).toHaveAttribute('href', 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t');
+    expect(link).toHaveAttribute('href', `${window.location.origin}/api/v1/linkedin/pantalla/entrar?ticket=t`);
     expect(link).toHaveAttribute('target', '_blank');
     expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('never opens an address outside this server, whatever the answer brings', async () => {
+    const open = vi.fn(() => null);
+    vi.stubGlobal('open', open);
+    withAccount(directo({ connect: { enabled: true, last: null } }), {
+      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: 'https://example.invalid/entrar?ticket=t' } },
+      'GET /api/v1/operador/conexiones/login-1': { body: { login: login('esperando'), url: null } },
+    });
+    const user = userEvent.setup();
+    renderAt('/ajustes', routes);
+    const machine = await screen.findByRole('region', { name: 'Máquina' });
+    await user.click(await within(machine).findByRole('button', { name: 'Conectar LinkedIn: LinkedIn prueba' }));
+    await within(machine).findByRole('button', { name: /Cancelar/ });
+    expect(within(machine).queryByRole('link', { name: 'Abrir la pantalla de LinkedIn' })).not.toBeInTheDocument();
+    expect((open.mock.calls as unknown[][]).every((call) => call[0] === '')).toBe(true);
   });
 
   it('in the installed app opens no window ahead: the answer brings the link, opened by its own tap', async () => {
@@ -320,7 +336,7 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
     vi.stubGlobal('open', open);
     stubMedia(['(display-mode: standalone)']);
     withAccount(directo({ connect: { enabled: true, last: null } }), {
-      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t' } },
+      'POST /api/v1/operador/accounts/acc-d/conexion': { status: 201, body: { login: login('esperando'), url: `${window.location.origin}/api/v1/linkedin/pantalla/entrar?ticket=t` } },
       'GET /api/v1/operador/conexiones/login-1': { body: { login: login('esperando'), url: null } },
     });
     const user = userEvent.setup();
@@ -328,7 +344,7 @@ describe('Ajustes · Máquina · prueba diaria y Conectar LinkedIn (directo)', (
     const machine = await screen.findByRole('region', { name: 'Máquina' });
     await user.click(await within(machine).findByRole('button', { name: 'Conectar LinkedIn: LinkedIn prueba' }));
     const link = await within(machine).findByRole('link', { name: 'Abrir la pantalla de LinkedIn' });
-    expect(link).toHaveAttribute('href', 'http://localhost/api/v1/linkedin/pantalla/entrar?ticket=t');
+    expect(link).toHaveAttribute('href', `${window.location.origin}/api/v1/linkedin/pantalla/entrar?ticket=t`);
     expect(open).not.toHaveBeenCalled();
     expect(within(machine).getByRole('button', { name: 'Abrir de nuevo' })).toBeInTheDocument();
   });

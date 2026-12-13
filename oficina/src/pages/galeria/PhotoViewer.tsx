@@ -234,6 +234,8 @@ export function PhotoViewer({ photos, index, onIndex, onClose }: PhotoViewerProp
     // iOS's back swipe starts at the left edge.
     if (event.pointerType === 'touch' && pointers.current.size === 0 && event.clientX < EDGE_GUARD) return;
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    // A press on the photo takes the focus off the buttons: it stays in the viewer, so Esc and the arrows keep working.
+    if (!root.current?.contains(document.activeElement)) root.current?.focus({ preventScroll: true });
     try {
       event.currentTarget.setPointerCapture?.(event.pointerId);
     } catch {
@@ -400,7 +402,7 @@ export function PhotoViewer({ photos, index, onIndex, onClose }: PhotoViewerProp
   const label = photo ? `${photoName(photo)}. Foto ${current + 1} de ${photos.length}` : 'Foto';
 
   return (
-    <div ref={root} className={zoomed ? 'photo-viewer zoomed' : 'photo-viewer'} role="dialog" aria-modal="true" aria-label="Foto a pantalla completa" onKeyDown={onKeyDown} data-no-pull>
+    <div ref={root} className={zoomed ? 'photo-viewer zoomed' : 'photo-viewer'} role="dialog" aria-modal="true" aria-label="Foto a pantalla completa" tabIndex={-1} onKeyDown={onKeyDown} data-no-pull>
       <div
         ref={stage}
         className="pv-stage"

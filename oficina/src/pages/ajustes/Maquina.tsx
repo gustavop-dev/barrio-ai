@@ -146,6 +146,14 @@ function StateNote({ line }: { line: { text: string; tone: string } }) {
  * opened ahead (what iOS does with an empty one there is not known: it could leave a blank screen over the app): the
  * answer brings the link «Abrir la pantalla de LinkedIn», opened by a tap of its own.
  */
+function sameOrigin(url: string): boolean {
+  try {
+    return new URL(url, window.location.origin).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 function useRemoteView() {
   const waiting = useRef<Window | null>(null);
   const [link, setLink] = useState<string | null>(null);
@@ -162,6 +170,8 @@ function useRemoteView() {
   const show = (url: string | null) => {
     const win = waiting.current;
     waiting.current = null;
+    // The screen where he types his LinkedIn password is only ever this server's: an address elsewhere is not opened.
+    if (url && !sameOrigin(url)) url = null;
     if (!url) {
       win?.close();
       return;
@@ -201,7 +211,6 @@ function ConnectLinkedIn({ account }: { account: Account }) {
   const open = (answer: AccountLoginAnswer) => {
     setCurrent(answer.login);
     view.show(answer.url);
-    void poll.refetch();
   };
   const connect = () => {
     if (start.isPending) return;
@@ -242,6 +251,7 @@ function ConnectLinkedIn({ account }: { account: Account }) {
             loadingLabel="Cancelando…"
             onClick={() => {
               if (cancel.isPending) return;
+              reopen.reset();
               cancel.mutate(login.id, {
                 onSuccess: (answer) => {
                   view.clearLink();

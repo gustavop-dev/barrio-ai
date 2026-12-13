@@ -55,6 +55,8 @@ interface Pending {
 interface Active {
   id: string;
   fingerY: number;
+  /** Whether the finger (or the page under it) moved since the card lifted: a press let go in place drops nowhere. */
+  moved: boolean;
   lastFrame: number;
   frame: number;
 }
@@ -130,7 +132,7 @@ export function useTouchDrag({
     setDragging(null);
     setHover('');
     setGhost(null);
-    if (drop && stage) latest.current.onDrop(lifted.id, stage);
+    if (drop && stage && lifted.moved) latest.current.onDrop(lifted.id, stage);
   }, []);
 
   const lift = useCallback(() => {
@@ -140,14 +142,21 @@ export function useTouchDrag({
     const box = press.card.getBoundingClientRect();
     const grab = { left: box.left, width: box.width, grab: press.startY - box.top };
     ghostBox.current = grab;
-    const state: Active = { id: press.id, fingerY: press.startY, lastFrame: performance.now(), frame: 0 };
+    const state: Active = { id: press.id, fingerY: press.startY, moved: false, lastFrame: performance.now(), frame: 0 };
     active.current = state;
     setGhost(grab);
     setDragging(press.id);
     hovered.current = '';
-    // The groups re-render as drop zones first; then the stage under the finger is read.
+    // The groups re-render as drop zones first (the empty stages appear and push the list); the page scrolls by what
+    // the card moved, so it stays under the finger and the stage read there is its own, not whichever group slid in.
+    const card = press.card;
     requestAnimationFrame(() => {
-      if (active.current === state) hoverAt(state.fingerY);
+      if (active.current !== state) return;
+      if (card.isConnected) {
+        const shift = card.getBoundingClientRect().top - box.top;
+        if (Math.abs(shift) >= 1) window.scrollBy(0, shift);
+      }
+      hoverAt(state.fingerY);
     });
     // Near the top or bottom edge the page scrolls under the lifted card.
     const tick = (now: number) => {
@@ -160,6 +169,7 @@ export function useTouchDrag({
         const target = Math.min(max, Math.max(0, window.scrollY + delta));
         if (Math.abs(target - window.scrollY) >= 0.5) {
           window.scrollTo(0, target);
+          state.moved = true;
           hoverAt(state.fingerY);
         }
       }
@@ -207,6 +217,7 @@ export function useTouchDrag({
         if (!move.cancelable) return finish(false);
         move.preventDefault();
         move.stopPropagation();
+        if (Math.abs(finger.clientY - start.y) > MOVE_TOLERANCE) state.moved = true;
         state.fingerY = finger.clientY;
         place(finger.clientY);
         hoverAt(finger.clientY);

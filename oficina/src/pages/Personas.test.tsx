@@ -446,6 +446,26 @@ describe('Personas · Oportunidades', () => {
       expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1);
     });
 
+    it('a long press let go in place moves nothing, even with another stage now under the finger', async () => {
+      stubMedia(PHONE_MEDIA);
+      placeGroups();
+      const api = server({ 'GET /api/v1/oportunidades': page(board) });
+      renderApp('/personas?pestana=oportunidades');
+      const lucia = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+
+      // Lifting adds the empty stages above and they slide under the finger; it has not moved.
+      fireEvent.touchStart(lucia, finger(120, 340));
+      await hold();
+      expect(lucia).toHaveClass('lifted');
+      await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+      fireEvent.touchMove(lucia, finger(121, 342));
+      fireEvent.touchEnd(lucia, { touches: [] });
+      expect(document.querySelector('.opp-card.lifted')).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(0);
+      expect(screen.queryByText(/Movida a/)).not.toBeInTheDocument();
+    });
+
     it('a finger that moves before the press fires is a scroll; a cancel, the left edge or the same stage move nothing', async () => {
       stubMedia(PHONE_MEDIA);
       placeGroups();
