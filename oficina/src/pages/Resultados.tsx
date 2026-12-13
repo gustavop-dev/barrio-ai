@@ -1,124 +1,86 @@
-import { useId, useState, type MouseEvent, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import {
-  dataUntil,
-  NOT_SPLIT_BY_MODALITY,
-  periodNote,
-  readDias,
-  readModalidad,
-  RESULTADOS_MODALITIES as MODALITIES,
-  RESULTADOS_PERIODS as PERIODS,
-  RESULTADOS_SECTIONS as SECTIONS,
-} from '../../../compartido/src/logic/resultados';
-import { useResultados } from '../api/hooks';
-import type { Resultados as ResultadosData } from '../api/types';
-import { ErrorRetry, Page, Section, Skeleton } from '../components/ui';
-import { OportunidadForm } from './personas/OportunidadForm';
-import { ResumenSemanal } from './resultados/ResumenSemanal';
-import { Contenido, Equipo, Gente, Negocio, SectionBoundary } from './resultados/sections';
+// /resultados, in three tabs as the native app (movil/src/resultados/ResultadosScreen.tsx): «Panorama» (the weekly
+// summary, the monthly review's teaser and «¿vamos bien?»), «Analítica de LinkedIn» (?pestana=linkedin) and «Revisión
+// mensual» (?pestana=mensual, with the changes waiting for a decision in its label). The tab lives in the URL: changing
+// it is a history step (back returns to the previous tab), and /resultados#revision-mensual (the review's notification,
+// Tu turno) opens the review. The filters of each tab (?dias=, ?modalidad=, ?periodo=…) stay when switching.
+import { useEffect, useRef } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { dataUntil } from '../../../compartido/src/logic/resultados';
+import { REVISION_ANCHOR, REVISION_TAB, revisionTabLabel } from '../../../compartido/src/logic/revisionMensual';
+import { useRevisionMensual } from '../api/hooks';
+import { Page, TabBar } from '../components/ui';
+import { AnaliticaLinkedin } from './resultados/AnaliticaLinkedin';
+import { Panorama } from './resultados/Panorama';
+import { RevisionMensual } from './resultados/RevisionMensual';
 import './resultados/resultados.css';
 
 // Shared with the native app (compartido/src/logic/resultados.ts).
 export { dataUntil };
 
-function jump(id: string) {
-  return (event: MouseEvent<HTMLAnchorElement>) => {
-    event.preventDefault();
-    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById(id)?.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
-    const heading = document.getElementById(`${id}-titulo`);
-    if (heading) {
-      heading.setAttribute('tabindex', '-1');
-      heading.focus({ preventScroll: true });
-    }
-  };
+type Tab = 'panorama' | 'linkedin' | typeof REVISION_TAB;
+
+/** The tab of the URL: ?pestana=, or the review's anchor (#revision-mensual) when there is none. */
+export function readTab(pestana: string | null, hash: string): Tab {
+  if (pestana === 'linkedin' || pestana === REVISION_TAB) return pestana;
+  if (!pestana && hash === `#${REVISION_ANCHOR}`) return REVISION_TAB;
+  return 'panorama';
 }
 
-function Compact<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: string) => void }) {
-  const id = useId();
-  return (
-    <div className="res-select">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={String(value)} onChange={(event) => onChange(event.target.value)}>
-        {options.map((option) => (
-          <option key={option.value} value={String(option.value)}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-/** /resultados: the weekly summary, then «¿vamos bien?» in the order business → audience → content → team. */
 export function Resultados() {
   const [params, setParams] = useSearchParams();
-  const dias = readDias(params.get('dias'));
-  const modalidad = readModalidad(params.get('modalidad'));
-  const query = useResultados(dias, modalidad);
-  const [registering, setRegistering] = useState(false);
-  const data = query.data;
-  const retry = () => void query.refetch();
+  const location = useLocation();
+  const tab = readTab(params.get('pestana'), location.hash);
+  // The label of the last tab counts the changes waiting for a decision (the same query as the tab, cached).
+  const pending = useRevisionMensual().data?.latest?.pending;
+  const tabsRef = useRef<HTMLDivElement>(null);
+  const reveal = useRef(false);
 
-  const set = (key: 'dias' | 'modalidad', value: string, fallback: string) => {
-    setParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        if (value === fallback) next.delete(key);
-        else next.set(key, value);
-        return next;
-      },
-      { replace: true },
-    );
+  const choose = (next: Tab) => {
+    if (next === tab) return;
+    reveal.current = true;
+    // A history step, as the tabs of Personas: back returns to the previous tab.
+    setParams((current) => {
+      const updated = new URLSearchParams(current);
+      if (next === 'panorama') updated.delete('pestana');
+      else updated.set('pestana', next);
+      return updated;
+    });
   };
 
-  const block = (render: (data: ResultadosData) => ReactNode, skeleton = 4) => {
-    if (data) return <SectionBoundary onRetry={retry}>{render(data)}</SectionBoundary>;
-    if (query.isPending) return <Skeleton variant="kpi" count={skeleton} label="Cargando…" />;
-    return <p className="res-muted">No se pudo cargar esta sección.</p>;
-  };
+  useEffect(() => {
+    const bar = tabsRef.current;
+    if (!bar) return;
+    // The selected tab in sight when the bar scrolls sideways (a phone, «Revisión mensual · 2» off the edge).
+    const list = bar.querySelector<HTMLElement>('[role="tablist"]');
+    const selected = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (list && selected) {
+      const box = list.getBoundingClientRect();
+      const item = selected.getBoundingClientRect();
+      if (item.left < box.left) list.scrollLeft -= box.left - item.left;
+      else if (item.right > box.right) list.scrollLeft += item.right - box.right;
+    }
+    // Opened from below («Ver la revisión» in Panorama): the new tab starts at the bar, not halfway down.
+    if (reveal.current) {
+      reveal.current = false;
+      if (bar.getBoundingClientRect().top < 0) bar.scrollIntoView?.({ block: 'start' });
+    }
+    // `pending` too: the label grows to «Revisión mensual · 2» when the review arrives and must stay in sight.
+  }, [tab, pending]);
 
-  const notSplit = modalidad !== 'todo' ? NOT_SPLIT_BY_MODALITY : undefined;
+  const tabs: { value: Tab; label: string }[] = [
+    { value: 'panorama', label: 'Panorama' },
+    { value: 'linkedin', label: 'Analítica de LinkedIn' },
+    { value: REVISION_TAB, label: revisionTabLabel(pending) },
+  ];
 
   return (
     <Page title="Resultados">
-      <ResumenSemanal />
-
-      <div className="res-controls">
-        <div className="res-selects">
-          <Compact label="Periodo" value={dias} options={PERIODS} onChange={(value) => set('dias', value, '28')} />
-          <Compact label="Modalidad" value={modalidad} options={MODALITIES} onChange={(value) => set('modalidad', value, 'todo')} />
-        </div>
-        <p className="res-muted" aria-live="polite">
-          {periodNote(data, query.isPending, dias)}
-        </p>
-        <nav aria-label="Secciones de Resultados" className="res-jump">
-          {SECTIONS.map((section) => (
-            <a key={section.id} href={`#${section.id}`} onClick={jump(section.id)}>
-              {section.chip}
-            </a>
-          ))}
-        </nav>
+      <div ref={tabsRef} className="res-tabs">
+        <TabBar<Tab> label="Resultados" tabs={tabs} value={tab} onChange={choose} idPrefix="resultados" />
       </div>
-
-      {query.isError ? <ErrorRetry title={data ? 'No se pudo actualizar' : 'No se pudieron cargar los resultados'} error={query.error} onRetry={retry} /> : null}
-
-      <div className={query.isPlaceholderData ? 'res-body stale' : 'res-body'} aria-busy={query.isPlaceholderData || undefined}>
-        <Section id={SECTIONS[0].id} label={SECTIONS[0].label} className="res-section">
-          {block((d) => <Negocio data={d.negocio} onRegister={() => setRegistering(true)} />, 6)}
-        </Section>
-        <Section id={SECTIONS[1].id} label={SECTIONS[1].label} className="res-section">
-          {block((d) => <Gente data={d.audiencia} />, 6)}
-        </Section>
-        <Section id={SECTIONS[2].id} label={SECTIONS[2].label} intro={notSplit} className="res-section">
-          {block((d) => <Contenido data={d.contenido} />)}
-        </Section>
-        <Section id={SECTIONS[3].id} label={SECTIONS[3].label} intro={notSplit} className="res-section">
-          {block((d) => <Equipo data={d.equipo} />)}
-        </Section>
+      <div id={`resultados-${tab}-panel`} role="tabpanel" aria-labelledby={`resultados-${tab}`} className="res-panel">
+        {tab === 'linkedin' ? <AnaliticaLinkedin /> : tab === REVISION_TAB ? <RevisionMensual /> : <Panorama onOpenRevision={() => choose(REVISION_TAB)} />}
       </div>
-
-      {registering ? <OportunidadForm onClose={() => setRegistering(false)} /> : null}
     </Page>
   );
 }

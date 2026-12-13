@@ -84,6 +84,11 @@ describe('Resultados rules', () => {
       ['p-3', false, false, true],
     ]);
     expect(chart.bars[1]!.label).toBe('Post 2, 5 nov: 960 impresiones a las 24 h');
+    expect(chart.median).toBe('La línea es la mediana de las 4 semanas anteriores (1.250).');
+    expect(chart.caption).toBe('La línea es la mediana de las 4 semanas anteriores (1.250). Toca una barra para ver la pieza.');
+    const noMedian = impressionsChart({ ...resultadosFixture().contenido.chart, median_previous_4_weeks: { '7d': null, '24h': null } }, '7d');
+    expect(noMedian.median).toBe('Aún no hay mediana de las 4 semanas anteriores.');
+    expect(noMedian.caption).toBe('Aún no hay mediana de las 4 semanas anteriores. Toca una barra para ver la pieza.');
   });
 
   it('sorts posts with missing values last and reads who commented', () => {
