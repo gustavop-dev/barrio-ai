@@ -57,6 +57,8 @@ interface Active {
   fingerY: number;
   /** Whether the finger (or the page under it) moved since the card lifted: a press let go in place drops nowhere. */
   moved: boolean;
+  /** What the page scrolled to keep the card under the finger when it lifted; given back if it is let go in place. */
+  shift: number;
   lastFrame: number;
   frame: number;
 }
@@ -132,6 +134,7 @@ export function useTouchDrag({
     setDragging(null);
     setHover('');
     setGhost(null);
+    if (!lifted.moved && lifted.shift) window.scrollBy(0, -lifted.shift);
     if (drop && stage && lifted.moved) latest.current.onDrop(lifted.id, stage);
   }, []);
 
@@ -142,7 +145,7 @@ export function useTouchDrag({
     const box = press.card.getBoundingClientRect();
     const grab = { left: box.left, width: box.width, grab: press.startY - box.top };
     ghostBox.current = grab;
-    const state: Active = { id: press.id, fingerY: press.startY, moved: false, lastFrame: performance.now(), frame: 0 };
+    const state: Active = { id: press.id, fingerY: press.startY, moved: false, shift: 0, lastFrame: performance.now(), frame: 0 };
     active.current = state;
     setGhost(grab);
     setDragging(press.id);
@@ -154,7 +157,11 @@ export function useTouchDrag({
       if (active.current !== state) return;
       if (card.isConnected) {
         const shift = card.getBoundingClientRect().top - box.top;
-        if (Math.abs(shift) >= 1) window.scrollBy(0, shift);
+        if (Math.abs(shift) >= 1) {
+          const before = window.scrollY;
+          window.scrollBy(0, shift);
+          state.shift = window.scrollY - before;
+        }
       }
       hoverAt(state.fingerY);
     });
@@ -162,14 +169,15 @@ export function useTouchDrag({
     const tick = (now: number) => {
       if (active.current !== state) return;
       const band = visibleBand();
-      const delta = autoScrollDelta(state.fingerY, band.top, band.height, AUTO_SCROLL_EDGE, AUTO_SCROLL_SPEED, Math.min(64, now - state.lastFrame));
+      // Only a finger that has moved scrolls the page: a still press near an edge would otherwise slide another stage
+      // under it and drop there.
+      const delta = !state.moved ? 0 : autoScrollDelta(state.fingerY, band.top, band.height, AUTO_SCROLL_EDGE, AUTO_SCROLL_SPEED, Math.min(64, now - state.lastFrame));
       state.lastFrame = now;
       if (delta) {
         const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
         const target = Math.min(max, Math.max(0, window.scrollY + delta));
         if (Math.abs(target - window.scrollY) >= 0.5) {
           window.scrollTo(0, target);
-          state.moved = true;
           hoverAt(state.fingerY);
         }
       }
