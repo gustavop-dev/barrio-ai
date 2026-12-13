@@ -23,6 +23,9 @@ const AUTO_SCROLL_EDGE = 80;
 const AUTO_SCROLL_SPEED = 700;
 /** Half the gap between stage groups: a finger in the gap counts for the closest group. */
 const ZONE_SLACK = 12;
+/** The finger has to travel this far after the lift before the page scrolls under it: a thumb that only drifts near an
+ * edge does not send the list running. */
+const AUTO_SCROLL_TRAVEL = 24;
 const NO_START = 'select, button, input, textarea, label, [role="dialog"], [aria-modal="true"]';
 
 export interface DragGhost {
@@ -59,6 +62,8 @@ interface Active {
   moved: boolean;
   /** What the page scrolled to keep the card under the finger when it lifted; given back if it is let go in place. */
   shift: number;
+  /** The finger travelled enough for the edges to scroll the page. */
+  travelled: boolean;
   lastFrame: number;
   frame: number;
 }
@@ -145,7 +150,7 @@ export function useTouchDrag({
     const box = press.card.getBoundingClientRect();
     const grab = { left: box.left, width: box.width, grab: press.startY - box.top };
     ghostBox.current = grab;
-    const state: Active = { id: press.id, fingerY: press.startY, moved: false, shift: 0, lastFrame: performance.now(), frame: 0 };
+    const state: Active = { id: press.id, fingerY: press.startY, moved: false, shift: 0, travelled: false, lastFrame: performance.now(), frame: 0 };
     active.current = state;
     setGhost(grab);
     setDragging(press.id);
@@ -169,9 +174,9 @@ export function useTouchDrag({
     const tick = (now: number) => {
       if (active.current !== state) return;
       const band = visibleBand();
-      // Only a finger that has moved scrolls the page: a still press near an edge would otherwise slide another stage
-      // under it and drop there.
-      const delta = !state.moved ? 0 : autoScrollDelta(state.fingerY, band.top, band.height, AUTO_SCROLL_EDGE, AUTO_SCROLL_SPEED, Math.min(64, now - state.lastFrame));
+      // Only a finger that has travelled scrolls the page: a still or drifting press near an edge would otherwise slide
+      // another stage under it and drop there.
+      const delta = !state.travelled ? 0 : autoScrollDelta(state.fingerY, band.top, band.height, AUTO_SCROLL_EDGE, AUTO_SCROLL_SPEED, Math.min(64, now - state.lastFrame));
       state.lastFrame = now;
       if (delta) {
         const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
@@ -226,6 +231,7 @@ export function useTouchDrag({
         move.preventDefault();
         move.stopPropagation();
         if (Math.abs(finger.clientY - start.y) > MOVE_TOLERANCE) state.moved = true;
+        if (Math.abs(finger.clientY - start.y) > AUTO_SCROLL_TRAVEL) state.travelled = true;
         state.fingerY = finger.clientY;
         place(finger.clientY);
         hoverAt(finger.clientY);
