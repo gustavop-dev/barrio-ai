@@ -188,6 +188,8 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+    /* .of-layout aligns to the start for the desktop grid: here every box takes the whole width. */
+    align-items: stretch;
   }
   .of-root.is-phone > .page {
     padding: 0;
