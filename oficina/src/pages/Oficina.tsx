@@ -168,6 +168,7 @@ export function Oficina() {
   /** A close asked the history to go back; until it does, the panel's entry is still the current one. */
   const goingBack = useRef(false);
   const backTimer = useRef(0);
+  const [sheetRun, setSheetRun] = useState(0);
   const latestSelection = useRef(selection);
   useEffect(() => {
     latestSelection.current = selection;
@@ -198,6 +199,9 @@ export function Oficina() {
     [select],
   );
   const closeSheet = useCallback(() => {
+    // A new sheet next time: a choice landing in the same render as this close must not inherit the one that just
+    // slid away (height 0, no touches), which would leave it open but invisible.
+    setSheetRun((run) => run + 1);
     setSelection(null);
     latestSelection.current = null;
     setSheetSnap(SHEET_HALF);
@@ -407,7 +411,7 @@ export function Oficina() {
       </Page>
 
       {sheetOpen && panel ? (
-        <BottomSheet labelledBy={headingId} onClose={closeSheet} sheetRef={sheetRef} onSnap={setSheetSnap} phone={phone} reduced={reduced}>
+        <BottomSheet key={sheetRun} labelledBy={headingId} onClose={closeSheet} sheetRef={sheetRef} onSnap={setSheetSnap} phone={phone} reduced={reduced}>
           {panel}
         </BottomSheet>
       ) : null}

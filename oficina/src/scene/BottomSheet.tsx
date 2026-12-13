@@ -86,6 +86,7 @@ export function BottomSheet({ labelledBy, onClose, children, sheetRef, onSnap, p
   const drag = useRef<{ startY: number; startHeight: number; pointer: number; moved: boolean; samples: Sample[]; position: number } | null>(null);
   const frame = useRef(0);
   const closing = useRef(false);
+  const exitTimer = useRef(0);
   const latest = useRef({ onClose, onSnap, phone, reduced, room });
   useEffect(() => {
     latest.current = { onClose, onSnap, phone, reduced, room };
@@ -113,8 +114,9 @@ export function BottomSheet({ labelledBy, onClose, children, sheetRef, onSnap, p
     closing.current = true;
     own.current.classList.add('closing');
     place(0, true, SHEET_EXIT_MS);
-    window.setTimeout(finish, SHEET_EXIT_MS);
+    exitTimer.current = window.setTimeout(finish, SHEET_EXIT_MS);
   }, [finish, place]);
+  useEffect(() => () => window.clearTimeout(exitTimer.current), []);
 
   /** The room and snap the height was last written for. */
   const placed = useRef('');
