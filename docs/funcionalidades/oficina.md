@@ -43,7 +43,7 @@ La pantalla de inicio: la oficina en pixel art con los 17 roles del equipo. Van 
   12. **Dado** un rol que pasa a `trabajando`, una captura (llaman al director) o una entrega (va quien entrega y llaman a quien recibe), **cuando** ocurre, **entonces** caminan rápido a su puesto, su zona se ilumina y su pantalla se enciende. Al terminar se quedan 15 s (30 s si los llamaron) y vuelven a descansar.
   13. **Dado** agentes descansando, **cuando** pasa el tiempo, **entonces** cambian de juego cada 16 a 42 s (hay más lugares que agentes), se hablan con emojis y su pareja les contesta. De vez en cuando arman una fiesta con la pista encendida, y entre las 22:00 y las 6:00 del teléfono se quedan dormidos («zzz»).
   14. **Dado** que la actividad aún no se conoce, **cuando** abre la oficina, **entonces** todos siguen en su puesto con las luces encendidas.
-- **Brechas código/docs:** `oficina/README.md` describe los botones «Activar ambiente» y «Luz de tarde», que no existen en el código actual.
+- **Brechas código/docs:** —
 - **Cobertura QA:** OFI-01.4, OFI-01.5 (el agente de inbox en espera, con su último read_inbox, abierto desde su equipo), OFI-01.8 y la sala de juegos de OFI-01.11 (captura) en `movil/.maestro/03-oficina.yaml` · OFI-01.1–3 y 5 en `team_backend/tests/test_oficina.py` · OFI-01.10–14 en `compartido/src/scene/engine.suite.ts` y `plan.suite.ts`; el dibujo compilado para el hilo de la interfaz en `movil/src/scene/runtime.worklet.test.ts` · OFI-01.6, 7 y 9 sin prueba E2E · 2026-11-11 · pendiente de CI
 
 ### OFI-02 · Estado de cada personaje <a id="ofi-02"></a>
@@ -74,7 +74,7 @@ La pantalla de inicio: la oficina en pixel art con los 17 roles del equipo. Van 
   5. **Dado** la máquina en pausa, **cuando** se pinta la línea, **entonces** dice «La máquina está en pausa. Nadie toca tu LinkedIn.»; sin nadie trabajando, «Nadie camina: el equipo está en espera.».
   6. **Dado** un `desde` inválido, **cuando** se pide a la API, **entonces** responde 400 «desde debe ser una fecha ISO».
   7. **Dado** que la API de eventos responde 403 o 404, **cuando** pasa, **entonces** se deja de consultar; la app dice «El registro de eventos no está disponible. Se muestra la actividad real de cada rol.».
-- **Brechas código/docs:** en la app la línea se retira sola a los 3,5 s; en la PWA no. La PWA no muestra ningún aviso si fallan los eventos por otro motivo. Además de las etapas editoriales y los comentarios, el trabajo de fondo emite entregas (`oficina_eventos.job_done` y `lead_reviewed`): observar referentes, descubrir y clasificar personas, leer el inbox, medir y la revisión del líder.
+- **Brechas código/docs:** desde 12/2026 la línea de la PWA entra, se queda 3,5 s y se retira como la de la app (`scene/OfficeNarration.tsx`; con movimiento reducido ni se mueve ni se retira), elegir a un agente la hace decir qué hace, y si fallan los eventos o el estado de la máquina hay un aviso con «Reintentar» (en el teléfono, sobre la parte baja de la escena). Además de las etapas editoriales y los comentarios, el trabajo de fondo emite entregas (`oficina_eventos.job_done` y `lead_reviewed`): observar referentes, descubrir y clasificar personas, leer el inbox, medir y la revisión del líder.
 - **Cobertura QA:** OFI-03.2 y 4 en `movil/.maestro/03-oficina.yaml` (entregas de fondo sembradas, resumidas en «Lo último que hizo») · OFI-03.1–3 y 6 en `team_backend/tests/test_eventos.py` · 2026-11-08 · pasa
 
 ### OFI-04 · Paneles de equipo y de rol <a id="ofi-04"></a>
@@ -98,28 +98,31 @@ La pantalla de inicio: la oficina en pixel art con los 17 roles del equipo. Van 
 - **Dónde:** PWA · app
 - **Estado:** parcial
 - **Qué hace para Gustavo:** después de mandar una captura, ve cómo cae un sobre en Operación y cómo lo lleva a Mesa editorial.
-- **Código:** `compartido/src/scene/runtime.ts` (`receiveCapture`); app `movil/src/scene/captureReceipts.ts` (escucha el éxito de `createCaptura`). La PWA no lo llama.
+- **Código:** `compartido/src/scene/runtime.ts` (`receiveCapture`); app `movil/src/scene/captureReceipts.ts` (escucha el éxito de `createCaptura`); PWA `oficina/src/capture/receipts.ts`, igual (desde 12/2026).
 - **Criterios de aceptación:**
   1. **Dado** una captura enviada con éxito, **cuando** vuelve a la oficina, **entonces** cae un sobre en Operación con «Llegó tu captura a la oficina.», Operación lo recoge y lo lleva a Mesa editorial («Operación lleva tu captura a Mesa editorial.», «Director editorial recibe tu captura.»).
-  2. **Dado** la PWA, **cuando** envía una captura, **entonces** ve la misma animación. **Hoy falla:** la PWA nunca llama a `receiveCapture`.
+  2. **Dado** la PWA, **cuando** envía una captura, **entonces** ve la misma animación (una vez por captura, también si la envió desde otra vista antes de abrir la Oficina).
   3. **Dado** una captura con audio o fotos en la app, **cuando** la envía, **entonces** ve la animación. **Hoy falla** porque el envío falla ([CAP-04](captura.md#cap-04)).
   4. **Dado** una captura que se deshace, **cuando** se deshace, **entonces** no debería quedar la animación de entrega. **Hoy:** la app la reproduce igual.
 - **Brechas código/docs:** —
-- **Cobertura QA:** sin prueba E2E: la línea «Llegó tu captura a la oficina.» se retira a los 3,5 s y el sobre es dibujo de Skia sin vistas; en el emulador con render por software Maestro no la ve de forma fiable. Lo cubren `movil/src/scene/OficinaScreen.test.tsx` y `compartido/src/scene/engine.suite.ts` · 2026-11-08
+- **Cobertura QA:** PWA: Vitest `capture/receipts.test.ts` y `pages/Oficina.test.tsx`. Sin prueba E2E: la línea «Llegó tu captura a la oficina.» se retira a los 3,5 s y el sobre es dibujo de Skia sin vistas; en el emulador con render por software Maestro no la ve de forma fiable. Lo cubren `movil/src/scene/OficinaScreen.test.tsx` y `compartido/src/scene/engine.suite.ts` · 2026-11-08
 
 ### OFI-06 · Gestos en la escena <a id="ofi-06"></a>
 
-- **Dónde:** app
+- **Dónde:** app · PWA en el teléfono
 - **Estado:** funciona
 - **Qué hace para Gustavo:** en el teléfono mueve la oficina, hace zoom y recarga tirando hacia abajo desde arriba de la escena.
-- **Código:** `movil/src/scene/OfficeCanvas.tsx` (`usePanGesture`, `usePinchGesture`, `useTapGesture`), `viewport.ts`, tokens de `theme/motion.ts`.
+- **Código:** `movil/src/scene/OfficeCanvas.tsx` (`usePanGesture`, `usePinchGesture`, `useTapGesture`), `viewport.ts`, tokens de `theme/motion.ts`; PWA `oficina/src/scene/camera.ts` (la cámara, sin React), `SceneViewport.tsx`, `renderer.ts`, `BottomSheet.tsx`; común `compartido/src/scene/viewport.ts`.
 - **Criterios de aceptación:**
   1. **Dado** la escena, **cuando** arrastra (8 pt como mínimo), **entonces** la oficina se desplaza.
   2. **Dado** la escena, **cuando** pellizca, **entonces** hace zoom entre 1× y 3×; un doble toque vuelve al inicio, arriba de la oficina.
   3. **Dado** la escena en su parte de arriba, **cuando** tira hacia abajo más de 64 pt y suelta, **entonces** la escena cede un poco bajo el dedo y se vuelven a pedir la actividad y los eventos.
   4. **Dado** un toque en un personaje, **cuando** lo hace, **entonces** vibra levemente y se abre su panel.
-- **Brechas código/docs:** —
-- **Cobertura QA:** OFI-06.1, 3 y 4 y el doble toque de OFI-06.2 en `movil/.maestro/03-oficina.yaml` (arrastre, doble toque y tirar para recargar desde arriba de la escena, sin cierres) · el pellizco de OFI-06.2 no se puede hacer en Maestro (un solo dedo) · 2026-11-11 · pendiente de CI
+  5. **PWA en el teléfono (< 900 px):** **Dado** la Oficina, **cuando** la abre, **entonces** la escena ocupa el hueco entre las barras con el plano a todo el ancho, abre arriba o en la sala de juegos según haya alguien trabajando, y responde a los criterios 1 a 3 (más la inercia al soltar); la página no se desplaza, no hace zoom y su tirar para actualizar no actúa (la escena tiene el suyo; «Actualizar» para teclado y lector de pantalla). Un toque que empieza a menos de 24 px del borde izquierdo no es de la escena.
+  6. **PWA en el teléfono:** **Dado** que elige un equipo o un agente (la etiqueta de la zona se prueba antes que las personas), **cuando** se abre su panel, **entonces** queda a media altura, la cámara centra lo elegido en la parte libre y el asa lo lleva a casi toda la altura o lo cierra; «atrás» del sistema lo cierra sin salir de la Oficina. La escena se detiene bajo el panel a toda altura, bajo cualquier hoja o modal y con la página oculta.
+  7. **PWA en el teléfono:** **Dado** la escena, **cuando** la mira, **entonces** no hay leyenda, tira de equipos, enlace al mapa ni crédito a la vista; la tira «Equipos» sigue para teclado y lector de pantalla (aparece al recibir el foco). El escritorio no cambia.
+- **Brechas código/docs:** en la PWA no hay vibración. Lo que pide un iPhone de verdad (pellizco, inercia, el borde izquierdo, que la página no haga zoom) solo tiene pruebas unitarias.
+- **Cobertura QA:** OFI-06.1, 3 y 4 y el doble toque de OFI-06.2 en `movil/.maestro/03-oficina.yaml` (arrastre, doble toque y tirar para recargar desde arriba de la escena, sin cierres) · PWA: Vitest `scene/camera.test.ts`, `scene/BottomSheet.test.tsx`, `scene/OfficeNarration.test.tsx` y `pages/Oficina.test.tsx` (OFI-06.5–7) · el pellizco de OFI-06.2 no se puede hacer en Maestro (un solo dedo) · 2026-11-11 · pendiente de CI
 
 ### OFI-07 · Banner de máquina o cuenta en pausa <a id="ofi-07"></a>
 
@@ -154,7 +157,7 @@ La pantalla de inicio: la oficina en pixel art con los 17 roles del equipo. Van 
 - **Dónde:** PWA · app
 - **Estado:** funciona
 - **Qué hace para Gustavo:** llega a cada vista desde las barras, con el contador de la Bandeja de entrada (antes «Tu turno», renombrada el 12/11/2026) y el punto de Notificaciones siempre a la vista.
-- **Código:** PWA `components/Layout.tsx`, `components/ui/BackLink.tsx` y `lib/navTrail.ts` (el «‹» que vuelve de verdad), `lib/scrollMemory.ts` (el scroll de cada vista), `pages/NoEncontrada.tsx`; app `components/shell/BottomBar.tsx`, `TopBar.tsx`, `TurnBadge.tsx` (el contador), `tabTransitions.ts`, `movil/src/app/(app)/(tabs)/_layout.tsx`.
+- **Código:** PWA `components/Layout.tsx`, `components/routeMotion.tsx` (cómo cambian las vistas en el teléfono), `components/ui/BackLink.tsx` y `lib/navTrail.ts` (el «‹» que vuelve de verdad), `lib/scrollMemory.ts` (el scroll de cada vista), `pages/NoEncontrada.tsx`; app `components/shell/BottomBar.tsx`, `TopBar.tsx`, `TurnBadge.tsx` (el contador), `tabTransitions.ts`, `movil/src/app/(app)/(tabs)/_layout.tsx`.
 - **Criterios de aceptación:**
   1. **Dado** la PWA en escritorio, **cuando** la abre, **entonces** la barra lateral tiene «Capturar», Oficina, Bandeja de entrada, Notificaciones, Calendario, Resultados, Personas, Galería y Ajustes, y el crédito «Arte: LimeZu · Modern Interiors».
   2. **Dado** la app, **cuando** la abre, **entonces** la barra inferior tiene Oficina, Resultados, el botón de captura, Personas y Bandeja (con su contador, en alerta si hay algo crítico; la Galería salió el 12/11/2026), y la superior los iconos de Notificaciones (con punto), Calendario y Ajustes. La PWA en el teléfono es igual desde 12/2026 (`/galeria` lleva a Ajustes › Fotos de perfil).
@@ -162,11 +165,12 @@ La pantalla de inicio: la oficina en pixel art con los 17 roles del equipo. Van 
   6. **PWA:** **Dado** que vuelve atrás o a una vista de las barras, **cuando** llega, **entonces** la vista está con el scroll donde la dejó; una vista nueva empieza arriba y un cambio de filtro o pestaña no mueve el scroll.
   7. **PWA:** **Dado** una dirección que la PWA no tiene, **cuando** la abre, **entonces** ve dentro de la app «Esta vista no existe», «El enlace apunta a algo que la app no tiene (o todavía no).» e «Ir a la Oficina», como la app.
   8. **PWA en el teléfono:** **Dado** cualquier vista, **cuando** tira de ella hacia abajo desde arriba y suelta pasado el umbral, **entonces** aparece un indicador pequeño bajo la barra y se recarga lo que está en pantalla («Actualizando…» para el lector de pantalla). No actúa dentro de hojas, campos o la hoja de la escena.
+  10. **PWA en el teléfono:** **Dado** que cambia de vista, **cuando** llega, **entonces** una píldora se desliza bajo la vista activa de la barra inferior y su icono da un salto; entre vistas de la barra la nueva aparece y sube 8 px; un detalle y las vistas de la barra superior entran desde la derecha y, al volver, la que se va sale hacia la derecha. Cuando llega una notificación la campana se balancea y su punto salta. Nada de esto ocurre con movimiento reducido ni en escritorio, y no hay arrastre propio desde el borde (el de iOS no se anima dos veces).
   9. **PWA en el teléfono:** **Dado** una hoja o un modal, **cuando** se abre, **entonces** sube desde abajo, se cierra arrastrando el asa o la cabecera hacia abajo (pasada la mitad, o rápido) o tocando el fondo, la página de detrás no se mueve y con el teclado abierto el campo y los botones quedan a la vista.
   4. **Dado** «Saltar al contenido», **cuando** navega con teclado en la PWA, **entonces** es lo primero que recibe el foco.
   5. **Dado** cada vista de la PWA, **cuando** se abre, **entonces** el título de la pestaña es «<Vista> · 0ff1ce».
 - **Brechas código/docs:** el diseño original (`DISENO-VISTAS.md`, rama `feat/rediseno-oficina`) tenía cinco entradas en la barra inferior (Oficina, Tu turno, Calendario, Resultados, Personas); la app pone desde el 12/11/2026 la Bandeja en la barra inferior (en el sitio de la Galería) y Notificaciones, Calendario y Ajustes arriba; la PWA en el teléfono hace lo mismo desde 12/2026. Lo que pide un iPhone de verdad (el arrastre de las hojas, el teclado, el tirar para actualizar) solo tiene pruebas unitarias.
-- **Cobertura QA:** OFI-09.2–3 en `movil/.maestro/02-navegacion.yaml` (barras con la Bandeja abajo, contador y punto, atrás de Android por el historial, una ficha con «‹», atrás y arrastre del borde, «‹ Bandeja» en una pieza abierta por enlace) y Jest (`navegacion.test.tsx`, `barraSuperior.test.tsx`) · OFI-09.1, 4 y 5 son de la PWA · PWA: Vitest `Layout.test.tsx` (barras, «‹» al origen, `/galeria`), `App.test.tsx` (7), `lib/navTrail.test.ts`, `lib/scrollMemory.test.tsx` (6), `components/ui/PullToRefresh.test.tsx` (8), `components/ui/DialogSheet.test.tsx` (9).
+- **Cobertura QA:** OFI-09.2–3 en `movil/.maestro/02-navegacion.yaml` (barras con la Bandeja abajo, contador y punto, atrás de Android por el historial, una ficha con «‹», atrás y arrastre del borde, «‹ Bandeja» en una pieza abierta por enlace) y Jest (`navegacion.test.tsx`, `barraSuperior.test.tsx`) · OFI-09.1, 4 y 5 son de la PWA · PWA: Vitest `Layout.test.tsx` (barras, «‹» al origen, `/galeria`), `App.test.tsx` (7), `lib/navTrail.test.ts`, `lib/scrollMemory.test.tsx` (6), `components/ui/PullToRefresh.test.tsx` (8), `components/ui/DialogSheet.test.tsx` (9), `components/routeMotion.test.tsx` y `Layout.test.tsx` (10).
 
 ### OFI-10 · Editor visual como integrante de Editorial <a id="ofi-10"></a>
 

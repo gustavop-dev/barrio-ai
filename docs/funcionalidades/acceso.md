@@ -28,16 +28,16 @@ Cómo entra Gustavo en la PWA (sesión de Django con cookie y CSRF) y en la app 
 - **Dónde:** PWA · backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** entra con su usuario y su contraseña de Django.
-- **Código:** `GET /api/v1/auth/session` (fija la cookie CSRF), `POST /api/v1/auth/login {username, password}`; `Login.tsx` (en Safari de un iPhone, sin instalar, muestra la pista «Instala 0ff1ce en tu iPhone»: `push/PushNotes.tsx`).
+- **Código:** `GET /api/v1/auth/session` (fija la cookie CSRF), `POST /api/v1/auth/login {username, password}`; `Login.tsx` (en Safari de un iPhone, sin instalar, muestra la pista «Instala 0ff1ce en tu iPhone»: `push/PushNotes.tsx`), `components/Splash.tsx` (la pantalla mientras se comprueba la sesión: el papel y el isotipo de la imagen de arranque).
 - **Criterios de aceptación:**
   1. **Dado** que no tiene sesión, **cuando** abre la PWA, **entonces** ve «Comprobando sesión…» y después la pantalla de entrada con «La oficina de agentes de IA que trabaja tu LinkedIn.», «Entrar», «Usa tu usuario y contraseña de Django.», los campos «Usuario» y «Contraseña» (con «Mostrar contraseña») y «Entrar».
-  2. **Dado** credenciales correctas, **cuando** pulsa «Entrar», **entonces** el botón dice «Entrando…», la API responde 200 con el usuario y llega a la Oficina (o a la ruta de `next`).
+  2. **Dado** credenciales correctas, **cuando** pulsa «Entrar», **entonces** el botón dice «Entrando…», la API responde 200 con el usuario, la puerta pixel de la imagen se abre y la imagen salta a 2× y a 3× mientras el formulario se va (0,72 s en total, los tiempos de la entrada de la app) y llega a la Oficina (o a la ruta de `next`). Con movimiento reducido pasa al instante. La navegación la decide un reloj, no el final de una animación.
   3. **Dado** credenciales incorrectas, **cuando** pulsa «Entrar», **entonces** la API responde 400 y ve «Usuario o contraseña incorrectos.».
   4. **Dado** que no hay conexión, **cuando** pulsa «Entrar», **entonces** ve «No pudimos conectar con la oficina. Revisa tu conexión e intenta de nuevo.».
-  5. **Dado** un campo vacío, **cuando** pulsa «Entrar», **entonces** no se envía y el foco va al campo vacío.
+  5. **Dado** un campo vacío, **cuando** mira «Entrar», **entonces** está desactivado, como en la app (desde 12/2026).
   6. **Dado** que ya tiene sesión, **cuando** abre `/login`, **entonces** va directo a la Oficina.
 - **Brechas código/docs:** si el `POST` entra pero la cookie no se guarda (por ejemplo una cookie `Secure` por HTTP en desarrollo), la PWA vuelve a `/login` sin ningún mensaje. En producción (HTTPS) no ocurre.
-- **Cobertura QA:** pendiente
+- **Cobertura QA:** Vitest `pages/Login.test.tsx` (la entrada, su reloj, movimiento reducido, el fallo que no la arranca, «Entrar» desactivado); en un iPhone de verdad, pendiente
 
 ### ACC-02 · Entrar en la app <a id="acc-02"></a>
 
