@@ -1,7 +1,7 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
-import { useAddContactNote, useContact, useDiscardContact, useOportunidades, usePassContact, useReleaseContact } from '../api/hooks';
+import { useAddContactNote, useConfirmFit, useContact, useDiscardContact, useOportunidades, usePassContact, useReleaseContact } from '../api/hooks';
 import type { Contact, ContactHistoryEntry, ContactNote, Opportunity } from '../api/types';
 import { useSession } from '../auth/session';
 import { useCapture } from '../capture/CaptureContext';
@@ -25,6 +25,8 @@ import {
   StageTrack,
   useToast,
 } from '../components/ui';
+import { useKeyboardViewport } from '../components/ui/DialogSheet';
+import { matchesMedia, PHONE_LAYOUT, REDUCED_MOTION } from '../lib/media';
 import {
   actionStateLabel,
   capabilityLabel,
@@ -36,7 +38,7 @@ import {
   labelOf,
   networkDistanceLabel,
 } from '../lib/format';
-import { attendedBy, displayName, eventLabel, passTargets, suggestedModality } from '../../../compartido/src/logic/barrio';
+import { attendedBy, displayName, eventLabel, leadDoubtText, passTargets, suggestedModality } from '../../../compartido/src/logic/barrio';
 import { agree, isFeminineName } from '../../../compartido/src/logic/genero';
 import { journey } from './personas/journey';
 import {
@@ -78,6 +80,35 @@ function NextStep({ contact }: { contact: Contact }) {
           Ir a la Bandeja
         </ButtonLink>
       ) : null}
+    </Card>
+  );
+}
+
+/**
+ * BAR-17, as the native app: the lead stopped someone the classifier said fits. «Sí, encaja» is sent at once (no
+ * deferred send); an error stays inside the card and pressing again retries. It takes the next step's place.
+ */
+function LeadDoubt({ contact }: { contact: Contact }) {
+  const confirm = useConfirmFit();
+  const toast = useToast();
+  const text = leadDoubtText(contact);
+  if (!text) return null;
+  return (
+    <Card as="section" tone="warn" className="persona-next" aria-label="El líder dudó" data-testid="lead-doubt">
+      <p className="persona-label">El líder dudó · Te toca</p>
+      <p className="persona-text">{text}</p>
+      <ErrorRetry error={confirm.error} />
+      <Button
+        block
+        loading={confirm.isPending}
+        loadingLabel="Confirmando…"
+        onClick={() => {
+          if (confirm.isPending) return;
+          confirm.mutate(contact.id, { onSuccess: () => toast.show('Listo: el equipo seguirá con esta persona') });
+        }}
+      >
+        Sí, encaja
+      </Button>
     </Card>
   );
 }
@@ -166,6 +197,33 @@ function OpportunityBlock({ contact, onEdit }: { contact: Contact; onEdit: (oppo
   );
 }
 
+/** Room kept between the note's buttons and the keyboard, and under the top bar for its field. */
+const KEYBOARD_MARGIN = 12;
+const TOP_BAR_ROOM = 72;
+
+/**
+ * On the phone the iOS keyboard does not shrink the page: while a note is being written, the field and its buttons
+ * scroll up above the keyboard (the app does the same), without pushing the field's top under the top bar.
+ */
+function useAboveKeyboard(writing: boolean) {
+  const form = useRef<HTMLFormElement>(null);
+  const [phone] = useState(() => matchesMedia(PHONE_LAYOUT));
+  const keyboard = useKeyboardViewport(writing && phone);
+  useEffect(() => {
+    const node = form.current;
+    if (!keyboard || !node) return;
+    const frame = requestAnimationFrame(() => {
+      const box = node.getBoundingClientRect();
+      const overflow = box.bottom + KEYBOARD_MARGIN - (keyboard.top + keyboard.height);
+      const room = box.top - (keyboard.top + TOP_BAR_ROOM);
+      const by = Math.min(overflow, Math.max(0, room));
+      if (by > 0) window.scrollBy?.({ top: by, behavior: matchesMedia(REDUCED_MOTION) ? 'auto' : 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [keyboard]);
+  return form;
+}
+
 function Notes({ contact }: { contact: Contact }) {
   const session = useSession();
   const { openCapture } = useCapture();
@@ -174,6 +232,7 @@ function Notes({ contact }: { contact: Contact }) {
   const fieldId = useId();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
+  const editor = useAboveKeyboard(writing);
   const me = session.data?.user?.username;
   const notes: ContactNote[] = [...(contact.notes ?? [])].reverse();
 
@@ -210,7 +269,7 @@ function Notes({ contact }: { contact: Contact }) {
           <p className="persona-meta">Aún no hay notas sobre esta persona.</p>
         )}
         {writing ? (
-          <form className="persona-noteform" onSubmit={submit}>
+          <form ref={editor} className="persona-noteform" onSubmit={submit}>
             <div className="field">
               <label htmlFor={fieldId}>Nota</label>
               <textarea id={fieldId} rows={3} value={text} autoFocus onChange={(event) => setText(event.target.value)} />
@@ -394,7 +453,7 @@ export function Persona() {
 
       {contact.isError ? <ErrorRetry title="No se pudo actualizar la ficha" error={contact.error} onRetry={() => void contact.refetch()} /> : null}
 
-      <NextStep contact={person} />
+      {person.lead_doubt ? <LeadDoubt contact={person} /> : <NextStep contact={person} />}
 
       <Section label="Recorrido">
         <StageTrack stages={journey(person)} label={`Recorrido de ${name}`} />

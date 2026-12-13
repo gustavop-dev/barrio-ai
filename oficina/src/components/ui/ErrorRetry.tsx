@@ -9,6 +9,8 @@ export interface ErrorRetryProps {
   onRetry?: () => void;
   /** Overrides «No se pudo completar» / «No se puede ahora». */
   title?: string;
+  /** Overrides the backend detail (a 413 from the proxy carries none that reads well). */
+  message?: string;
   retryLabel?: string;
   className?: string;
 }
@@ -17,13 +19,13 @@ export interface ErrorRetryProps {
  * Error with retry: title, the backend detail and «Reintentar». A 409 shows «No se puede ahora»
  * in the warn tone. Renders nothing without an error, so it can sit in place.
  */
-export function ErrorRetry({ error, onRetry, title, retryLabel = 'Reintentar', className }: ErrorRetryProps) {
+export function ErrorRetry({ error, onRetry, title, message, retryLabel = 'Reintentar', className }: ErrorRetryProps) {
   if (!error) return null;
   const conflict = isConflict(error);
   return (
     <div className={['note', conflict ? 'warn' : 'error', className].filter(Boolean).join(' ')} role="alert">
       <p className="note-title">{title ?? (conflict ? 'No se puede ahora' : 'No se pudo completar')}</p>
-      <p className="note-body">{errorMessage(error)}</p>
+      <p className="note-body">{message ?? errorMessage(error)}</p>
       {onRetry ? (
         <div className="note-actions">
           <Button variant="secondary" size="small" onClick={onRetry}>

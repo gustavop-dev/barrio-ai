@@ -67,4 +67,79 @@ describe('useScrollMemory', () => {
     act(() => navigate('/resultados?dias=90'));
     expect(scrollTo).not.toHaveBeenCalled();
   });
+
+  it('keeps an #anchor on its section while the sections above it are still loading, until a touch', async () => {
+    let top = 400;
+    let loading = true;
+    function Page() {
+      return (
+        <>
+          {loading ? <div className="skeleton-group card" role="status" /> : <p>Cargado</p>}
+          <section id="fotos" />
+        </>
+      );
+    }
+    const view = render(
+      <MemoryRouter initialEntries={['/ajustes']}>
+        <Shell />
+        <Page />
+      </MemoryRouter>,
+    );
+    const section = document.getElementById('fotos')!;
+    const scrollIntoView = vi.fn(() => {
+      top = 72;
+    });
+    section.scrollIntoView = scrollIntoView;
+    section.getBoundingClientRect = () => ({ top, bottom: top + 200, left: 0, right: 390, width: 390, height: 200, x: 0, y: top, toJSON: () => ({}) });
+    const frames = (count: number) =>
+      act(async () => {
+        for (let i = 0; i < count; i += 1) await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      });
+
+    act(() => navigate('/ajustes#fotos'));
+    await frames(3);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    // Still for many frames, but a section above is loading: it keeps watching.
+    await frames(20);
+    // The section above arrives and grows: the target moves down and is brought back.
+    loading = false;
+    top = 900;
+    view.rerender(
+      <MemoryRouter initialEntries={['/ajustes']}>
+        <Shell />
+        <Page />
+      </MemoryRouter>,
+    );
+    await frames(3);
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    // Settled and nothing loading: done. A later change is the person's own scroll.
+    await frames(15);
+    top = 500;
+    await frames(3);
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives the page back as soon as the person touches it', async () => {
+    let top = 400;
+    render(
+      <MemoryRouter initialEntries={['/ajustes']}>
+        <Shell />
+        <div className="skeleton-group card" role="status" />
+        <section id="fotos" />
+      </MemoryRouter>,
+    );
+    const section = document.getElementById('fotos')!;
+    const scrollIntoView = vi.fn(() => {
+      top = 72;
+    });
+    section.scrollIntoView = scrollIntoView;
+    section.getBoundingClientRect = () => ({ top, bottom: top + 200, left: 0, right: 390, width: 390, height: 200, x: 0, y: top, toJSON: () => ({}) });
+    act(() => navigate('/ajustes#fotos'));
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(null))));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event('touchstart'));
+    top = 900;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
 });

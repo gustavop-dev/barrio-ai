@@ -11,7 +11,9 @@ import { notificationOptions, PUSH_RECEIVED, renewSubscription, SUBSCRIPTION_CHA
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: (string | { url: string; revision: string | null })[] };
 
-const BACKEND = /^\/(api|admin|static)(\/|$)|^\/health$/;
+// `/conectar/` is the remote view of the server's browser («Conectar LinkedIn», served by Caddy): without it here the
+// link's redirect would land on the app shell instead of LinkedIn's page.
+const BACKEND = /^\/(api|admin|static|conectar)(\/|$)|^\/health$/;
 
 self.skipWaiting();
 clientsClaim();

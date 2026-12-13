@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Contact } from '../api/types';
 import { overviewFixture, renderApp, tuTurnoFixture } from '../test/app';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../test/fakeServer';
 import { contactFixture, conversationFixture, opportunityFixture, page, redSummaryFixture } from '../test/fixtures/personas';
+import { PHONE_MEDIA, stubMedia } from '../test/media';
 import { journey } from './personas/journey';
 
 function server(contact: Contact | null, routes: Record<string, Handler | Reply> = {}) {
@@ -40,6 +41,11 @@ const connected = contactFixture('c-1', {
     { at: '2026-10-26T15:00:00Z', event: 'connected', detail: '' },
   ],
   next_step: { owner: null, text: 'Conectados', at: null },
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(window, 'visualViewport');
+  vi.restoreAllMocks();
 });
 
 describe('Persona', () => {
@@ -157,6 +163,37 @@ describe('Persona', () => {
     expect(within(next).getByRole('link', { name: 'Ir a la Bandeja' })).toHaveAttribute('href', '/tu-turno');
   });
 
+  it('answers a doubt of the lead with «Sí, encaja», in place of the next step, and retries after an error', async () => {
+    const doubted = contactFixture('c-1', {
+      stage: 'followed',
+      display_stage: 'followed',
+      lead_doubt: { capability: 'RED-02', reasons: ['Riesgo alto'], decided_at: '2026-11-12T15:00:00Z', until: '2026-12-12T15:00:00Z' },
+      next_step: { owner: 'gustavo', text: 'El líder la frenó aunque encaja: confirma si encaja', at: '2026-12-12T15:00:00Z' },
+    });
+    let calls = 0;
+    const api = server(doubted, {
+      'POST /api/v1/red/contacts/c-1/encaja': () => {
+        calls += 1;
+        return calls === 1 ? { status: 500, body: { detail: 'Error del servidor' } } : { body: { ...doubted, lead_doubt: null } };
+      },
+    });
+    renderApp('/personas/c-1');
+    const view = await card();
+    const doubt = within(view.getByTestId('lead-doubt'));
+    expect(doubt.getByText('El líder dudó · Te toca')).toBeInTheDocument();
+    expect(doubt.getByText(/el líder frenó la invitación \(Riesgo alto\)\. Descansa hasta el 12 dic/)).toBeInTheDocument();
+    expect(view.queryByRole('region', { name: 'Siguiente paso' })).not.toBeInTheDocument(); // the doubt is the next step
+
+    await userEvent.click(doubt.getByRole('button', { name: 'Sí, encaja' }));
+    await waitFor(() => expect(api.find('POST', '/api/v1/red/contacts/c-1/encaja')).toHaveLength(1));
+    expect(await doubt.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('Listo: el equipo seguirá con esta persona')).not.toBeInTheDocument();
+
+    await userEvent.click(doubt.getByRole('button', { name: 'Sí, encaja' }));
+    await waitFor(() => expect(api.find('POST', '/api/v1/red/contacts/c-1/encaja')).toHaveLength(2));
+    expect(await screen.findByText('Listo: el equipo seguirá con esta persona')).toBeInTheDocument();
+  });
+
   it('adds a note and opens a voice note about the person', async () => {
     const api = server(contactFixture('c-1'), {
       'POST /api/v1/red/contacts/c-1/notas': ({ body }) => ({
@@ -179,6 +216,26 @@ describe('Persona', () => {
     await waitFor(() => expect(api.find('POST', '/api/v1/red/contacts/c-1/notas')).toHaveLength(1));
     expect(api.find('POST', '/api/v1/red/contacts/c-1/notas')[0]!.body).toEqual({ text: 'Tiene presupuesto para Q1.' });
     expect(await screen.findByText('Nota guardada')).toBeInTheDocument();
+  });
+
+  it('on the phone keeps the note being written and its buttons above the keyboard', async () => {
+    stubMedia(PHONE_MEDIA);
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    const scrollBy = vi.fn();
+    vi.stubGlobal('scrollBy', scrollBy);
+    server(contactFixture('c-1'));
+    renderApp('/personas/c-1');
+    const view = await card();
+    await userEvent.click(view.getByRole('button', { name: 'Añadir nota' }));
+    const form = view.getByLabelText('Nota').closest('form')!;
+    vi.spyOn(form, 'getBoundingClientRect').mockReturnValue({ top: 500, bottom: 640, left: 0, right: 390, width: 390, height: 140, x: 0, y: 500, toJSON: () => ({}) });
+    act(() => {
+      viewport.height = 420;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+    // The buttons end 12 px above the keyboard (640 + 12 − 420).
+    await waitFor(() => expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ top: 232 })));
   });
 
   it('discards with a mandatory note, only in the allowed stages', async () => {
