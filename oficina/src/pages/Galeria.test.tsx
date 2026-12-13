@@ -93,7 +93,8 @@ describe('Galería', () => {
     await user.click(await screen.findByRole('button', { name: 'Foto del 3 nov, elegida · dom 8' }));
 
     const sheet = screen.getByRole('dialog', { name: 'Foto' });
-    expect(within(sheet).getByRole('img')).toHaveAttribute('src', '/api/v1/galeria/f2/imagen');
+    const big = within(sheet).getByRole('button', { name: 'Foto: Úsala en el post del domingo. Ver a pantalla completa' });
+    expect(big.querySelector('img')).toHaveAttribute('src', '/api/v1/galeria/f2/imagen');
     expect(within(sheet).getByText('Elegida para el post del domingo 8')).toBeInTheDocument();
     const save = within(sheet).getByRole('button', { name: 'Guardar' });
     expect(save).toBeDisabled();

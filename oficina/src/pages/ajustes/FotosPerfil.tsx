@@ -2,13 +2,17 @@
 // is gone (Gustavo, 12/11/2026: «nunca la uso, solo existe ahí para las fotos de perfil»): his post photos arrive with
 // the capture button, and the profile photos live here. They are the photos Perfil works from for his portraits and
 // banner (roles 01 Pose y sonrisa, 02 Cuerpo del banner, 03 Identidad y gafas) and are never used in posts. A tap opens
-// the photo's sheet (role, permission, instructions for Perfil, remove); «Subir fotos de perfil» adds more.
-import { useState, type ChangeEvent } from 'react';
+// the photo's sheet (role, permission, instructions for Perfil, remove) and, from its image, the full-screen viewer;
+// «Subir fotos de perfil» adds more, with the upload's progress under it.
+import type { ChangeEvent } from 'react';
 import { sameOrigin, useGaleria, type PhotoOutput } from '../../api/capturas';
 import { IconGaleria } from '../../components/icons';
 import { Button, ErrorRetry, Section, Skeleton } from '../../components/ui';
 import { photoName, profilePhotosByRole, profileRoleLabel } from '../galeria/photo';
 import { PhotoSheet } from '../galeria/PhotoSheet';
+import { PhotoViewer } from '../galeria/PhotoViewer';
+import { UploadProgress } from '../galeria/UploadProgress';
+import { usePhotoBrowser } from '../galeria/usePhotoBrowser';
 import { usePhotoUpload } from '../galeria/usePhotoUpload';
 import '../../capture/capture.css';
 import '../galeria/galeria.css';
@@ -30,13 +34,13 @@ function Tile({ photo, onOpen }: { photo: PhotoOutput; onOpen: () => void }) {
 
 export function FotosPerfilSection() {
   const fotos = useGaleria('perfil');
-  const { upload, rejected, send } = usePhotoUpload('perfil');
-  const [selected, setSelected] = useState<PhotoOutput | null>(null);
+  const upload = usePhotoUpload('perfil');
   const items = profilePhotosByRole(fotos.items);
-  const current = selected ? (items.find((photo) => photo.id === selected.id) ?? selected) : null;
+  const browser = usePhotoBrowser(items);
+  const { current } = browser;
 
   const onPick = (event: ChangeEvent<HTMLInputElement>) => {
-    send(Array.from(event.target.files ?? []));
+    upload.send(Array.from(event.target.files ?? []));
     event.target.value = '';
   };
 
@@ -50,7 +54,7 @@ export function FotosPerfilSection() {
       {items.length ? (
         <ul className="gal-grid aj-fotos" aria-label="Fotos de perfil">
           {items.map((photo) => (
-            <Tile key={photo.id} photo={photo} onOpen={() => setSelected(photo)} />
+            <Tile key={photo.id} photo={photo} onOpen={() => browser.open(photo)} />
           ))}
         </ul>
       ) : null}
@@ -59,14 +63,27 @@ export function FotosPerfilSection() {
           Ver más fotos
         </Button>
       ) : null}
-      <label className={upload.isPending ? 'gal-upload busy' : 'gal-upload'}>
+      <label className={upload.pending ? 'gal-upload busy' : 'gal-upload'}>
         <IconGaleria size={22} />
-        {upload.isPending ? 'Subiendo…' : 'Subir fotos de perfil'}
-        <input type="file" accept="image/*" multiple onChange={onPick} disabled={upload.isPending} className="cap-file" />
+        {upload.pending ? 'Subiendo…' : 'Subir fotos de perfil'}
+        <input type="file" accept="image/*" multiple onChange={onPick} disabled={upload.pending} className="cap-file" />
       </label>
-      {rejected ? <p className="field-error">{rejected}</p> : null}
-      <ErrorRetry error={upload.error} />
-      {current ? <PhotoSheet key={current.id} photo={current} variant="perfil" onClose={() => setSelected(null)} /> : null}
+      {upload.rejected ? <p className="field-error">{upload.rejected}</p> : null}
+      {upload.photos.length ? <UploadProgress upload={upload} /> : null}
+      {current ? (
+        <PhotoSheet
+          key={current.id}
+          photo={current}
+          variant="perfil"
+          onClose={browser.close}
+          onOpenViewer={browser.openViewer}
+          onDirtyChange={browser.onDirtyChange}
+          covered={browser.viewerAt !== null}
+        />
+      ) : null}
+      {browser.viewerAt !== null && browser.viewerPhotos.length ? (
+        <PhotoViewer photos={browser.viewerPhotos} index={browser.viewerAt} onIndex={browser.onViewed} onClose={browser.closeViewer} />
+      ) : null}
     </Section>
   );
 }

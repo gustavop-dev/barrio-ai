@@ -159,3 +159,106 @@
 .btn.ghost.gal-remove {
   color: var(--color-alerta);
 }
+
+/* The upload under way (UploadProgress): title, bar and a strip of thumbnails that scrolls inside the card. */
+.card.gal-progress {
+  gap: 8px;
+  min-width: 0;
+}
+.gal-progress-bar {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-linea);
+  overflow: hidden;
+}
+.gal-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--color-0ff1ce-hondo);
+  transition: width 240ms ease-out;
+}
+.gal-progress-thumbs {
+  list-style: none;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.gal-progress-thumb {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-linea);
+}
+.gal-progress-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gal-progress-thumb.esperando img {
+  opacity: 0.45;
+}
+.gal-progress-spin {
+  position: absolute;
+  inset: 0;
+  background: rgba(30, 30, 43, 0.45);
+}
+.gal-progress-spin::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 2px solid var(--color-papel);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.gal-progress-done {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--color-0ff1ce);
+  color: var(--color-on-0ff1ce);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gal-progress-fill {
+    transition: none;
+  }
+  .gal-progress-spin::after {
+    animation: none;
+  }
+}
+
+/* The sheet's image opens the full-screen viewer; the permission and the role as chips (Ajustes › Fotos de perfil). */
+.gal-big-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  cursor: zoom-in;
+}
+.gal-big-open:focus-visible {
+  outline: 2px solid var(--color-0ff1ce-hondo);
+  outline-offset: 2px;
+}
+.gal-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gal-chips-label {
+  flex: 0 0 100%;
+}
