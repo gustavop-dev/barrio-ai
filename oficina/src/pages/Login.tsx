@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError, readCookie } from '../api/client';
 import { getSession, login } from '../api/endpoints';
@@ -62,16 +63,18 @@ export function Login() {
   const passRef = useRef<HTMLInputElement>(null);
 
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (typed: { username: string; password: string }) => {
       // GET session sets the CSRF cookie that the login POST needs.
       if (!readCookie('csrftoken')) await getSession();
-      await login(username.trim(), password);
+      await login(typed.username.trim(), typed.password);
       return getSession();
     },
     onSuccess: (fresh) => {
       // Before the session reaches the cache: the render that sees it must already know the entrance is running.
       const enters = fresh.authenticated && !matchesMedia(REDUCED_MOTION);
-      if (enters) setEntering(true);
+      // Committed now: the cache write below re-renders at once, and a render that still read `entering` as false
+      // would leave the login before the door opened.
+      if (enters) flushSync(() => setEntering(true));
       rememberOpenSession(fresh.authenticated);
       queryClient.setQueryData(keys.session, fresh);
       setPassword('');
@@ -104,9 +107,13 @@ export function Login() {
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (sending || locked) return;
-    if (!username.trim()) return userRef.current?.focus();
-    if (!password) return passRef.current?.focus();
-    mutation.mutate();
+    // What the fields hold, not only what was typed: a password manager can fill them without telling React.
+    const typed = { username: userRef.current?.value ?? username, password: passRef.current?.value ?? password };
+    if (typed.username !== username) setUsername(typed.username);
+    if (typed.password !== password) setPassword(typed.password);
+    if (!typed.username.trim()) return userRef.current?.focus();
+    if (!typed.password) return passRef.current?.focus();
+    mutation.mutate(typed);
   };
 
   return (
@@ -202,7 +209,8 @@ export function Login() {
           <button
             type="submit"
             className="login-submit"
-            disabled={sending || locked || !username.trim() || !password}
+            disabled={sending || locked}
+            aria-disabled={!sending && !locked && (!username.trim() || !password) ? true : undefined}
             data-locked={locked && !sending ? 'true' : undefined}
             data-empty={!sending && !locked && (!username.trim() || !password) ? 'true' : undefined}
             aria-busy={sending || undefined}

@@ -178,6 +178,8 @@ export function Oficina() {
       reveal.current = true;
       setTarget(cameraTarget(next, engine));
       setSelection(next);
+      // At once, not after the render: the history's answer to a close can arrive before React's effects.
+      latestSelection.current = next;
       // The «now» line says what the chosen person is doing.
       if (next.kind === 'role') engine.narrateSelection(next.id);
       // The phone's back closes the panel: it lives in a history entry of its own (the same view and key: the router,
@@ -197,6 +199,7 @@ export function Oficina() {
   );
   const closeSheet = useCallback(() => {
     setSelection(null);
+    latestSelection.current = null;
     setSheetSnap(SHEET_HALF);
     if (phone && panelInHistory() && !goingBack.current) {
       goingBack.current = true;

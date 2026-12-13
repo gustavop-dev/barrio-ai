@@ -146,20 +146,40 @@ describe('Login', () => {
     const user = userEvent.setup();
     renderAt('/login', routes);
     const button = await screen.findByRole('button', { name: 'Entrar' });
-    expect(button).toBeDisabled();
+    // Off to the eye and to assistive tech, but not `disabled`: a password manager can fill the fields without
+    // telling React, and a disabled button would then lock him out.
+    expect(button).toHaveAttribute('aria-disabled', 'true');
     expect(button).toHaveAttribute('data-empty', 'true');
     await user.type(screen.getByLabelText('Usuario'), 'gustavo');
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await user.click(button);
+    expect(screen.getByLabelText('Contraseña')).toHaveFocus();
     await user.clear(screen.getByLabelText('Usuario'));
     await user.type(screen.getByLabelText('Usuario'), '   ');
     await user.type(screen.getByLabelText('Contraseña'), 'clave-segura');
-    expect(button).toBeDisabled();
-    // Enter in a field does not send a half-filled form either.
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    // Neither Enter in a field nor the button send a half-filled form.
     await user.keyboard('{Enter}');
+    await user.click(button);
     expect(server.find('POST', '/api/v1/auth/login')).toHaveLength(0);
     await user.type(screen.getByLabelText('Usuario'), 'gustavo');
-    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute('aria-disabled');
     expect(button).not.toHaveAttribute('data-empty');
+  });
+
+  it('sends what the fields hold when a password manager filled them without an input event', async () => {
+    const server = fakeServer({
+      'GET /api/v1/auth/session': { body: SESSION_NONE },
+      'POST /api/v1/auth/login': { status: 400, body: { detail: 'Usuario o contraseña incorrectos.' } },
+    });
+    const user = userEvent.setup();
+    renderAt('/login', routes);
+    const button = await screen.findByRole('button', { name: 'Entrar' });
+    (screen.getByLabelText('Usuario') as HTMLInputElement).value = 'gustavo';
+    (screen.getByLabelText('Contraseña') as HTMLInputElement).value = 'clave-segura';
+    await user.click(button);
+    await waitFor(() => expect(server.find('POST', '/api/v1/auth/login')).toHaveLength(1));
+    expect(server.find('POST', '/api/v1/auth/login')[0]!.body).toEqual({ username: 'gustavo', password: 'clave-segura' });
   });
 
   it('opens the pixel door after a successful login and only then moves on, by its own clock', async () => {

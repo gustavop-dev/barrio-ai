@@ -1115,7 +1115,8 @@ input[type='radio'] {
   font-size: 16px;
   line-height: 24px;
 }
-.login-submit:disabled {
+.login-submit:disabled,
+.login-submit[aria-disabled='true'] {
   cursor: not-allowed;
 }
 .login-submit[data-locked='true'],

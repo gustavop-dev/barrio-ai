@@ -221,6 +221,16 @@ export function SceneViewport(props: SceneViewportProps) {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
 
+  // One ref for the element's life: a new function each render would run again on every commit, measure during it and
+  // (with a size change pending) loop until React gives up and the whole app goes blank.
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      surface.current = node;
+      measure(node);
+    },
+    [measure],
+  );
+
   const base = size ? size.width / PLAN_WIDTH : 1;
   const width = size?.width ?? 0;
   const height = size?.height ?? 0;
@@ -228,10 +238,7 @@ export function SceneViewport(props: SceneViewportProps) {
   return (
     <div
       className="of-scene"
-      ref={(node) => {
-        surface.current = node;
-        measure(node);
-      }}
+      ref={attach}
       data-no-pull
     >
       <div

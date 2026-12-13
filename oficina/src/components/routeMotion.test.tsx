@@ -283,7 +283,14 @@ describe('RouteView', () => {
     );
     touch('touchstart', 200);
     expect(edgeSwipeRecent()).toBe(false);
+    // A tap on the edge (the back link, a row) is not the swipe.
     touch('touchstart', 10);
+    touch('touchmove', 14);
+    expect(edgeSwipeRecent()).toBe(false);
+    touch('touchend');
+    expect(edgeSwipeRecent()).toBe(false);
+    touch('touchstart', 10);
+    touch('touchmove', 120);
     expect(edgeSwipeRecent()).toBe(true);
     touch('touchend');
     rerender(

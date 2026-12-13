@@ -77,15 +77,30 @@ export function useRouteChange(pathname: string, action: string): RouteChange {
 // ---------------------------------------------------------------- the system's edge swipe
 
 let edgeUntil = 0;
+/** Where a touch on a side edge began, until it ends; null for any other touch. */
+let edgeStart: number | null = null;
+/** A tap on the edge (a row, the back link) is not a swipe: the finger has to travel this far sideways. */
+const EDGE_TRAVEL = 16;
 
 function onEdgeStart(event: TouchEvent) {
   const x = event.touches[0]?.clientX;
+  // Every new touch starts clean: an edge touch whose end never arrived does not switch the motion off for good.
+  edgeUntil = 0;
+  edgeStart = null;
   if (x === undefined) return;
-  if (x <= ROUTE_MOTION.edgeWidth || x >= window.innerWidth - ROUTE_MOTION.edgeWidth) edgeUntil = Number.POSITIVE_INFINITY;
+  if (x <= ROUTE_MOTION.edgeWidth || x >= window.innerWidth - ROUTE_MOTION.edgeWidth) edgeStart = x;
+}
+
+function onEdgeMove(event: TouchEvent) {
+  const x = event.touches[0]?.clientX;
+  if (edgeStart === null || x === undefined) return;
+  if (Math.abs(x - edgeStart) >= EDGE_TRAVEL) edgeUntil = Number.POSITIVE_INFINITY;
 }
 
 function onEdgeEnd(event: TouchEvent) {
-  if (event.touches.length === 0 && edgeUntil === Number.POSITIVE_INFINITY) edgeUntil = Date.now() + ROUTE_MOTION.edgeMs;
+  if (event.touches.length > 0) return;
+  edgeStart = null;
+  if (edgeUntil === Number.POSITIVE_INFINITY) edgeUntil = Date.now() + ROUTE_MOTION.edgeMs;
 }
 
 /** True during a touch that started on a side edge of the screen and shortly after it. */
@@ -97,13 +112,16 @@ export function edgeSwipeRecent(now: number = Date.now()): boolean {
 export function useEdgeSwipeWatch() {
   useEffect(() => {
     document.addEventListener('touchstart', onEdgeStart, { passive: true });
+    document.addEventListener('touchmove', onEdgeMove, { passive: true });
     document.addEventListener('touchend', onEdgeEnd, { passive: true });
     document.addEventListener('touchcancel', onEdgeEnd, { passive: true });
     return () => {
       document.removeEventListener('touchstart', onEdgeStart);
+      document.removeEventListener('touchmove', onEdgeMove);
       document.removeEventListener('touchend', onEdgeEnd);
       document.removeEventListener('touchcancel', onEdgeEnd);
       edgeUntil = 0;
+      edgeStart = null;
     };
   }, []);
 }
@@ -197,7 +215,8 @@ export class RouteView extends Component<RouteViewProps, object, Ghost | null> {
   private moves(previous: RouteViewProps): RouteMove | null {
     const { change, animated } = this.props;
     if (!animated || change.token === previous.change.token || !change.move) return null;
-    if (edgeSwipeRecent()) return null;
+    // The system's back swipe already slid the screen away; a push or a tab change is never that gesture.
+    if (change.move === 'pop' && edgeSwipeRecent()) return null;
     return change.move;
   }
 
