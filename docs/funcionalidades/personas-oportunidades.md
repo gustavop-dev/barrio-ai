@@ -29,7 +29,7 @@ El barrio de Gustavo (las personas que el equipo descubre, sigue, invita y conec
 - **Dónde:** PWA · app · backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** en la app, Personas › Conexiones es su base de personas: solo quienes aceptaron la invitación (o cuya invitación aceptó el equipo), agrupadas por cuándo aceptaron y filtrables por su etiqueta del barrio, con los avisos de la red. La cola de los agentes (por clasificar, encaja, seguido, invitado, te invitó, cerrado y descartado) no aparece ahí (pedido de Gustavo, 12/11/2026). La ficha de cualquier persona, conectada o no, sigue abriéndose por su enlace.
-- **Código:** `GET /api/v1/red/contacts?vista=conexiones`, `GET /api/v1/red/summary` (`connections`; [BAR-11](red.md#bar-11)); app `personas/Conexiones.tsx`, común `compartido/src/logic/conexiones.ts`; PWA `personas/Barrio.tsx`.
+- **Código:** `GET /api/v1/red/contacts?vista=conexiones`, `GET /api/v1/red/summary` (`connections`; [BAR-11](red.md#bar-11)); app `personas/Conexiones.tsx`, común `compartido/src/logic/conexiones.ts`; PWA `personas/Conexiones.tsx` (teléfono) y `personas/Barrio.tsx` (escritorio).
 - **Criterios de aceptación:**
   1. **Dado** Personas en la app, **cuando** lo abre, **entonces** ve las pestañas «Conexiones», «Oportunidades», «Referentes» y «Comunidad» (en la URL, `?pestana=`), con Conexiones por defecto.
   2. **Dado** Conexiones, **cuando** se carga, **entonces** solo lista los contactos en `connected`, la conexión más reciente primero (`connected_at`, o `updated_at` si falta), bajo «Esta semana» (desde el lunes), «Este mes» y «Antes», en días de Bogotá.
@@ -42,7 +42,7 @@ El barrio de Gustavo (las personas que el equipo descubre, sigue, invita y conec
   9. **Dado** más de una página, **cuando** pulsa «Cargar más», **entonces** carga la siguiente.
   10. **Dado** el enlace antiguo `/red`, `/referentes` o `/personas?etapa=…` (o con `?modalidad=` y `?origen=`), **cuando** lo abre en la app, **entonces** llega a Personas: a Referentes en el segundo caso y a Conexiones, sin esos filtros, en el tercero. Los avisos que apuntaban al embudo («N conexiones nuevas» del calendario) llevan a `/personas`; «El equipo invitará a N personas» ya no enlaza a ninguna lista.
   11. **Dado** la PWA, **cuando** abre Personas, **entonces** sigue viendo la pestaña «Barrio»: todas las personas con los chips de etapa y su número (Todas, Por clasificar, Encaja, Seguido, Invitado, Conectado, En conversación, Oportunidad, Te invitó, Cerrado y Descartado; «En conversación» desactivado con «· aún no disponible» mientras su número sea `null`) y, en cada fila, etapa, rol, modalidad (o «Sin clasificar todavía»), origen y última actividad.
-- **Brechas código/docs:** la PWA no tiene Conexiones: sigue con Barrio y su embudo. Si falla `red/summary`, los chips pierden sus números y los avisos desaparecen sin mensaje (las dos interfaces). En la PWA, «En conversación» sigue siempre sin datos aunque el inbox ya lee conversaciones ([BAR-11](red.md#bar-11)).
+- **Brechas código/docs:** la PWA tiene Conexiones en el teléfono (por debajo de 900px, `personas/Conexiones.tsx`: la primera pestaña, con los mismos grupos, chips, búsqueda y filas que la app; los filtros del embudo de un enlace viejo se ignoran ahí) y conserva Barrio y su embudo en el escritorio (criterio 11). Si falla `red/summary`, los chips pierden sus números y los avisos desaparecen sin mensaje (las dos interfaces). En la PWA, «En conversación» sigue siempre sin datos aunque el inbox ya lee conversaciones ([BAR-11](red.md#bar-11)).
 - **Cobertura QA:** pendiente
 
 ### PRS-02 · Buscar y filtrar personas <a id="prs-02"></a>
@@ -103,7 +103,7 @@ El barrio de Gustavo (las personas que el equipo descubre, sigue, invita y conec
   3. **Dado** «Nota de voz», **cuando** graba y envía, **entonces** al procesarse aparece en las notas con la transcripción y `source: "captura"`.
   4. **Dado** ninguna nota, **cuando** abre la ficha, **entonces** ve «Aún no hay notas sobre esta persona.».
   5. **Dado** un usuario sin `approve_actions` o un token de servicio, **cuando** intenta añadir una nota, **entonces** recibe 403.
-- **Brechas código/docs:** en la app, si la sesión se restaura sin usuario (ver [ACC-06](acceso.md#acc-06)), sus propias notas se etiquetan «Nota de <usuario>» en vez de «Tu nota».
+- **Brechas código/docs:** en la app, si la sesión se restaura sin usuario (ver [ACC-06](acceso.md#acc-06)), sus propias notas se etiquetan «Nota de <usuario>» en vez de «Tu nota». En la PWA del teléfono, el campo de la nota y sus botones suben por encima del teclado (sin probar en un iPhone real).
 - **Cobertura QA:** pendiente
 
 ### PRS-06 · Descartar a una persona <a id="prs-06"></a>
@@ -126,7 +126,7 @@ El barrio de Gustavo (las personas que el equipo descubre, sigue, invita y conec
 - **Dónde:** PWA · app · backend
 - **Estado:** con fallo conocido
 - **Qué hace para Gustavo:** ve sus oportunidades por etapa y las mueve arrastrando o eligiendo la etapa, con «Deshacer».
-- **Código:** `GET /api/v1/oportunidades?page_size=100`, `PATCH /api/v1/oportunidades/<id> {stage}`; PWA `personas/Oportunidades.tsx`; app `personas/Oportunidades.tsx`, `drag.ts`.
+- **Código:** `GET /api/v1/oportunidades?page_size=100`, `PATCH /api/v1/oportunidades/<id> {stage}`; PWA `personas/Oportunidades.tsx`, `personas/useTouchDrag.ts` (el arrastre con el dedo en el teléfono); app `personas/Oportunidades.tsx`, `drag.ts`; común `compartido/src/logic/drag.ts` (qué etapa hay bajo el dedo y el desplazamiento en los bordes).
 - **El fallo:** el tablero pide una sola página de 100 y no pide más, así que con más de 100 oportunidades las demás no aparecen y no se avisa.
 - **Criterios de aceptación:**
   1. **Dado** oportunidades, **cuando** abre la pestaña Oportunidades, **entonces** las ve agrupadas por etapa (Conversación, Necesidad identificada, Cualificada, Reunión, Propuesta, Acuerdo), cada una con nombre (enlazado si es un contacto), empresa, modalidad, «Siguiente acción», «N días en la etapa», un selector de etapa y «Editar»; las cerradas sin acuerdo van en un pliegue.
@@ -136,7 +136,7 @@ El barrio de Gustavo (las personas que el equipo descubre, sigue, invita y conec
   5. **Dado** ninguna oportunidad, **cuando** abre la pestaña, **entonces** ve «Aún no hay oportunidades» con «Regístrala cuando una conversación tenga una necesidad real. Así Resultados empieza a medir el negocio.».
   6. **Dado** 120 oportunidades, **cuando** abre el tablero, **entonces** ve las 120. **Hoy falla:** ve 100.
   7. **Dado** el evento del calendario de una oportunidad sin persona, **cuando** lo abre, **entonces** llega a la pestaña Oportunidades (`/personas?pestana=oportunidades`, como la notificación).
-- **Brechas código/docs:** en la app no se puede arrastrar a «Cerrada sin acuerdo» (sí con el selector).
+- **Brechas código/docs:** en la app y en la PWA del teléfono no se puede arrastrar a «Cerrada sin acuerdo» (sí con el selector). En la PWA del teléfono (por debajo de 1100px) mantener pulsada una tarjeta 400 ms la levanta, cada etapa es zona de destino («Suéltala aquí» en las vacías) y la página se desplaza cerca de los bordes; un dedo que se mueve antes es scroll, no empieza en el borde izquierdo ni sobre el selector, y una tarjeta cuyo cambio va en camino no se vuelve a levantar. El escritorio conserva el arrastre con ratón entre columnas. Sin probar en un iPhone real.
 - **Cobertura QA:** pendiente
 
 ### PRS-08 · Registrar, editar y eliminar una oportunidad <a id="prs-08"></a>
@@ -210,7 +210,7 @@ El barrio de Gustavo (las personas que el equipo descubre, sigue, invita y conec
   5. **Dado** «Quitar», **cuando** confirma «Quitar a X» («El equipo deja de leer sus posts. Las personas que ya salieron de ellos siguen en el barrio. Si solo quieres una pausa, desactívalo.»), **entonces** aparece «Referente quitado».
   6. **Dado** más de una cuenta, **cuando** abre la pestaña, **entonces** puede elegir la cuenta; sin cuentas, ve «No hay ninguna cuenta de LinkedIn» con «Conecta la cuenta en el servidor para elegir referentes.».
   7. **Dado** ningún referente, **cuando** abre la pestaña, **entonces** ve «Aún no hay referentes» con «Añade a alguien cuya conversación importe para tu barrio: el equipo empieza a descubrir personas en sus posts.».
-- **Brechas código/docs:** la API permite cambiar el motivo de un referente (`PATCH {reason}`) y ninguna interfaz lo ofrece.
+- **Brechas código/docs:** la API permite cambiar el motivo de un referente (`PATCH {reason}`) y ninguna interfaz lo ofrece. En la PWA, como en la app, «Revisiones y resultados» / «Ocultar revisiones» es un botón y «Gestionar protección de …» se decide con selectores («Protección», «Actividad», «Posición», «Reemplazar por»); el `PATCH` no cambió.
 - **Cobertura QA:** pendiente
 
 ## Retiradas

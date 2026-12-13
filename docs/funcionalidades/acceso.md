@@ -152,13 +152,13 @@ Cómo entra Gustavo en la PWA (sesión de Django con cookie y CSRF) y en la app 
 - **Dónde:** PWA · app · backend
 - **Estado:** parcial
 - **Qué hace para Gustavo:** ve los teléfonos con la app abierta en su cuenta, cuál es el actual y si reciben avisos, y cierra la sesión de uno perdido o viejo.
-- **Código:** `GET /api/v1/auth/dispositivos`, `DELETE /api/v1/auth/dispositivos/<id>`, `ajustes.devices`, `ajustes.expo_push`; app `movil/src/ajustes/Notificaciones.tsx`. La PWA no tiene esta sección.
+- **Código:** `GET /api/v1/auth/dispositivos`, `DELETE /api/v1/auth/dispositivos/<id>`, `ajustes.devices`, `ajustes.expo_push`; app `movil/src/ajustes/Notificaciones.tsx`; PWA `oficina/src/pages/ajustes/Notificaciones.tsx` (`Devices`).
 - **Criterios de aceptación:**
   1. **Dado** dos teléfonos con sesión, **cuando** abre «Dispositivos con la app» en la app, **entonces** ve los dos, del más nuevo al más viejo, con el nombre, la última vez que se usó, cuál es este y si recibe avisos.
   2. **Dado** otro teléfono, **cuando** pulsa «Cerrar» y confirma «Cerrar la sesión de <nombre>» («Ese dispositivo tendrá que volver a entrar con usuario y contraseña, y deja de recibir avisos.»), **entonces** la API responde 204, desaparece de la lista y ese teléfono vuelve a la pantalla de entrada en su siguiente petición.
   3. **Dado** un id que no existe, ya revocado o de otro usuario, **cuando** se pide cerrarlo, **entonces** la API responde 404.
-  4. **Dado** la PWA, **cuando** abre Ajustes, **entonces** ve también «Dispositivos con la app» para cerrar un teléfono perdido. **Hoy falla:** la PWA no tiene la sección, aunque `GET /api/v1/ajustes` ya trae `devices`.
-- **Brechas código/docs:** un comentario de `movil/src/auth/session.tsx` dice que la PWA lista los dispositivos; no lo hace (`listDevices` no se usa en `oficina/src`). `last_used_at` se actualiza como mucho cada 5 minutos.
+  4. **Dado** la PWA, **cuando** abre Ajustes, **entonces** ve también «Dispositivos con la app» para cerrar un teléfono perdido. Está en Ajustes › Notificaciones, con «Cerrar» por dispositivo (se envía al confirmar; un error queda en el diálogo) y cómo van los avisos de los teléfonos (`expo_push`). El navegador entra con su sesión web, no con una de dispositivo, así que no sale en la lista y la sección lo dice: sus avisos son «Este dispositivo».
+- **Brechas código/docs:** `last_used_at` se actualiza como mucho cada 5 minutos.
 - **Cobertura QA:** pendiente
 
 ### ACC-10 · Entrada animada a la oficina <a id="acc-10"></a>
