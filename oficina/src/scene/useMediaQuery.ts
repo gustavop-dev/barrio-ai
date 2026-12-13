@@ -49,3 +49,12 @@ export function useViewport(): { width: number; height: number } {
   );
   return { width, height };
 }
+
+/** Device pixels per CSS pixel as the screen gives them (3 on most iPhones, a fraction on some screens or when zoomed). */
+export function useDeviceRatio(): number {
+  return useSyncExternalStore(
+    subscribeResize,
+    () => window.devicePixelRatio || 1,
+    () => 1,
+  );
+}

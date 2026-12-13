@@ -1,5 +1,6 @@
 /* Oficina (home). Values from diseno-0ff1ce/Oficina.dc.html (rev 18: nothing above the scene).
-   Mobile first: the scene goes full width under the top bar; desktop from 1100px adds the 340px panel. */
+   Below 900px the scene fills the room between the bars with its own camera (as the native app); from 900px the
+   integer-scale scene with the legend and the team strip below; from 1100px the 340px panel beside it. */
 
 .of-root {
   /* The floor around the plan, from the pixel art (not a UI colour). */
@@ -16,8 +17,8 @@
   padding: 12px 0 24px;
   gap: 16px;
 }
-.of-root.has-sheet > .page {
-  /* Room to scroll the whole scene above the open sheet. */
+.of-root.has-sheet:not(.is-phone) > .page {
+  /* Tablet: room to scroll the whole scene above the open sheet (the phone's camera moves instead). */
   padding-bottom: calc(var(--of-sheet-h) + 24px);
 }
 @media (min-width: 900px) {
@@ -102,20 +103,31 @@
   color: var(--color-tinta-suave);
 }
 
-/* The floating «now» line, on top of the scene. */
-.of-now {
+/* The floating «now» line, on top of the scene (OfficeNarration): it comes in, stays 3.5 s and retires. */
+.of-now-region {
   position: absolute;
   left: 8px;
   right: 8px;
   top: 8px;
+  z-index: 2;
+  pointer-events: none;
+}
+.of-now {
+  position: relative;
+  overflow: hidden;
   padding: 6px 10px 6px 6px;
-  display: flex;
-  gap: 10px;
-  align-items: center;
   border: 1px solid var(--color-linea);
   border-radius: var(--radius-md);
   background: var(--color-superficie);
-  pointer-events: none;
+}
+.of-now-line {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.of-now-line.leaving {
+  position: absolute;
+  inset: 6px 10px 6px 6px;
 }
 .of-now p {
   flex: 1;
@@ -124,13 +136,123 @@
   line-height: 20px;
   color: var(--color-tinta);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .of-now.animated {
+    animation: of-now-retire 180ms cubic-bezier(0.3, 0, 1, 1) 3500ms forwards;
+  }
+  .of-now.animated > .of-now-line:not(.leaving) {
+    animation: of-now-in 180ms cubic-bezier(0.2, 0, 0, 1) 60ms both;
+  }
+  .of-now-line.leaving {
+    animation: of-now-out 120ms cubic-bezier(0.3, 0, 1, 1) forwards;
+  }
+}
+@keyframes of-now-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes of-now-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes of-now-retire {
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
 
 /* Machine paused: the scene darkens (everything is already frozen). */
 .of-paused {
   position: absolute;
   inset: 0;
+  z-index: 1;
   background: color-mix(in srgb, var(--color-tinta) 28%, transparent);
   pointer-events: none;
+}
+
+/* ------------------------------------------------------------ the phone's scene (SceneViewport)
+   Below 900px the scene fills the room between the bars (the shell gives the view its height: .shell.is-scene in
+   global.css) and the plan moves inside it with the camera. Nothing of it scrolls the page or zooms it. */
+
+@media (max-width: 899.98px) {
+  .of-root.is-phone,
+  .of-root.is-phone > .page,
+  .of-root.is-phone .of-layout,
+  .of-root.is-phone .of-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .of-root.is-phone > .page {
+    padding: 0;
+    gap: 0;
+  }
+  .of-root.is-phone .of-main {
+    position: relative;
+    gap: 0;
+  }
+}
+.of-scene {
+  position: relative;
+  flex: 1;
+  min-height: 240px;
+  overflow: hidden;
+  background: var(--color-papel);
+  /* The pan and the pinch are the scene's: no page scroll, no page zoom, no double-tap zoom. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.of-viewport {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.of-viewport .of-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.of-viewport-tags {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  pointer-events: none;
+}
+/* The scene's own pull to refresh (the shell's spinner look). */
+.ptr.of-pull {
+  top: 0;
+  margin-top: 0;
+  z-index: 3;
+  transition: none;
+}
+/* The error notes, over the bottom of the scene, above the capture button. */
+.of-pie {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 48px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.of-pie > * {
+  pointer-events: auto;
+}
+.of-pie:empty {
+  display: none;
 }
 
 /* ------------------------------------------------------------ legend, team strip */
@@ -182,6 +304,50 @@
   font-size: 14px;
   line-height: 20px;
   color: var(--color-tinta-suave);
+}
+/* The phone keeps only the scene: no legend, map link or credit (as the native app). The team strip stays for the
+   keyboard and screen readers: hidden until one of its chips has the focus, then over the top of the scene. */
+@media (max-width: 899.98px) {
+  .of-root.is-phone .of-below {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    top: 72px;
+    z-index: 4;
+    padding: 0;
+    pointer-events: none;
+  }
+  .of-root.is-phone .of-below > :not(.of-teams, .of-refresh) {
+    display: none;
+  }
+  .of-root.is-phone .of-teams,
+  .of-root.is-phone .of-refresh {
+    pointer-events: auto;
+  }
+  .of-root.is-phone .of-refresh {
+    align-self: flex-start;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid var(--color-linea);
+    border-radius: var(--radius-pill);
+    background: var(--color-superficie);
+    color: var(--color-tinta);
+  }
+  .of-root.is-phone .of-refresh:not(:focus-visible),
+  .of-root.is-phone .of-teams:not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .of-root.is-phone .of-teams:focus-within {
+    padding: 8px;
+    border: 1px solid var(--color-linea);
+    border-radius: var(--radius-md);
+    background: var(--color-superficie);
+  }
 }
 
 /* ------------------------------------------------------------ panels */
@@ -302,7 +468,8 @@
   line-height: 24px;
 }
 
-/* ------------------------------------------------------------ bottom sheet (phone and tablet) */
+/* ------------------------------------------------------------ bottom sheet (phone and tablet)
+   Its height is the snap's share of the room between the bars (BottomSheet.tsx writes it); it glides between snaps. */
 
 .of-sheet {
   position: fixed;
@@ -310,9 +477,10 @@
   right: 0;
   bottom: calc(var(--nav-h) + var(--safe-bottom));
   z-index: 25;
-  max-height: var(--of-sheet-h);
+  height: var(--of-sheet-h);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   border-top: 1px solid var(--color-linea);
   border-radius: 16px 16px 0 0;
   background: var(--color-superficie);
@@ -320,6 +488,9 @@
 }
 .of-sheet:focus:not(:focus-visible) {
   outline: none;
+}
+.of-sheet.closing {
+  pointer-events: none;
 }
 @media (min-width: 900px) {
   .of-sheet {
@@ -338,6 +509,17 @@
   cursor: grab;
 }
 .of-sheet-handle {
+  width: 64px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: grab;
+}
+.of-sheet-handle > span {
   display: block;
   width: 40px;
   height: 4px;
@@ -364,23 +546,10 @@
   }
 }
 .of-sheet-body {
+  flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   /* Clears the capture button, raised 22px over the bottom bar. */
   padding: 0 16px 32px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .of-sheet {
-    animation: of-sheet-in 180ms ease-out;
-  }
-  .of-sheet:not(.dragging) {
-    transition: transform 150ms ease-out;
-  }
-}
-@keyframes of-sheet-in {
-  from {
-    transform: translateY(24px);
-    opacity: 0;
-  }
 }

@@ -76,6 +76,20 @@ function revealInside(container: HTMLElement, element: HTMLElement, margin = 16)
 
 /** The open sheets, innermost last: only the top one answers the keyboard. */
 const stack: object[] = [];
+const stackListeners = new Set<() => void>();
+
+/** How many sheets and modals are open (the Oficina stops its scene under them). */
+export function openDialogSheets(): number {
+  return stack.length;
+}
+
+/** Calls `listener` whenever a sheet or a modal opens or goes; returns the unsubscribe. */
+export function subscribeDialogSheets(listener: () => void): () => void {
+  stackListeners.add(listener);
+  return () => {
+    stackListeners.delete(listener);
+  };
+}
 
 export interface DialogSheetProps {
   /** Accessible name («Captura para el equipo»), or `labelledBy` with the id of the title. */
@@ -167,6 +181,7 @@ export function DialogSheet({
     mounted.current = true;
     const token = {};
     stack.push(token);
+    stackListeners.forEach((listener) => listener());
     const previous = document.activeElement as HTMLElement | null;
     const node = panel.current;
     const touch = matchesMedia(TOUCH);
@@ -205,6 +220,7 @@ export function DialogSheet({
       mounted.current = false;
       const at = stack.indexOf(token);
       if (at >= 0) stack.splice(at, 1);
+      stackListeners.forEach((listener) => listener());
       document.removeEventListener('keydown', onKey);
       unlock();
       if (previous && previous !== document.body && previous.isConnected) previous.focus?.({ preventScroll: true });

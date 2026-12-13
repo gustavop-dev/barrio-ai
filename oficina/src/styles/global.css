@@ -235,6 +235,27 @@ input[type='radio'] {
   }
 }
 
+/* The Oficina on the phone (Layout adds .is-scene on its route): the view is exactly the screen's height and its scene
+   fills what the bars leave (pages/Oficina.tsx, scene/oficina.css). The page itself never scrolls there. */
+@media (max-width: 899.98px) {
+  .shell.is-scene {
+    /* No pinch or double-tap zoom of the page around the scene (the scene's pinch is its camera's). */
+    touch-action: pan-x pan-y;
+  }
+  .shell.is-scene .shell-main {
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .shell.is-scene .shell-content,
+  .shell.is-scene .route-view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+}
+
 /* One-off cards above the view: install the app (Safari), turn on notifications (installed app). */
 .shell-notes {
   padding: 16px 16px 0;
