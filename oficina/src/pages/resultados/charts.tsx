@@ -1,50 +1,36 @@
-// Charts of Resultados, plain HTML and CSS (no chart dependency): a card with an ⓘ definition, a bar list,
-// the 60/40 modality split and the impressions per post with the median line.
-import { useId, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+// Charts of Resultados, plain HTML and CSS (no chart dependency): a card with an ⓘ definition (a bottom sheet on the
+// phone, as the native app's InfoButton), a bar list, the 60/40 modality split and the impressions per post with the
+// median line. The numbers come from compartido/src/logic/resultados.ts, the same rules as the app.
+// Motion (MovResultados of the app): the bars of a card grow in a cascade the first time the card is on screen
+// (resultados.css), only without reduced motion; the figures count (components/ui/CountUp.tsx).
+import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { barRows, impressionsChart, MODALITY_SPLIT_MISSING, modalitySplit } from '../../../../compartido/src/logic/resultados';
 import type { Resultados } from '../../api/types';
-import { IconInfo } from '../../components/icons';
+import { MOTION_OK, useDefinition, useFirstShow } from '../../components/ui';
+import { TOUCH, useMedia } from '../../lib/media';
 import type { NegocioOn } from './types';
 
-/** An ⓘ toggle that shows the definition (and formula) of a chart or a compact stat. */
-export function InfoToggle({ label, definition, formula }: { label: string; definition?: ReactNode; formula?: string | null }) {
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
-  if (!definition && !formula) return null;
-  return (
-    <>
-      <button
-        type="button"
-        className="kpi-info res-info"
-        aria-label={`Definición de ${label}`}
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') setOpen(false);
-        }}
-      >
-        <IconInfo size={16} />
-      </button>
-      {open ? (
-        <div id={panelId} className="kpi-definition res-definition">
-          {definition ? <div>{definition}</div> : null}
-          {formula ? <p>Fórmula: {formula}</p> : null}
-        </div>
-      ) : null}
-    </>
-  );
+/** The classes that let the bars of `ref` grow once it is on screen (none with reduced motion). */
+export function useGrow(ref: RefObject<Element | null>): string {
+  const motion = useMedia(MOTION_OK);
+  const shown = useFirstShow(ref, motion);
+  if (!motion) return '';
+  return shown ? 'res-motion is-shown' : 'res-motion';
 }
 
 /** A superficie card with an UPPERCASE title, an optional ⓘ and its content. */
 export function ChartCard({ title, definition, formula, children, className }: { title: string; definition?: ReactNode; formula?: string | null; children: ReactNode; className?: string }) {
+  const info = useDefinition({ label: title, definition, formula, className: 'res-info' });
+  const ref = useRef<HTMLDivElement>(null);
+  const grow = useGrow(ref);
   return (
-    <div className={['res-card', className ?? ''].filter(Boolean).join(' ')}>
+    <div ref={ref} className={['res-card', className ?? '', grow].filter(Boolean).join(' ')}>
       <div className="res-card-head">
         <h3 className="res-card-title">{title}</h3>
-        <InfoToggle label={title} definition={definition} formula={formula} />
+        {info.button}
       </div>
+      {info.panel}
       {children}
     </div>
   );
@@ -63,8 +49,8 @@ export interface BarItem {
 export function BarList({ items, color, label }: { items: BarItem[]; color?: string; label: string }) {
   return (
     <ul className="funnel-steps res-bars" aria-label={label}>
-      {barRows(items).map((item) => (
-        <li key={item.key} className="funnel-step">
+      {barRows(items).map((item, index) => (
+        <li key={item.key} className="funnel-step" style={{ '--i': index } as CSSProperties}>
           <div className="funnel-head">
             <span>{item.label}</span>
             <span>
@@ -121,25 +107,77 @@ export function ModalitySplit({ data }: { data: NegocioOn['modalidades'] }) {
 
 type Chart = Resultados['contenido']['chart'];
 
-/** Impressions per post over the period with the median of the 4 previous weeks; each bar opens the piece. */
+/** Half the space between two bars: less when there are many, so 90 days of posts still fit a phone. */
+function halfGap(count: number): string {
+  if (count > 45) return '0.5px';
+  if (count > 24) return '1px';
+  return '2px';
+}
+
+const pieceLink = (pieceId: string) => `/calendario/pieza/${encodeURIComponent(pieceId)}`;
+
+/**
+ * Impressions per post over the period with the median of the 4 previous weeks. With a mouse each bar is a link to its
+ * piece (its figure in the tooltip and in its name). A finger cannot hover: there the first tap on a bar says its figure
+ * under the chart, with «Abrir la pieza», and a second tap on it opens the piece. The bars fill the width edge to edge
+ * (the gap is drawn inside each one), so every tap lands on a bar.
+ */
 export function ImpressionsChart({ chart, cut }: { chart: Chart; cut: '7d' | '24h' | null }) {
-  const { title, reference, referenceHeight, bars, anyFallback, caption } = impressionsChart(chart, cut);
+  const view = impressionsChart(chart, cut);
+  const { title, reference, referenceHeight, bars, anyFallback } = view;
+  const touch = useMedia(TOUCH);
+  const navigate = useNavigate();
+  const [picked, setPicked] = useState<string | null>(null);
+  const current = touch ? (bars.find((bar) => bar.key === picked) ?? null) : null;
+  const slotStyle = { '--half-gap': halfGap(bars.length) } as CSSProperties;
 
   return (
     <ChartCard title={title} definition={chart.definition}>
       {bars.length ? (
         <>
-          <div className="res-chart">
-            {bars.map((bar) => (
-              <Link key={bar.key} to={`/calendario/pieza/${encodeURIComponent(bar.pieceId)}`} className="res-bar-slot" aria-label={bar.label} title={bar.label}>
+          <div className={current ? 'res-chart has-pick' : 'res-chart'} style={slotStyle}>
+            {bars.map((bar) => {
+              const shape = (
                 <span
                   className={['res-bar', bar.above ? 'above' : 'below', bar.fallback ? 'fallback' : '', bar.empty ? 'empty' : ''].filter(Boolean).join(' ')}
                   style={{ height: `${bar.height}%` }}
                 />
-              </Link>
-            ))}
+              );
+              if (!touch) {
+                return (
+                  <Link key={bar.key} to={pieceLink(bar.pieceId)} className="res-bar-slot" aria-label={bar.label} title={bar.label}>
+                    {shape}
+                  </Link>
+                );
+              }
+              const isPicked = bar.key === current?.key;
+              return (
+                <button
+                  key={bar.key}
+                  type="button"
+                  className={isPicked ? 'res-bar-slot is-picked' : 'res-bar-slot'}
+                  aria-label={bar.label}
+                  aria-pressed={isPicked}
+                  onClick={() => (isPicked ? navigate(pieceLink(bar.pieceId)) : setPicked(bar.key))}
+                >
+                  {shape}
+                </button>
+              );
+            })}
             {referenceHeight !== null ? <span className="res-median" aria-hidden="true" style={{ bottom: `${referenceHeight}%` }} /> : null}
           </div>
+          {touch ? (
+            <p className="res-chart-readout" aria-live="polite">
+              {current ? (
+                <>
+                  <span>{current.label}</span>
+                  <Link to={pieceLink(current.pieceId)} className="res-link">
+                    Abrir la pieza
+                  </Link>
+                </>
+              ) : null}
+            </p>
+          ) : null}
           <div className="res-legend" aria-hidden="true">
             {reference !== null ? (
               <>
@@ -159,7 +197,7 @@ export function ImpressionsChart({ chart, cut }: { chart: Chart; cut: '7d' | '24
               </span>
             ) : null}
           </div>
-          <p className="res-muted">{caption}</p>
+          <p className="res-muted">{touch ? `${view.median} Toca una barra para ver sus impresiones y otra vez para abrir la pieza.` : view.caption}</p>
         </>
       ) : (
         <p className="res-muted">Sin posts publicados en el periodo.</p>

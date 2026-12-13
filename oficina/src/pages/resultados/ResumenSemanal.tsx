@@ -28,7 +28,8 @@ function newRequestId(): string | undefined {
   }
 }
 
-function Items({ title, items, empty }: { title: string; items: WeeklySummaryItem[]; empty: string }) {
+/** A list of the analyst's report with the figure behind each entry («Dato: …»); also the monthly review's. */
+export function Items({ title, items, empty }: { title: string; items: Pick<WeeklySummaryItem, 'texto' | 'cifra'>[]; empty: string }) {
   return (
     <div className="res-resumen-list">
       <h4 className="res-resumen-heading">{title}</h4>
