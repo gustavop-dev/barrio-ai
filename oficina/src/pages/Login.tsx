@@ -5,6 +5,8 @@ import { ApiError, readCookie } from '../api/client';
 import { getSession, login } from '../api/endpoints';
 import { keys } from '../api/queryClient';
 import { rememberOpenSession, useSession } from '../auth/session';
+import { Splash } from '../components/Splash';
+import { REDUCED_MOTION, matchesMedia } from '../lib/media';
 import { IconEye, IconEyeOff } from '../components/icons';
 import { errorMessage } from '../components/ui/ErrorRetry';
 import { usePageTitle } from '../components/ui/Page';
@@ -32,19 +34,15 @@ function problemOf(error: unknown): LoginProblem | null {
   return 'other';
 }
 
-function CheckingSession() {
-  return (
-    <div className="login-checking" role="status" aria-live="polite">
-      <img src="/brand/isotipo.svg" alt="0ff1ce" width={72} height={72} />
-      <p>Comprobando sesión…</p>
-      <div className="login-dots" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </div>
-    </div>
-  );
-}
+/**
+ * The entrance into the Oficina after a successful login, as the native app's (movil/src/entrada/useEntrada.ts and
+ * theme/motion.ts `entrada`), in ms from the moment the server says yes: the doorway darkens and the door leaf folds to
+ * half and, at `leafStepMs`, to an eighth; at `zoom2Ms` the picture jumps to 2× on the top of the door while the form
+ * and the tagline leave; at `zoom3Ms` it jumps to 3×; at `fadeMs` the login fades out, and `totalMs` is when the app
+ * moves on. The steps themselves are CSS (global.css, `.login.is-entering`); the navigation only waits for this clock,
+ * never for an animation event.
+ */
+export const ENTRADA = { leafStepMs: 80, zoom2Ms: 160, zoom3Ms: 310, fadeMs: 460, totalMs: 720 } as const;
 
 /** Login, as Main.dc.html: office hero on tinta, then the Django username and password. */
 export function Login() {
@@ -58,6 +56,8 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [locked, setLocked] = useState(false);
+  /** The server said yes and the door is opening: the login no longer takes touches and the app moves on when it ends. */
+  const [entering, setEntering] = useState(false);
   const userRef = useRef<HTMLInputElement>(null);
   const passRef = useRef<HTMLInputElement>(null);
 
@@ -69,10 +69,13 @@ export function Login() {
       return getSession();
     },
     onSuccess: (fresh) => {
+      // Before the session reaches the cache: the render that sees it must already know the entrance is running.
+      const enters = fresh.authenticated && !matchesMedia(REDUCED_MOTION);
+      if (enters) setEntering(true);
       rememberOpenSession(fresh.authenticated);
       queryClient.setQueryData(keys.session, fresh);
       setPassword('');
-      navigate(next, { replace: true });
+      if (!enters) navigate(next, { replace: true });
     },
     onError: (error) => {
       if (error instanceof ApiError && error.status === 429) setLocked(true);
@@ -85,10 +88,17 @@ export function Login() {
     return () => window.clearTimeout(timer);
   }, [locked]);
 
-  if (session.isPending) return <CheckingSession />;
-  if (session.data?.authenticated && !mutation.isPending) return <Navigate to={next} replace />;
+  // The entrance is a fixed clock: when it runs out the app moves on, whatever the animations did.
+  useEffect(() => {
+    if (!entering) return;
+    const timer = window.setTimeout(() => navigate(next, { replace: true }), ENTRADA.totalMs);
+    return () => window.clearTimeout(timer);
+  }, [entering, navigate, next]);
 
-  const sending = mutation.isPending;
+  if (session.isPending) return <Splash label="Comprobando sesión…" />;
+  if (session.data?.authenticated && !mutation.isPending && !entering) return <Navigate to={next} replace />;
+
+  const sending = mutation.isPending || entering;
   const problem = problemOf(mutation.error) ?? (session.isError && session.error instanceof TypeError ? 'offline' : null);
 
   const onSubmit = (event: FormEvent) => {
@@ -100,15 +110,26 @@ export function Login() {
   };
 
   return (
-    <div className="login">
+    <div className={entering ? 'login is-entering' : 'login'} data-testid="login">
       <div className="login-card">
         <div className="login-hero">
-          <img
-            src="/brand/login-oficina-tarde.png"
-            alt="La oficina de 0ff1ce de tarde: la biblioteca con su bibliotecario, la entrada con Operación y la cocina"
-            width={384}
-            height={224}
-          />
+          <div className="login-picture">
+            <div className="login-door">
+              <img
+                src="/brand/login-oficina-tarde.png"
+                alt="La oficina de 0ff1ce de tarde: la biblioteca con su bibliotecario, la entrada con Operación y la cocina"
+                width={384}
+                height={224}
+              />
+              {/* The pixel door (movil/src/entrada/door.ts): the dark doorway and the leaf that folds on its hinge. */}
+              {entering ? (
+                <>
+                  <span className="login-door-hole" aria-hidden="true" />
+                  <span className="login-door-leaf" aria-hidden="true" />
+                </>
+              ) : null}
+            </div>
+          </div>
           <div className="login-brand">
             <img src="/brand/logo-inverso.svg" alt="0ff1ce" width={120} height={34} />
             <p>La oficina de agentes de IA que trabaja tu LinkedIn.</p>
@@ -178,7 +199,14 @@ export function Login() {
             </div>
           </div>
 
-          <button type="submit" className="login-submit" disabled={sending || locked} data-locked={locked && !sending ? 'true' : undefined} aria-busy={sending || undefined}>
+          <button
+            type="submit"
+            className="login-submit"
+            disabled={sending || locked || !username.trim() || !password}
+            data-locked={locked && !sending ? 'true' : undefined}
+            data-empty={!sending && !locked && (!username.trim() || !password) ? 'true' : undefined}
+            aria-busy={sending || undefined}
+          >
             {sending ? 'Entrando…' : 'Entrar'}
           </button>
         </form>

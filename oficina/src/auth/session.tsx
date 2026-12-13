@@ -5,7 +5,8 @@ import { ApiError, onUnauthorized } from '../api/client';
 import { getSession } from '../api/endpoints';
 import { keys } from '../api/queryClient';
 import type { Session } from '../api/types';
-import { ErrorNote, Loading } from '../components/ui';
+import { Splash } from '../components/Splash';
+import { ErrorNote } from '../components/ui';
 
 export const SIGNED_OUT: Session = { authenticated: false, user: null };
 
@@ -94,7 +95,7 @@ export function SessionBridge({ children }: { children: ReactNode }) {
 export function RequireAuth({ children }: { children: ReactNode }) {
   const session = useSession();
   const location = useLocation();
-  if (session.isPending) return <Loading label="Abriendo la oficina…" full />;
+  if (session.isPending) return <Splash label="Abriendo la oficina…" />;
   if (session.isError && !session.data) {
     return (
       <div className="centered">

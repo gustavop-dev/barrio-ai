@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RequireAuth } from '../auth/session';
 import { fakeServer, SESSION_NONE, SESSION_OK } from '../test/fakeServer';
 import { renderAt } from '../test/render';
-import { LOCK_MS, Login, safeNext } from './Login';
+import { REDUCED_MOTION } from '../lib/media';
+import { stubMedia } from '../test/media';
+import { ENTRADA, LOCK_MS, Login, safeNext } from './Login';
 
 const routes = [
   { path: '/login', element: <Login /> },
@@ -139,13 +141,97 @@ describe('Login', () => {
     expect(screen.getByRole('button', { name: 'Ocultar contraseña' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('does not send an empty form: it focuses the missing field', async () => {
+  it('keeps «Entrar» off until both fields are filled, as the native app', async () => {
     const server = fakeServer({ 'GET /api/v1/auth/session': { body: SESSION_NONE } });
     const user = userEvent.setup();
     renderAt('/login', routes);
-    await user.click(await screen.findByRole('button', { name: 'Entrar' }));
-    expect(screen.getByLabelText('Usuario')).toHaveFocus();
+    const button = await screen.findByRole('button', { name: 'Entrar' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('data-empty', 'true');
+    await user.type(screen.getByLabelText('Usuario'), 'gustavo');
+    expect(button).toBeDisabled();
+    await user.clear(screen.getByLabelText('Usuario'));
+    await user.type(screen.getByLabelText('Usuario'), '   ');
+    await user.type(screen.getByLabelText('Contraseña'), 'clave-segura');
+    expect(button).toBeDisabled();
+    // Enter in a field does not send a half-filled form either.
+    await user.keyboard('{Enter}');
     expect(server.find('POST', '/api/v1/auth/login')).toHaveLength(0);
+    await user.type(screen.getByLabelText('Usuario'), 'gustavo');
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute('data-empty');
+  });
+
+  it('opens the pixel door after a successful login and only then moves on, by its own clock', async () => {
+    let signedIn = false;
+    fakeServer({
+      'GET /api/v1/auth/session': () => {
+        document.cookie = 'csrftoken=tok123';
+        return { body: signedIn ? SESSION_OK : SESSION_NONE };
+      },
+      'POST /api/v1/auth/login': () => {
+        signedIn = true;
+        return { body: { user: SESSION_OK.user } };
+      },
+    });
+    const user = userEvent.setup();
+    renderAt('/login?next=%2Fcalendario', routes);
+    await screen.findByRole('heading', { name: 'Entrar' });
+    expect(document.querySelector('.login-door-leaf')).toBeNull();
+    const before = Date.now();
+    await fillAndSubmit(user);
+    await waitFor(() => expect(screen.getByTestId('login')).toHaveClass('is-entering'));
+    // The door: the dark doorway and the leaf, over the picture. The form no longer answers.
+    expect(document.querySelector('.login-door-hole')).not.toBeNull();
+    expect(document.querySelector('.login-door-leaf')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Entrando…' })).toBeDisabled();
+    expect(screen.getByTestId('location')).toHaveTextContent('/login');
+    // No animation event exists in jsdom: the clock alone moves on.
+    expect(await screen.findByText('El calendario')).toBeInTheDocument();
+    expect(Date.now() - before).toBeGreaterThanOrEqual(ENTRADA.totalMs - 20);
+    expect(screen.getByTestId('location')).toHaveTextContent('/calendario');
+  });
+
+  it('with reduced motion it moves on at once, without the door', async () => {
+    stubMedia([REDUCED_MOTION]);
+    let signedIn = false;
+    fakeServer({
+      'GET /api/v1/auth/session': () => {
+        document.cookie = 'csrftoken=tok123';
+        return { body: signedIn ? SESSION_OK : SESSION_NONE };
+      },
+      'POST /api/v1/auth/login': () => {
+        signedIn = true;
+        return { body: { user: SESSION_OK.user } };
+      },
+    });
+    const user = userEvent.setup();
+    const entered = vi.fn();
+    renderAt('/login?next=%2Fcalendario', routes);
+    await screen.findByRole('heading', { name: 'Entrar' });
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('.is-entering, .login-door-leaf')) entered();
+    });
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    await fillAndSubmit(user);
+    expect(await screen.findByText('El calendario')).toBeInTheDocument();
+    observer.disconnect();
+    expect(entered).not.toHaveBeenCalled();
+  });
+
+  it('never starts the entrance when the login fails', async () => {
+    fakeServer({
+      'GET /api/v1/auth/session': { body: SESSION_NONE },
+      'POST /api/v1/auth/login': { status: 400, body: { detail: 'Credenciales inválidas' } },
+    });
+    const user = userEvent.setup();
+    renderAt('/login', routes);
+    await screen.findByRole('heading', { name: 'Entrar' });
+    await fillAndSubmit(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Usuario o contraseña incorrectos.');
+    expect(screen.getByTestId('login')).not.toHaveClass('is-entering');
+    expect(document.querySelector('.login-door-leaf')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Entrar' })).toBeEnabled();
   });
 
   it('only accepts in-app destinations after login', () => {
