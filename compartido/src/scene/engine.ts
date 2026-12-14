@@ -3,7 +3,7 @@ import { EventQueue } from './events';
 import type { StatusMap } from './activity';
 import type { EngineOptions, EngineSnapshot } from './model';
 import { SCENE_MOTION } from './motion';
-import { createScene, hitScene, ingestScene, receiveSceneCapture, sceneSnapshot, sceneStatus, setSceneStill, stepScene } from './runtime';
+import { createScene, hitScene, ingestScene, narrateSceneSelection, receiveSceneCapture, sceneSnapshot, sceneStatus, setSceneStill, stepScene } from './runtime';
 import type { CharacterId } from './roles';
 export type * from './model';
 export const WALK_SPEED = SCENE_MOTION.walkSpeed;
@@ -42,8 +42,10 @@ export class OfficeEngine {
     const n = ingestScene(this.state, events, serverNow); this.flush(); return n;
   }
   receiveCapture() { this.state.wallTime = this.wall(); receiveSceneCapture(this.state); this.flush(); }
+  /** A person tapped `id`: the «now» line says what it is doing (the native app's narrateSceneSelection). */
+  narrateSelection(id: CharacterId) { this.state.wallTime = this.wall(); narrateSceneSelection(this.state, id); this.flush(); }
   statusOf(id: CharacterId) { return sceneStatus(this.state, id); }
-  hit(x: number, y: number) { return hitScene(this.state, x, y); }
+  hit(x: number, y: number, minWidth?: number, minHeight?: number) { return hitScene(this.state, x, y, minWidth, minHeight); }
   step(dt: number) { this.state.wallTime = this.wall(); stepScene(this.state, dt); this.flush(); }
   advance(ms: number) { for (let left = ms; left > 0; left -= 16) this.step(Math.min(16, left)); }
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };

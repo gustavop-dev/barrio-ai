@@ -151,7 +151,8 @@ describe('Notificaciones', () => {
 
   it('on the phone: a dropdown with the views, and a row without a link unfolds its text in place', async () => {
     stubMedia(PHONE_MEDIA);
-    const quiet = notificationFixture({ id: 'n-sin-enlace', link: null, title: 'El equipo cambió la hora de la pieza del martes', detail: 'Pasó de las 09:00 a las 11:30 porque ese día hay un evento.' });
+    // `at` is now, not the fixture's «an hour ago»: in the first hour of the day that would already be yesterday.
+    const quiet = notificationFixture({ id: 'n-sin-enlace', at: new Date().toISOString(), link: null, title: 'El equipo cambió la hora de la pieza del martes', detail: 'Pasó de las 09:00 a las 11:30 porque ese día hay un evento.' });
     const api = server(notificacionesFixture({ upcoming: [], items: [quiet], unread: 1 }));
     renderView();
     const filter = await screen.findByRole('combobox', { name: 'Filtrar notificaciones' });

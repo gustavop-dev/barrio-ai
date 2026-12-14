@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import type { TurnoCard } from '../api/types';
 import { latestNavigate, latestNavigationType, overviewFixture, renderApp, tuTurnoFixture } from '../test/app';
 import { fakeServer, SESSION_OK } from '../test/fakeServer';
-import { DESKTOP_MEDIA, stubMedia } from '../test/media';
+import { DESKTOP_MEDIA, PHONE_MEDIA, stubMedia } from '../test/media';
 import { keys } from '../api/queryClient';
 import { setHeldTurno } from '../pages/turno/heldCount';
-import { turnoAnchor, turnLabel } from './Layout';
+import { activeSlot, turnoAnchor, turnLabel } from './Layout';
 
 function card(overrides: Partial<TurnoCard> = {}): TurnoCard {
   return {
@@ -193,6 +193,132 @@ describe('Layout · navegación', () => {
     server();
     renderApp('/galeria');
     expect(await screen.findByRole('heading', { name: 'Galería', level: 1 })).toBeInTheDocument();
+  });
+});
+
+describe('Layout · movimiento', () => {
+  const pill = () => screen.getByTestId('tab-pill');
+  const go = (to: string | number) =>
+    act(() => {
+      if (typeof to === 'number') latestNavigate.current?.(to);
+      else latestNavigate.current?.(to);
+    });
+
+  it('slides one pill under the active view of the bottom bar and hides it on the top bar\'s views', async () => {
+    server();
+    renderApp('/resultados');
+    await bottomBarReady();
+    expect(pill()).toHaveAttribute('data-on', 'true');
+    expect(pill().style.getPropertyValue('--tab')).toBe('1');
+    expect(activeSlot('/')).toBe(0);
+    expect(activeSlot('/personas/c1')).toBe(3);
+    expect(activeSlot('/tu-turno/sabe')).toBe(4);
+    expect(activeSlot('/calendario')).toBe(-1);
+
+    go('/tu-turno');
+    await screen.findByRole('heading', { name: 'Bandeja de entrada', level: 1 });
+    expect(pill().style.getPropertyValue('--tab')).toBe('4');
+    // On a view that is not in the bar it hides where it was, and slides from there to the next one.
+    go('/ajustes');
+    await screen.findByRole('heading', { name: 'Ajustes', level: 1 });
+    expect(pill()).toHaveAttribute('data-on', 'false');
+    expect(pill().style.getPropertyValue('--tab')).toBe('4');
+    go('/personas');
+    await waitFor(() => expect(pill().style.getPropertyValue('--tab')).toBe('3'));
+    expect(pill()).toHaveAttribute('data-on', 'true');
+  });
+
+  it('pops the icon of the view just opened, never on the first load', async () => {
+    server();
+    renderApp('/resultados');
+    const bar = await bottomBarReady();
+    const icon = (name: string | RegExp) => within(bar).getByRole('link', { name }).querySelector('.navicon')!;
+    expect(icon('Resultados')).not.toHaveClass('pop');
+    go('/personas');
+    await waitFor(() => expect(icon('Personas')).toHaveClass('pop'));
+    expect(icon('Resultados')).not.toHaveClass('pop');
+  });
+
+  it('sways the bell when a notification arrives, not when they are read', async () => {
+    let turno = tuTurnoFixture({ notifications_unread: 1 });
+    fakeServer({
+      'GET /api/v1/auth/session': { body: SESSION_OK },
+      'GET /api/v1/tu-turno': () => ({ body: turno }),
+      'GET /api/v1/operador/overview': { body: overviewFixture() },
+    });
+    const { client } = renderApp('/resultados');
+    await bottomBarReady();
+    await within(topBar()).findByRole('link', { name: 'Notificaciones, hay novedades' });
+    const bell = () => within(topBar()).getByTestId('bell');
+    expect(bell()).not.toHaveClass('sway');
+    turno = tuTurnoFixture({ notifications_unread: 2 });
+    await act(() => client.invalidateQueries({ queryKey: keys.tuTurno }));
+    await waitFor(() => expect(bell()).toHaveClass('sway'));
+    const swayed = bell();
+    expect(within(topBar()).getByRole('link', { name: 'Notificaciones, hay novedades' }).querySelector('.navdot')).toHaveClass('pop');
+    // Read: the dot goes, the bell does not sway again (the same node, not a new one).
+    turno = tuTurnoFixture({ notifications_unread: 0 });
+    await act(() => client.invalidateQueries({ queryKey: keys.tuTurno }));
+    await within(topBar()).findByRole('link', { name: 'Notificaciones' });
+    expect(bell()).toBe(swayed);
+    // Only the bell hangs: the other icons of the top bar are plain.
+    expect(within(topBar()).getAllByTestId('bell')).toHaveLength(1);
+  });
+
+  it('marks the shell as a scene only on the Oficina', async () => {
+    server();
+    renderApp('/resultados');
+    await bottomBarReady();
+    expect(document.querySelector('.shell')).not.toHaveClass('is-scene');
+    go('/');
+    await waitFor(() => expect(document.querySelector('.shell')).toHaveClass('is-scene'));
+    expect(document.querySelector('.route-view .of-root')).not.toBeNull();
+  });
+
+  it('on the phone animates each change of view by its kind, and nothing on the desktop or with reduced motion', async () => {
+    const seen: { transform: unknown; duration: unknown }[] = [];
+    const prototype = Element.prototype as { animate?: unknown };
+    prototype.animate = function (keyframes: Keyframe[], options: KeyframeAnimationOptions) {
+      seen.push({ transform: keyframes[0]?.transform, duration: options.duration });
+      return { cancel: () => {}, addEventListener: () => {} };
+    };
+    try {
+      stubMedia(PHONE_MEDIA);
+      server();
+      const first = renderApp('/resultados');
+      await bottomBarReady();
+      expect(seen).toEqual([]);
+      go('/personas');
+      await waitFor(() => expect(seen).toEqual([{ transform: 'translateY(8px)', duration: 180 }]));
+      go('/calendario/pieza/p1');
+      await screen.findByRole('heading', { name: 'Detalle de la pieza', level: 1 });
+      expect(seen.at(-1)).toEqual({ transform: 'translateX(100%)', duration: 320 });
+      // A change of query on the same view is not a change of view.
+      const count = seen.length;
+      go('/calendario/pieza/p1?x=1');
+      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/calendario/pieza/p1?x=1'));
+      expect(seen).toHaveLength(count);
+      go(-2);
+      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/personas'));
+      expect(seen.slice(count).map((entry) => entry.transform)).toContain('translateX(-30%)');
+      first.unmount();
+
+      seen.length = 0;
+      stubMedia([...PHONE_MEDIA, '(prefers-reduced-motion: reduce)']);
+      const reduced = renderApp('/resultados');
+      await bottomBarReady();
+      go('/personas');
+      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/personas'));
+      reduced.unmount();
+      stubMedia(DESKTOP_MEDIA);
+      renderApp('/resultados');
+      await bottomBarReady();
+      go('/personas');
+      await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/personas'));
+      expect(seen).toEqual([]);
+    } finally {
+      delete prototype.animate;
+    }
   });
 });
 

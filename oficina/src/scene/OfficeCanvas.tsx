@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
-import { loadAtlas, type AtlasImage } from './atlas';
+import { useCallback, useEffect, useRef, useSyncExternalStore, type MouseEvent, type RefObject } from 'react';
 import type { OfficeEngine } from './engine';
+import { labelAt, useAtlas, useFrameLoop, usePageVisible } from './frames';
 import { PLAN_HEIGHT, PLAN_WIDTH, zoneAt } from './plan';
 import { drawScene, readPalette, type Palette } from './render';
 import type { CharacterId, ZoneId } from './roles';
 import { useDevicePixels } from './useMediaQuery';
 
 export type ScenePick = { kind: 'role'; id: CharacterId } | { kind: 'zone'; id: ZoneId };
+
+export const SCENE_LABEL =
+  'La oficina en pixel art. Toca a un personaje para ver su rol o una zona para ver su equipo. Lo mismo está en la tira de equipos, debajo.';
 
 export interface OfficeCanvasProps {
   engine: OfficeEngine;
@@ -16,38 +19,29 @@ export interface OfficeCanvasProps {
   selectedZone: ZoneId | null;
   /** A tap on a character or a zone. */
   onPick: (pick: ScenePick) => void;
+  /** Something covers the scene (a sheet or a modal): nobody walks and nothing is drawn. */
+  covered?: boolean;
+  /** The element holding the zone name tags, laid out at `scale` over the canvas: they are hit-tested first. */
+  labels?: RefObject<HTMLElement | null>;
 }
 
 /**
- * The office canvas: integer scale, `image-rendering: pixelated`, a backing store in whole device pixels.
- * It steps the engine every animation frame unless the scene is still (reduced motion) or halted
- * (machine paused, activity unknown); then it only repaints when something changes.
+ * The office canvas on a wide screen: integer scale, `image-rendering: pixelated`, a backing store in whole device
+ * pixels. It steps the engine every animation frame unless the scene is still (reduced motion), halted (machine paused,
+ * activity unknown), covered or the page hidden; then it only repaints when something changes.
+ * (The phone's scene, with its camera, is SceneViewport.)
  */
-export function OfficeCanvas({ engine, scale, selectedRole, selectedZone, onPick }: OfficeCanvasProps) {
+export function OfficeCanvas({ engine, scale, selectedRole, selectedZone, onPick, covered = false, labels }: OfficeCanvasProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [atlas, setAtlas] = useState<AtlasImage | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { atlas, failed } = useAtlas();
   const devicePixels = useDevicePixels();
+  const visible = usePageVisible();
   const snapshot = useSyncExternalStore(engine.subscribe, engine.getSnapshot, engine.getSnapshot);
   const palette = useRef<Palette | null>(null);
   const view = useRef({ scale, devicePixels, selectedRole, selectedZone, atlas });
   useEffect(() => {
     view.current = { scale, devicePixels, selectedRole, selectedZone, atlas };
   });
-
-  useEffect(() => {
-    let alive = true;
-    loadAtlas()
-      .then((image) => {
-        if (alive) setAtlas(image);
-      })
-      .catch(() => {
-        if (alive) setFailed(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const draw = useCallback(() => {
     const context = canvas.current?.getContext('2d');
@@ -63,32 +57,20 @@ export function OfficeCanvas({ engine, scale, selectedRole, selectedZone, onPick
   }, [engine]);
 
   const animated = !snapshot.still && !snapshot.halted;
-
-  // Running: step and paint every frame (the clock only advances while the tab is visible).
-  useEffect(() => {
-    if (!animated || typeof requestAnimationFrame !== 'function') return;
-    let frame = 0;
-    let last: number | null = null;
-    const loop = (time: number) => {
-      if (last !== null) engine.step(Math.min(60, Math.max(0, time - last)));
-      last = time;
-      draw();
-      frame = requestAnimationFrame(loop);
-    };
-    frame = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(frame);
-  }, [animated, engine, draw]);
+  useFrameLoop(engine, animated && !covered && visible, draw);
 
   // Still or halted: repaint when something visible changes.
   useEffect(() => {
-    if (!animated) draw();
-  }, [animated, draw, snapshot, atlas, scale, devicePixels, selectedRole, selectedZone]);
+    if (!animated || covered) draw();
+  }, [animated, covered, draw, snapshot, atlas, scale, devicePixels, selectedRole, selectedZone]);
 
   const pickAt = (event: MouseEvent<HTMLCanvasElement>): ScenePick | null => {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const x = ((event.clientX - rect.left) / rect.width) * PLAN_WIDTH;
     const y = ((event.clientY - rect.top) / rect.height) * PLAN_HEIGHT;
+    const tag = labelAt(labels?.current ?? null, x, y, scale);
+    if (tag) return { kind: 'zone', id: tag };
     const role = engine.hit(x, y);
     if (role) return { kind: 'role', id: role };
     const zone = zoneAt(x, y);
@@ -104,7 +86,7 @@ export function OfficeCanvas({ engine, scale, selectedRole, selectedZone, onPick
         height={PLAN_HEIGHT * scale * devicePixels}
         style={{ width: PLAN_WIDTH * scale, height: PLAN_HEIGHT * scale }}
         role="img"
-        aria-label="La oficina en pixel art. Toca a un personaje para ver su rol o una zona para ver su equipo. Lo mismo está en la tira de equipos, debajo."
+        aria-label={SCENE_LABEL}
         onClick={(event) => {
           const pick = pickAt(event);
           if (pick) onPick(pick);

@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, matchPath, useLocation } from 'react-router-dom';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, matchPath, useLocation, useNavigationType } from 'react-router-dom';
+import { PHONE_LAYOUT, REDUCED_MOTION, useMedia } from '../lib/media';
 import { useScrollMemory } from '../lib/scrollMemory';
 import { useOverview, useTuTurno } from '../api/hooks';
 import { sessionUnconfirmed, useSession } from '../auth/session';
@@ -20,6 +21,7 @@ import {
   IconTuTurno,
 } from './icons';
 import { InstallHint, PushPrompt, usePushBridge } from '../push/PushNotes';
+import { RouteView, useEdgeSwipeWatch, useRouteChange } from './routeMotion';
 import { BackLink } from './ui/BackLink';
 import { PullToRefresh } from './ui/PullToRefresh';
 import { EXTERNAL_HINT_ID } from './ui/ExternalLink';
@@ -210,16 +212,17 @@ function useTurnCount(): TurnCount {
 
 /**
  * How many times `value` has changed since GET /tu-turno first answered: the counter and the bell dot give a small pop
- * each time (the first load is not news; reduced motion turns the pop off in CSS).
+ * each time (the first load is not news; reduced motion turns the pop off in CSS). With `risesOnly` only the arrivals
+ * count: a new notification also sways the bell, as in the native app (MovNotificaciones).
  */
-function usePops(value: number, loaded: boolean): number {
+function usePops(value: number, loaded: boolean, risesOnly = false): number {
   const [pops, setPops] = useState(0);
   const last = useRef<{ value: number; loaded: boolean }>({ value, loaded });
   useEffect(() => {
     const before = last.current;
     last.current = { value, loaded };
-    if (before.loaded && loaded && before.value !== value) setPops((count) => count + 1);
-  }, [value, loaded]);
+    if (before.loaded && loaded && (risesOnly ? value > before.value : before.value !== value)) setPops((count) => count + 1);
+  }, [value, loaded, risesOnly]);
   return pops;
 }
 
@@ -255,6 +258,21 @@ function navLabel(item: NavItem, turn: TurnCount): string | undefined {
   if (item.to === TU_TURNO.to) return turnLabel(turn);
   if (item.to === NOTIFICACIONES.to) return notificationsLabel(turn.unread);
   return undefined;
+}
+
+/**
+ * A tab's icon. The bell hangs from its top and sways when a notification arrives (the dot pops with it); every other
+ * icon is drawn as it is.
+ */
+function NavIcon({ item, turn }: { item: NavItem; turn: TurnCount }) {
+  const Icon = item.icon;
+  const arrivals = usePops(turn.unread, turn.loaded, true);
+  if (item.to !== NOTIFICACIONES.to) return <Icon />;
+  return (
+    <span key={arrivals} className={arrivals ? 'navbell sway' : 'navbell'} data-testid="bell">
+      <Icon />
+    </span>
+  );
 }
 
 function NavBadge({ item, turn }: { item: NavItem; turn: TurnCount }) {
@@ -311,26 +329,25 @@ function TopBar({ turn, back }: { turn: TurnCount; back: TopBarBack | null }) {
         </Link>
       )}
       <nav className="topbar-nav" aria-label="Accesos">
-        {TOP_NAV.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink key={item.to} to={item.to} className="topbar-icon" aria-label={navLabel(item, turn) ?? item.label}>
-              <Icon />
-              <NavBadge item={item} turn={turn} />
-            </NavLink>
-          );
-        })}
+        {TOP_NAV.map((item) => (
+          <NavLink key={item.to} to={item.to} className="topbar-icon" aria-label={navLabel(item, turn) ?? item.label}>
+            <NavIcon item={item} turn={turn} />
+            <NavBadge item={item} turn={turn} />
+          </NavLink>
+        ))}
       </nav>
     </header>
   );
 }
 
-function BottomLink({ item, turn }: { item: NavItem; turn: TurnCount }) {
+function BottomLink({ item, turn, popped }: { item: NavItem; turn: TurnCount; popped: boolean }) {
   const Icon = item.icon;
   return (
     <NavLink to={item.to} end={item.end} aria-label={navLabel(item, turn)}>
       <span className="navpill" aria-hidden="true">
-        <Icon />
+        <span className={popped ? 'navicon pop' : 'navicon'}>
+          <Icon />
+        </span>
         <NavBadge item={item} turn={turn} />
       </span>
       <span className="navlabel">{item.label}</span>
@@ -338,16 +355,34 @@ function BottomLink({ item, turn }: { item: NavItem; turn: TurnCount }) {
   );
 }
 
+/** The bar's five columns: two views, the capture button, two views. */
+const BOTTOM_SLOTS: readonly (NavItem | null)[] = [...BOTTOM_NAV_LEFT, null, ...BOTTOM_NAV_RIGHT];
+
+/** The column of the bar's view shown at `pathname`, or -1 on a view that is not in the bar (the top bar's, a redirect). */
+export function activeSlot(pathname: string): number {
+  return BOTTOM_SLOTS.findIndex((item) => item !== null && matchPath({ path: item.to, end: Boolean(item.end) }, pathname) !== null);
+}
+
+/**
+ * As the native app's bottom bar (MovNavegacion): one pill slides under the active view and the icon of the view just
+ * opened pops. On a view that is not in the bar the pill hides where it was, and slides from there when one comes back.
+ */
 function BottomNav({ turn }: { turn: TurnCount }) {
+  const { pathname } = useLocation();
+  const active = activeSlot(pathname);
+  // The last column the pill was under, and whether the active view has changed since the bar first showed (the icon
+  // does not pop on the first load).
+  const [memory, setMemory] = useState({ active, slot: Math.max(0, active), changed: false });
+  if (memory.active !== active) setMemory({ active, slot: active >= 0 ? active : memory.slot, changed: true });
+  const slot = active >= 0 ? active : memory.slot;
+  const changed = memory.changed || memory.active !== active;
+  const link = (item: NavItem) => <BottomLink key={item.to} item={item} turn={turn} popped={changed && BOTTOM_SLOTS[active] === item} />;
   return (
     <nav className="bottomnav" aria-label="Secciones">
-      {BOTTOM_NAV_LEFT.map((item) => (
-        <BottomLink key={item.to} item={item} turn={turn} />
-      ))}
+      <span className="navslider" data-on={active >= 0 ? 'true' : 'false'} data-testid="tab-pill" style={{ '--tab': slot } as CSSProperties} aria-hidden="true" />
+      {BOTTOM_NAV_LEFT.map(link)}
       <CaptureButton />
-      {BOTTOM_NAV_RIGHT.map((item) => (
-        <BottomLink key={item.to} item={item} turn={turn} />
-      ))}
+      {BOTTOM_NAV_RIGHT.map(link)}
     </nav>
   );
 }
@@ -362,15 +397,22 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
 function Shell() {
   const location = useLocation();
+  const action = useNavigationType();
   const { back } = useContext(ShellContext);
   const turn = useTurnCount();
   const session = useSession();
   useScrollMemory();
   usePushBridge(Boolean(session.data?.user));
   const topBack = back ?? defaultBack(location.pathname);
+  // The phone's views change as the native app's (routeMotion); the Oficina is a scene that fills the screen.
+  const phone = useMedia(PHONE_LAYOUT);
+  const reduced = useMedia(REDUCED_MOTION);
+  const change = useRouteChange(location.pathname, action);
+  useEdgeSwipeWatch();
+  const scene = location.pathname === '/';
 
   return (
-    <div className="shell">
+    <div className={scene ? 'shell is-scene' : 'shell'}>
       <a className="skiplink" href="#contenido">
         Saltar al contenido
       </a>
@@ -387,7 +429,9 @@ function Shell() {
             <InstallHint />
             <PushPrompt />
           </div>
-          <Outlet />
+          <RouteView change={change} animated={phone && !reduced} still={scene}>
+            <Outlet />
+          </RouteView>
         </main>
       </div>
       <BottomNav turn={turn} />
