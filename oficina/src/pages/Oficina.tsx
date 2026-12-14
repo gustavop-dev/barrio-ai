@@ -169,10 +169,9 @@ export function Oficina() {
   const goingBack = useRef(false);
   const backTimer = useRef(0);
   const [sheetRun, setSheetRun] = useState(0);
+  // Written next to every setSelection, never from an effect: a render that still held the old selection would
+  // write it back after a close, and the history's answer would then re-push the panel's entry.
   const latestSelection = useRef(selection);
-  useEffect(() => {
-    latestSelection.current = selection;
-  });
 
   const select = useCallback(
     (next: Selection) => {
@@ -231,6 +230,7 @@ export function Oficina() {
         return;
       }
       setSelection(kept);
+      latestSelection.current = kept;
       if (kept) setTarget(cameraTarget(kept, engine));
       else setSheetSnap(SHEET_HALF);
     };
