@@ -7,7 +7,10 @@ import { IconGaleria } from '../components/icons';
 import { Badge, Button, ChipStrip, EmptyState, ErrorRetry, FilterChip, Note, Page, Skeleton } from '../components/ui';
 import { PROFILE_CONSENT } from './galeria/photo';
 import { PhotoSheet } from './galeria/PhotoSheet';
+import { PhotoViewer } from './galeria/PhotoViewer';
 import { FILTERS, isFiltro, photoName, photoTone } from './galeria/photo';
+import { UploadProgress } from './galeria/UploadProgress';
+import { usePhotoBrowser } from './galeria/usePhotoBrowser';
 import { usePhotoUpload } from './galeria/usePhotoUpload';
 import { DESKTOP, useMediaQuery } from './personas/useMediaQuery';
 import '../capture/capture.css';
@@ -42,8 +45,9 @@ export function Galeria() {
   const filtro: GaleriaFiltro = isFiltro(raw) ? raw : 'todas';
   const galeria = useGaleria(filtro);
   const [category, setCategory] = useState<PhotoCategory>('posts');
-  const { upload, rejected, send } = usePhotoUpload(category);
-  const [selected, setSelected] = useState<PhotoOutput | null>(null);
+  const upload = usePhotoUpload(category);
+  const { send, rejected } = upload;
+  const browser = usePhotoBrowser(galeria.items);
   const [dragging, setDragging] = useState(false);
 
   const setFiltro = (next: GaleriaFiltro) => {
@@ -72,7 +76,7 @@ export function Galeria() {
   // «Vacía» is the whole gallery empty; a filter without matches says so instead.
   const emptyGallery = galeria.isSuccess && galeria.items.length === 0 && filtro === 'todas';
   const emptyFilter = galeria.isSuccess && galeria.items.length === 0 && filtro !== 'todas';
-  const current = selected ? (galeria.items.find((photo) => photo.id === selected.id) ?? selected) : null;
+  const { current } = browser;
 
   return (
     <Page title="Galería" subtitle="Fotos para tus posts y tu perfil.">
@@ -89,20 +93,20 @@ export function Galeria() {
         onDrop={onDrop}
       >
         <label>Categoría al subir
-          <select aria-label="Categoría al subir" value={category} disabled={upload.isPending} onChange={(e) => setCategory(e.target.value as PhotoCategory)}>
+          <select aria-label="Categoría al subir" value={category} disabled={upload.pending} onChange={(e) => setCategory(e.target.value as PhotoCategory)}>
             <option value="posts">Posts</option><option value="perfil">Perfil</option>
           </select>
         </label>
         {category === 'perfil' ? <Note tone="info">{PROFILE_CONSENT}</Note> : null}
-        <label className={upload.isPending ? 'gal-upload busy' : 'gal-upload'}>
+        <label className={upload.pending ? 'gal-upload busy' : 'gal-upload'}>
           <IconGaleria size={22} />
-          {upload.isPending ? 'Subiendo…' : 'Subir fotos'}
+          {upload.pending ? 'Subiendo…' : 'Subir fotos'}
           <span className="gal-upload-desktop desktop-only"> · o suéltalas aquí</span>
-          <input type="file" accept="image/*" multiple onChange={onPick} disabled={upload.isPending} className="cap-file" />
+          <input type="file" accept="image/*" multiple onChange={onPick} disabled={upload.pending} className="cap-file" />
         </label>
         <p className="t-detalle text-suave">Para usar la cámara, toca el botón aguamarina y elige «Foto para la galería».</p>
         {rejected ? <p className="field-error">{rejected}</p> : null}
-        <ErrorRetry error={upload.error} />
+        {upload.photos.length ? <UploadProgress upload={upload} /> : null}
         <Note tone="info" role={null}>
           El equipo decide cuándo usarlas y si las edita con IA. Tú puedes dejar una nota o prohibir la edición en cada foto.
         </Note>
@@ -121,7 +125,7 @@ export function Galeria() {
         {galeria.items.length ? (
           <ul className="gal-grid" aria-label="Fotos">
             {galeria.items.map((photo) => (
-              <PhotoTile key={photo.id} photo={photo} onOpen={() => setSelected(photo)} />
+              <PhotoTile key={photo.id} photo={photo} onOpen={() => browser.open(photo)} />
             ))}
           </ul>
         ) : null}
@@ -136,7 +140,19 @@ export function Galeria() {
         ) : null}
         {emptyFilter ? <p className="t-detalle text-suave gal-nomatch">{filtro === 'perfil' ? 'Añade fotos a Perfil' : 'No hay fotos con este filtro.'}</p> : null}
       </div>
-      {current ? <PhotoSheet key={current.id} photo={current} onClose={() => setSelected(null)} /> : null}
+      {current ? (
+        <PhotoSheet
+          key={current.id}
+          photo={current}
+          onClose={browser.close}
+          onOpenViewer={browser.openViewer}
+          onDirtyChange={browser.onDirtyChange}
+          covered={browser.viewerAt !== null}
+        />
+      ) : null}
+      {browser.viewerAt !== null && browser.viewerPhotos.length ? (
+        <PhotoViewer photos={browser.viewerPhotos} index={browser.viewerAt} onIndex={browser.onViewed} onClose={browser.closeViewer} />
+      ) : null}
     </Page>
   );
 }

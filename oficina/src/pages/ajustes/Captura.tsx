@@ -1,11 +1,14 @@
-// Ajustes › Captura y galería (rev 18): the microphone permission, with a request button, and the
-// default «Edición con IA» (PATCH /api/v1/ajustes/preferencias).
+// Ajustes › Captura (rev 18): the microphone permission, with a request button, and the default «Edición con IA»
+// (PATCH /api/v1/ajustes/preferencias). «Captura» on the phone, as the native app; «Captura y galería» on the desktop,
+// where the Galería is its own page.
 import { AIEditControl } from '../../components/ui/AIEditControl';
 import type { AIEdit } from '../../../../compartido/src/api/imagenes';
 import { useState } from 'react';
 import { usePreferencias, useSavePreferencias } from '../../api/capturas';
 import { MicError, requestMic, useMicState, type MicState } from '../../capture/recorder';
+import { IconMicrofono } from '../../components/icons';
 import { Badge, Button, Card, ErrorRetry, Note, Section, errorMessage, useToast, type Tone } from '../../components/ui';
+import { PHONE_LAYOUT, useMedia } from '../../lib/media';
 import { isUnavailable } from './shared';
 
 const MIC: Record<MicState, { label: string; tone: Tone }> = {
@@ -42,7 +45,7 @@ function Microphone() {
       </div>
       <p className="t-detalle text-suave">Se usa solo mientras mantienes el botón aguamarina o grabas desde la hoja de captura.</p>
       {mic === 'prompt' || mic === 'unknown' ? (
-        <Button variant="secondary" block loading={asking} loadingLabel="Esperando al navegador…" onClick={() => void ask()}>
+        <Button variant="secondary" block loading={asking} loadingLabel="Esperando al permiso…" icon={<IconMicrofono size={20} />} onClick={() => void ask()}>
           Permitir el micrófono
         </Button>
       ) : null}
@@ -92,8 +95,9 @@ function AiEditDefault() {
 }
 
 export function CapturaSection() {
+  const phone = useMedia(PHONE_LAYOUT);
   return (
-    <Section label="Captura y galería" id="captura">
+    <Section label={phone ? 'Captura' : 'Captura y galería'} id="captura">
       <Card className="aj-card aj-card-tight">
         <Microphone />
         <AiEditDefault />

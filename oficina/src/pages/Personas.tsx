@@ -1,49 +1,53 @@
 import { Outlet, useMatch, useSearchParams } from 'react-router-dom';
 import { EmptyState, Page, TabBar } from '../components/ui';
+import { PHONE_LAYOUT, useMedia } from '../lib/media';
 import { Barrio } from './personas/Barrio';
+import { Conexiones } from './personas/Conexiones';
 import { Oportunidades } from './personas/Oportunidades';
 import { Referentes } from './personas/Referentes';
 import { Comunidad } from './personas/Comunidad';
 import './personas/personas.css';
 
-type Tab = 'barrio' | 'oportunidades' | 'referentes' | 'comunidad';
+/** The first tab: Conexiones on the phone (as the native app), Barrio (the whole funnel) on the desktop. */
+type People = 'conexiones' | 'barrio';
+type Tab = People | 'oportunidades' | 'referentes' | 'comunidad';
 
-const TABS: readonly { value: Tab; label: string }[] = [
-  { value: 'barrio', label: 'Barrio' },
+const OTHER_TABS: readonly { value: Tab; label: string }[] = [
   { value: 'oportunidades', label: 'Oportunidades' },
   { value: 'referentes', label: 'Referentes' },
   { value: 'comunidad', label: 'Comunidad' },
 ];
 
-function readTab(value: string | null): Tab {
-  return value === 'oportunidades' || value === 'referentes' || value === 'comunidad' ? value : 'barrio';
+function readTab(value: string | null, people: People): Tab {
+  return value === 'oportunidades' || value === 'referentes' || value === 'comunidad' ? value : people;
 }
 
 /**
- * /personas: Barrio (the people of the network), Oportunidades and Referentes. The person card
+ * /personas: Conexiones (phone) or Barrio (desktop), Oportunidades, Referentes and Comunidad. The person card
  * (/personas/:contactId) is the nested route: next to the list from 1100px, its own screen below.
  */
 export function Personas() {
   const [params, setParams] = useSearchParams();
   const match = useMatch('/personas/:contactId');
   const contactId = match?.params.contactId ?? '';
-  const tab = contactId ? 'barrio' : readTab(params.get('pestana'));
+  const phone = useMedia(PHONE_LAYOUT);
+  const people: People = phone ? 'conexiones' : 'barrio';
+  const tabs: readonly { value: Tab; label: string }[] = [{ value: people, label: phone ? 'Conexiones' : 'Barrio' }, ...OTHER_TABS];
+  const tab = contactId ? people : readTab(params.get('pestana'), people);
 
-  // Each tab starts clean: the Barrio filters do not apply to the other two.
-  const choose = (next: Tab) => setParams(next === 'barrio' ? {} : { pestana: next });
+  // Each tab starts clean: the list's filters do not apply to the others.
+  const choose = (next: Tab) => setParams(next === people ? {} : { pestana: next });
 
   return (
     <div className={contactId ? 'personas has-detail' : 'personas'}>
       <Page title="Personas">
         <div className="personas-tabs">
-          <TabBar label="Personas" tabs={TABS} value={tab} onChange={choose} idPrefix="personas" />
+          <TabBar label="Personas" tabs={tabs} value={tab} onChange={choose} idPrefix="personas" />
         </div>
         <div id={`personas-${tab}-panel`} role="tabpanel" aria-labelledby={`personas-${tab}`} className="personas-panel">
-          {tab === 'barrio' ? (
+          {tab === people ? (
             <div className="split list-detail personas-split">
-              <div className="personas-list">
-                <Barrio selectedId={contactId} />
-              </div>
+              <div className="personas-list">{phone ? <Conexiones selectedId={contactId} /> : <Barrio selectedId={contactId} />}</div>
               <div className="personas-detail">
                 {contactId ? (
                   <Outlet />

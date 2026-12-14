@@ -1,9 +1,11 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { overviewFixture, renderApp, tuTurnoFixture } from '../test/app';
 import { fakeServer, SESSION_OK, type Handler, type Reply } from '../test/fakeServer';
 import { accountFixture, contactFixture, opportunityFixture, page, redSummaryFixture, referentFixture } from '../test/fixtures/personas';
+import { PHONE_MEDIA, stubMedia } from '../test/media';
+import { LONG_PRESS_MS } from './personas/useTouchDrag';
 
 function server(routes: Record<string, Handler | Reply>) {
   return fakeServer({
@@ -170,6 +172,135 @@ describe('Personas · Barrio', () => {
   });
 });
 
+describe('Personas · Conexiones (teléfono)', () => {
+  // Connections only, as the native app (Gustavo, 12/11/2026): the agents' queue never reaches this list.
+  const sofia = contactFixture('c-1', {
+    display_name: 'Sofía Inventada',
+    headline: 'Gerente de una cooperativa de ahorro que abre oficinas en tres ciudades',
+    location: 'Medellín, Colombia',
+    stage: 'connected',
+    display_stage: 'opportunity',
+    // 10 November, 22:00 in Bogotá.
+    connected_at: '2026-11-11T03:00:00Z',
+    your_turn: true,
+  });
+  const tomas = contactFixture('c-2', {
+    display_name: 'Tomás Supuesto',
+    headline: 'Fundador de una edtech en etapa semilla',
+    location: '',
+    stage: 'connected',
+    display_stage: 'connected',
+    classification: { fit: true, role: 'par' },
+    connected_at: '2026-11-03T15:00:00Z',
+  });
+  // Connected before connected_at existed and never labelled.
+  const ines = contactFixture('c-3', {
+    display_name: 'Inés Ejemplo',
+    headline: '',
+    location: 'Bogotá, Colombia',
+    stage: 'connected',
+    display_stage: 'connected',
+    classification: {},
+    connected_at: null,
+    updated_at: '2026-09-20T15:00:00Z',
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('lists only the connections, grouped by when they accepted, each with its role, headline, place and date', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-12T20:00:00Z'));
+    stubMedia(PHONE_MEDIA);
+    const api = server({ 'GET /api/v1/red/summary': { body: redSummaryFixture() }, 'GET /api/v1/red/contacts': page([sofia, tomas, ines]) });
+    renderApp('/personas');
+    expect(await screen.findByRole('tab', { name: 'Conexiones' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tab', { name: 'Barrio' })).not.toBeInTheDocument();
+    await screen.findByRole('link', { name: /Sofía Inventada/ });
+    const asked = api.find('GET', '/api/v1/red/contacts')[0]!.search;
+    expect(asked.get('vista')).toBe('conexiones');
+    expect(asked.get('stage')).toBeNull();
+
+    // Most recent first, under «Esta semana», «Este mes» and «Antes» (Bogotá days).
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Esta semana', 'Este mes', 'Antes']);
+    const first = screen.getByRole('link', { name: /Sofía Inventada/ });
+    expect(first).toHaveAttribute('href', '/personas/c-1');
+    expect(within(first).getByText('Comprador')).toBeInTheDocument();
+    expect(within(first).getByText('Gerente de una cooperativa de ahorro que abre oficinas en tres ciudades')).toBeInTheDocument();
+    expect(within(first).getByText('Medellín, Colombia')).toBeInTheDocument();
+    expect(within(first).getByText('Aceptó el 10/11')).toBeInTheDocument();
+    expect(within(first).getByText('Te toca')).toBeInTheDocument();
+    // No funnel stage on a row: everybody here is connected.
+    expect(within(first).queryByText('Oportunidad')).not.toBeInTheDocument();
+
+    const second = within(within(screen.getByRole('list', { name: 'Este mes' })).getByRole('link', { name: /Tomás Supuesto/ }));
+    expect(second.getByText('Par')).toBeInTheDocument();
+    expect(second.getByText('Aceptó el 03/11')).toBeInTheDocument();
+    expect(second.queryByText('Te toca')).not.toBeInTheDocument();
+
+    const third = within(within(screen.getByRole('list', { name: 'Antes' })).getByRole('link', { name: /Inés Ejemplo/ }));
+    expect(third.getByText('Sin etiqueta')).toBeInTheDocument();
+    expect(third.getByText('Bogotá, Colombia')).toBeInTheDocument();
+    expect(third.queryByText(/^Aceptó el/)).not.toBeInTheDocument();
+
+    // The funnel chips and «Más filtros» are the desktop's.
+    expect(screen.queryByRole('group', { name: 'Filtrar por etapa' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Más filtros/ })).not.toBeInTheDocument();
+  });
+
+  it('filters by role from a chip with its count, toggles back to «Todas», and searches by name with a clear button', async () => {
+    stubMedia(PHONE_MEDIA);
+    const api = server({
+      'GET /api/v1/red/summary': { body: redSummaryFixture() },
+      'GET /api/v1/red/contacts': ({ search }) => (search.get('role') === 'par' ? page([tomas]) : search.get('q') === 'zzz' ? page([]) : page([sofia, tomas, ines])),
+    });
+    renderApp('/personas');
+    const chips = within(await screen.findByRole('group', { name: 'Filtrar por etiqueta' }));
+    expect(await chips.findByRole('button', { name: 'Todas · 7' })).toHaveAttribute('aria-pressed', 'true');
+    expect(chips.getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Todas · 7', 'Compradores · 3', 'Pares · 2', 'Divulgadores · 1', 'Sin etiqueta · 1']);
+    await screen.findByRole('link', { name: /Sofía Inventada/ });
+
+    await userEvent.click(chips.getByRole('button', { name: 'Pares · 2' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/personas?rol=par'));
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Sofía Inventada/ })).not.toBeInTheDocument());
+    expect(api.find('GET', '/api/v1/red/contacts').at(-1)!.search.get('role')).toBe('par');
+    expect(api.find('GET', '/api/v1/red/contacts').at(-1)!.search.get('vista')).toBe('conexiones');
+    await userEvent.click(chips.getByRole('button', { name: 'Pares · 2' }));
+    expect(chips.getByRole('button', { name: 'Todas · 7' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('link', { name: /Sofía Inventada/ })).toBeInTheDocument();
+
+    const box = screen.getByRole('searchbox', { name: 'Buscar por nombre' });
+    expect(screen.queryByRole('button', { name: 'Borrar la búsqueda' })).not.toBeInTheDocument();
+    await userEvent.type(box, 'zzz');
+    await waitFor(() => expect(api.find('GET', '/api/v1/red/contacts').at(-1)!.search.get('q')).toBe('zzz'));
+    expect(await screen.findByText('Nadie coincide')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Borrar la búsqueda' }));
+    expect(box).toHaveValue('');
+    expect(await screen.findByRole('link', { name: /Sofía Inventada/ })).toBeInTheDocument();
+  });
+
+  it('ignores the funnel filters of old links (?etapa=, ?modalidad=, ?origen=) and keeps the role', async () => {
+    stubMedia(PHONE_MEDIA);
+    const api = server({ 'GET /api/v1/red/summary': { body: redSummaryFixture() }, 'GET /api/v1/red/contacts': page([sofia]) });
+    renderApp('/personas?etapa=connected&modalidad=projectapp&origen=search&rol=comprador');
+    expect(await screen.findByRole('button', { name: 'Compradores · 3' })).toHaveAttribute('aria-pressed', 'true');
+    await screen.findByRole('link', { name: /Sofía Inventada/ });
+    const asked = api.find('GET', '/api/v1/red/contacts')[0]!.search;
+    expect([asked.get('vista'), asked.get('role'), asked.get('stage'), asked.get('modality'), asked.get('source')]).toEqual(['conexiones', 'comprador', null, null, null]);
+  });
+
+  it('says so when there are no connections yet, and offers «Quitar filtros» when a filter leaves nobody', async () => {
+    stubMedia(PHONE_MEDIA);
+    server({ 'GET /api/v1/red/summary': { body: redSummaryFixture() }, 'GET /api/v1/red/contacts': page([]) });
+    renderApp('/personas?rol=par');
+    expect(await screen.findByText('Nadie coincide')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar filtros' }));
+    expect(await screen.findByText('Todavía no hay conexiones')).toBeInTheDocument();
+    expect(screen.getByText('Aquí aparece cada persona cuando acepta la invitación.')).toBeInTheDocument();
+  });
+});
+
 describe('Personas · Oportunidades', () => {
   const board = [
     opportunityFixture('o-1'),
@@ -241,6 +372,208 @@ describe('Personas · Oportunidades', () => {
     expect(await screen.findByText('No se pudo deshacer: sigue en «Reunión»')).toBeInTheDocument();
     expect(screen.getByRole('article', { name: 'Marta Inventada, Reunión' })).toBeInTheDocument();
     expect(screen.queryByRole('article', { name: 'Marta Inventada, Conversación' })).not.toBeInTheDocument();
+  });
+
+  describe('drag on the phone', () => {
+    /** Where each stage group sits on screen while dragging (newest stage first, as the list). */
+    const ZONES: Record<string, [number, number]> = {
+      acuerdo: [100, 180],
+      propuesta: [200, 280],
+      reunion: [300, 380],
+      cualificada: [400, 480],
+      necesidad: [500, 640],
+      conversacion: [660, 760],
+    };
+    function placeGroups() {
+      const original = HTMLElement.prototype.getBoundingClientRect;
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const zone = ZONES[this.dataset.dropStage ?? ''];
+        if (!zone) return original.call(this);
+        return { top: zone[0], bottom: zone[1], left: 16, right: 374, width: 358, height: zone[1] - zone[0], x: 16, y: zone[0], toJSON: () => ({}) };
+      });
+    }
+    const hold = () => act(() => new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 50)));
+    const finger = (x: number, y: number) => ({ touches: [{ clientX: x, clientY: y }] });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('lifts a card after a long press, shows every stage as a drop zone and moves it once on release', async () => {
+      stubMedia(PHONE_MEDIA);
+      placeGroups();
+      const api = server({
+        'GET /api/v1/oportunidades': page(board),
+        'PATCH /api/v1/oportunidades/o-1': ({ body }) => ({ body: { ...board[0], ...(body as object) } }),
+      });
+      renderApp('/personas?pestana=oportunidades');
+      const lucia = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+      expect(lucia).toHaveAccessibleDescription('Mantén pulsada la tarjeta para arrastrarla a otra etapa, o usa el selector Etapa.');
+      expect(screen.queryByText('Suéltala aquí')).not.toBeInTheDocument();
+
+      fireEvent.touchStart(within(lucia).getByText('Huerta Labs'), finger(120, 560));
+      await hold();
+      expect(lucia).toHaveClass('lifted');
+      expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+        'Acuerdo · 0',
+        'Propuesta · 0',
+        'Reunión · 0',
+        'Cualificada · 0',
+        'Necesidad identificada · 1',
+        'Conversación · 1',
+      ]);
+      expect(screen.getAllByText('Suéltala aquí')).toHaveLength(4);
+
+      // A lifted card holds the page still: its moves are neither the page's scroll nor a pull to refresh (it ends
+      // well below where it started, at the top of the page).
+      expect(fireEvent.touchMove(lucia, finger(120, 640))).toBe(false);
+      expect(fireEvent.touchMove(lucia, finger(120, 720))).toBe(false);
+      expect(screen.getByRole('region', { name: 'Conversación: 1' })).toHaveClass('zone-on');
+      expect(fireEvent.touchMove(lucia, finger(120, 340))).toBe(false);
+      expect(screen.getByRole('region', { name: 'Reunión: 0' })).toHaveClass('zone-on');
+      expect(screen.getByRole('region', { name: 'Conversación: 1' })).not.toHaveClass('zone-on');
+      expect(fireEvent.touchMove(lucia, finger(120, 720))).toBe(false);
+      fireEvent.touchEnd(lucia, { touches: [] });
+      expect(screen.queryByText('Actualizando…')).not.toBeInTheDocument();
+
+      await waitFor(() => expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1));
+      expect(api.find('PATCH', '/api/v1/oportunidades/o-1')[0]!.body).toEqual({ stage: 'conversacion' });
+      expect(await screen.findByText('Movida a «Conversación»')).toBeInTheDocument();
+      expect(screen.queryByText('Suéltala aquí')).not.toBeInTheDocument();
+      expect(document.querySelector('.opp-card.lifted')).toBeNull();
+      expect(screen.queryByText('Actualizando…')).not.toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1);
+    });
+
+    it('a long press let go in place moves nothing, even with another stage now under the finger', async () => {
+      stubMedia(PHONE_MEDIA);
+      placeGroups();
+      const api = server({ 'GET /api/v1/oportunidades': page(board) });
+      renderApp('/personas?pestana=oportunidades');
+      const lucia = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+
+      // Lifting adds the empty stages above and they slide under the finger; it has not moved.
+      fireEvent.touchStart(lucia, finger(120, 340));
+      await hold();
+      expect(lucia).toHaveClass('lifted');
+      await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+      fireEvent.touchMove(lucia, finger(121, 342));
+      fireEvent.touchEnd(lucia, { touches: [] });
+      expect(document.querySelector('.opp-card.lifted')).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(0);
+      expect(screen.queryByText(/Movida a/)).not.toBeInTheDocument();
+    });
+
+    it('a finger that moves before the press fires is a scroll; a cancel, the left edge or the same stage move nothing', async () => {
+      stubMedia(PHONE_MEDIA);
+      placeGroups();
+      const api = server({ 'GET /api/v1/oportunidades': page(board) });
+      renderApp('/personas?pestana=oportunidades');
+      const lucia = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+
+      // Scrolling: the page keeps the move and the card never lifts.
+      fireEvent.touchStart(lucia, finger(120, 560));
+      expect(fireEvent.touchMove(lucia, finger(120, 540))).toBe(true);
+      await hold();
+      expect(lucia).not.toHaveClass('lifted');
+      fireEvent.touchEnd(lucia, { touches: [] });
+
+      // iOS's back swipe starts at the left edge.
+      fireEvent.touchStart(lucia, finger(10, 560));
+      await hold();
+      expect(lucia).not.toHaveClass('lifted');
+      fireEvent.touchEnd(lucia, { touches: [] });
+
+      // The system takes the touch away: the card goes back, nothing is sent.
+      fireEvent.touchStart(lucia, finger(120, 560));
+      await hold();
+      expect(lucia).toHaveClass('lifted');
+      fireEvent.touchMove(lucia, finger(120, 340));
+      fireEvent.touchCancel(lucia, { touches: [] });
+      expect(lucia).not.toHaveClass('lifted');
+      expect(screen.queryByText('Suéltala aquí')).not.toBeInTheDocument();
+
+      // Dropped on its own stage.
+      fireEvent.touchStart(lucia, finger(120, 560));
+      await hold();
+      fireEvent.touchMove(lucia, finger(120, 600));
+      fireEvent.touchEnd(lucia, { touches: [] });
+      expect(lucia).not.toHaveClass('lifted');
+
+      // The stage selector never starts a drag.
+      fireEvent.touchStart(within(lucia).getByRole('combobox'), finger(120, 600));
+      await hold();
+      expect(lucia).not.toHaveClass('lifted');
+      fireEvent.touchEnd(lucia, { touches: [] });
+      expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(0);
+    });
+
+    it('does not pick up a card again while its move is on its way', async () => {
+      stubMedia(PHONE_MEDIA);
+      placeGroups();
+      let answer: () => void = () => {};
+      const api = server({
+        'GET /api/v1/oportunidades': page(board),
+        'PATCH /api/v1/oportunidades/o-1': ({ body }) =>
+          new Promise((resolve) => {
+            answer = () => resolve({ body: { ...board[0], ...(body as object) } });
+          }),
+      });
+      renderApp('/personas?pestana=oportunidades');
+      const lucia = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+      fireEvent.touchStart(lucia, finger(120, 560));
+      await hold();
+      fireEvent.touchMove(lucia, finger(120, 340));
+      fireEvent.touchEnd(lucia, { touches: [] });
+      await waitFor(() => expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1));
+
+      const moved = screen.getByRole('article', { name: 'Lucía Ficticia, Reunión' });
+      fireEvent.touchStart(moved, finger(120, 340));
+      await hold();
+      expect(moved).not.toHaveClass('lifted');
+      fireEvent.touchEnd(moved, { touches: [] });
+      act(() => answer());
+      expect(await screen.findByText('Movida a «Reunión»')).toBeInTheDocument();
+      expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1);
+    });
+
+    it('a second card moved meanwhile leaves the first one its way back and frees it for another drag', async () => {
+      stubMedia(PHONE_MEDIA);
+      placeGroups();
+      let fail: () => void = () => {};
+      const api = server({
+        'GET /api/v1/oportunidades': page(board),
+        'PATCH /api/v1/oportunidades/o-1': () =>
+          new Promise((resolve) => {
+            fail = () => resolve({ status: 500, body: { detail: 'Error del servidor' } });
+          }),
+        'PATCH /api/v1/oportunidades/o-2': ({ body }) => ({ body: { ...board[1], ...(body as object) } }),
+      });
+      renderApp('/personas?pestana=oportunidades');
+      const lucia = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+      fireEvent.touchStart(lucia, finger(120, 560));
+      await hold();
+      fireEvent.touchMove(lucia, finger(120, 340));
+      fireEvent.touchEnd(lucia, { touches: [] });
+      await waitFor(() => expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1));
+
+      // Another card moves while the first is still on its way.
+      const marta = screen.getByRole('article', { name: 'Marta Inventada, Conversación' });
+      await userEvent.selectOptions(within(marta).getByRole('combobox', { name: /^Etapa de Marta Inventada/ }), 'propuesta');
+      expect(await screen.findByText('Movida a «Propuesta»')).toBeInTheDocument();
+
+      // The first one fails: it goes back to its stage, says so, and can be lifted again.
+      act(() => fail());
+      expect(await screen.findByText('No se pudo cambiar la etapa')).toBeInTheDocument();
+      const back = await screen.findByRole('article', { name: 'Lucía Ficticia, Necesidad identificada' });
+      fireEvent.touchStart(back, finger(120, 560));
+      await hold();
+      expect(back).toHaveClass('lifted');
+      fireEvent.touchCancel(back, { touches: [] });
+      expect(api.find('PATCH', '/api/v1/oportunidades/o-1')).toHaveLength(1);
+    });
   });
 
   it('shows a board with a column per stage on desktop', async () => {
@@ -375,6 +708,71 @@ describe('Personas · Referentes', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Guardar decisión' }));
     await waitFor(() => expect(api.find('PATCH', '/api/v1/operador/referents/r-2')).toHaveLength(1));
     expect(api.find('PATCH', '/api/v1/operador/referents/r-2')[0]!.body).toEqual({ version: 2, source: 'personas', protected: false, active: true, position: 0 });
+  });
+
+  it('decides the protection with selects as the app, sending the same decision', async () => {
+    const api = server({
+      'GET /api/v1/operador/accounts': { body: [accountFixture()] },
+      'GET /api/v1/operador/referents': page([
+        referentFixture('r-2', { display_name: 'Inés Ejemplo', kind: 'industria', revision: 2, position: 3, can_manage_protected: true }),
+        referentFixture('r-4', { display_name: 'Tomás Demo', kind: 'industria', can_manage_protected: true }),
+      ]),
+      'PATCH /api/v1/operador/referents/r-2': ({ body }) => ({ body: referentFixture('r-2', { display_name: 'Inés Ejemplo', ...(body as object) }) }),
+    });
+    renderApp('/personas?pestana=referentes');
+    const list = within(await screen.findByRole('list', { name: 'Referentes' }));
+    await userEvent.click(list.getByRole('button', { name: 'Gestionar protección de Inés Ejemplo' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Gestionar a Inés Ejemplo' }));
+    expect(dialog.getByRole('combobox', { name: 'Protección' })).toHaveValue('variable');
+    expect(dialog.getByRole('combobox', { name: 'Actividad' })).toHaveValue('active');
+    expect(dialog.getByRole('combobox', { name: 'Reemplazar por' })).toHaveValue('');
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Protección' }), 'Main protegido');
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Actividad' }), 'Inactivo');
+    await userEvent.clear(dialog.getByRole('spinbutton', { name: 'Posición' }));
+    await userEvent.type(dialog.getByRole('spinbutton', { name: 'Posición' }), '1');
+    expect(dialog.getByText('Variable → Main protegido; inactivo; posición 3 → 1.')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Guardar decisión' }));
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/operador/referents/r-2')).toHaveLength(1));
+    expect(api.find('PATCH', '/api/v1/operador/referents/r-2')[0]!.body).toEqual({ version: 2, source: 'personas', protected: true, active: false, position: 1 });
+
+    // A replacement sends only the replacement.
+    await userEvent.click(list.getByRole('button', { name: 'Gestionar protección de Inés Ejemplo' }));
+    const again = within(screen.getByRole('dialog', { name: 'Gestionar a Inés Ejemplo' }));
+    await userEvent.selectOptions(again.getByRole('combobox', { name: 'Reemplazar por' }), 'Tomás Demo');
+    await userEvent.click(again.getByRole('button', { name: 'Guardar decisión' }));
+    await waitFor(() => expect(api.find('PATCH', '/api/v1/operador/referents/r-2')).toHaveLength(2));
+    expect(api.find('PATCH', '/api/v1/operador/referents/r-2')[1]!.body).toEqual({ version: 2, source: 'personas', replacement: 'r-4' });
+  });
+
+  it('shows the reviews and results behind one toggle button', async () => {
+    server({
+      'GET /api/v1/operador/accounts': { body: [accountFixture()] },
+      'GET /api/v1/operador/referents': page([referentFixture('r-1')]),
+      'GET /api/v1/referentes/revisiones': {
+        body: [
+          {
+            id: 'rev-1',
+            month: '2026-11',
+            state: 'abierta',
+            deadline: '2026-11-20T15:00:00Z',
+            dossier: { summary: 'Dos referentes bajaron de actividad.', status: 'lista', sources: [] },
+            changes: [],
+            experiments: [],
+          },
+        ],
+      },
+    });
+    renderApp('/personas?pestana=referentes');
+    const toggle = await screen.findByRole('button', { name: 'Revisiones y resultados' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Dos referentes bajaron de actividad.')).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Ocultar revisiones' })).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByText('Revisión 2026-11 · lista')).toBeInTheDocument();
+    expect(screen.getByText('Dos referentes bajaron de actividad.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Ocultar revisiones' }));
+    expect(screen.queryByText('Dos referentes bajaron de actividad.')).not.toBeInTheDocument();
   });
 
   it('removes a referent after confirming', async () => {

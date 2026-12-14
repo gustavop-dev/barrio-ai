@@ -78,3 +78,26 @@ export function profilePhotosByRole<T extends Pick<PhotoOutput, 'profile_role'>>
   const rank = (photo: T) => (photo.profile_role ? Number(photo.profile_role) : 99);
   return [...photos].sort((a, b) => rank(a) - rank(b));
 }
+
+// ---------------------------------------------------------------- an upload under way (UploadProgressCard)
+
+/** The capture sheet's explanation of a 413 (capture/sendError.ts), for photos only. */
+export const UPLOAD_TOO_BIG = 'Cada foto puede pesar hasta 10 MB. Descarta las que faltan o elige fotos más livianas.';
+
+export type UploadPhotoState = 'esperando' | 'subiendo' | 'subida';
+
+/** Photo `index` of an upload where `done` got in and the next `sending` are on their way. */
+export function photoState(index: number, done: number, sending: number): UploadPhotoState {
+  if (index < done) return 'subida';
+  if (index < done + sending) return 'subiendo';
+  return 'esperando';
+}
+
+export const UPLOAD_STATE_LABEL: Record<UploadPhotoState, string> = { esperando: 'en espera', subiendo: 'subiendo', subida: 'subida' };
+
+/** «Subiendo 10 de 23 fotos…» while it goes, «10 de 23 fotos subidas» once it stopped. */
+export function uploadTitle(total: number, done: number, sending: number, pending: boolean): string {
+  return pending
+    ? `Subiendo ${Math.min(total, done + sending)} de ${total} ${total === 1 ? 'foto' : 'fotos'}…`
+    : `${done} de ${total} ${total === 1 ? 'foto subida' : 'fotos subidas'}`;
+}

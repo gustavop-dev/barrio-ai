@@ -2,6 +2,7 @@
 // photos gets in, and a thumbnail per photo marked as waiting, on its way or uploaded. On a failure,
 // «Reintentar» sends only what did not get in.
 import { ApiError } from '@compartido/api/client';
+import { photoState, uploadTitle, UPLOAD_STATE_LABEL as STATE_LABEL, UPLOAD_TOO_BIG as TOO_BIG, type UploadPhotoState as PhotoState } from '@compartido/logic/galeria';
 import type { PickedPhoto } from '@/capture/types';
 import { useEffect } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, View } from 'react-native';
@@ -12,18 +13,8 @@ import { timing } from '@/theme/motion';
 import { colors, radius, space } from '@/theme/tokens';
 import type { GalleryUpload } from './upload';
 
-/** The capture sheet's explanation of a 413 (capture/sendError.ts), for photos only. */
-const TOO_BIG = 'Cada foto puede pesar hasta 10 MB. Descarta las que faltan o elige fotos más livianas.';
-
-type PhotoState = 'esperando' | 'subiendo' | 'subida';
-
-export function photoState(index: number, done: number, sending: number): PhotoState {
-  if (index < done) return 'subida';
-  if (index < done + sending) return 'subiendo';
-  return 'esperando';
-}
-
-const STATE_LABEL: Record<PhotoState, string> = { esperando: 'en espera', subiendo: 'subiendo', subida: 'subida' };
+// The states, the title and the 413 text live in compartido (the PWA's upload card uses them too).
+export { photoState };
 
 function Thumb({ photo, index, state }: { photo: PickedPhoto; index: number; state: PhotoState }) {
   return (
@@ -56,9 +47,7 @@ export function UploadProgressCard({ upload }: { upload: GalleryUpload }) {
   }, [fraction, width]);
 
   const fill = useAnimatedStyle(() => ({ width: `${width.value * 100}%` }));
-  const title = pending
-    ? `Subiendo ${Math.min(total, done + sending)} de ${total} ${total === 1 ? 'foto' : 'fotos'}…`
-    : `${done} de ${total} ${total === 1 ? 'foto subida' : 'fotos subidas'}`;
+  const title = uploadTitle(total, done, sending, pending);
 
   return (
     <Card compact>

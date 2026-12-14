@@ -2,7 +2,7 @@
 
 Las fotos que Gustavo sube para sus posts, con una nota para el equipo y el selector «Edición con IA» en cada una. El backend selecciona, edita y publica las fotos; la fase 2 añade los controles de tres estados, con QA pendiente (ver «Imágenes» al final).
 
-**En la app ya no hay Galería (12/11/2026).** Gustavo: «la de galería nunca la uso, solo existe ahí para las fotos de perfil»; las fotos de sus posts siempre llegan con una nota por el botón aguamarina ([captura](captura.md)). La pestaña de abajo la ocupa ahora la Bandeja de entrada y las fotos de categoría Perfil viven en **Ajustes › Fotos de perfil** (GAL-08): la rejilla ordenada por función, «Subir fotos de perfil», la hoja de cada foto (función, permiso, instrucciones para Perfil, «Edición con IA», «Quitar la foto») y el visor. Los enlaces viejos a `/galeria` abren Ajustes en esa sección. La PWA hace lo mismo en el teléfono (desde 12/2026): en su barra de abajo tampoco hay Galería, Ajustes tiene **Fotos de perfil** (`#fotos`, `pages/ajustes/FotosPerfil.tsx`, la misma rejilla por función, «Subir fotos de perfil» y la hoja con «Quitar la foto»; todavía sin visor a pantalla completa ni progreso por foto) y `/galeria` lleva a `/ajustes#fotos`. En el escritorio la PWA conserva su Galería completa, en la barra lateral. Las fotos de los posts no se borraron: las piezas publicadas o programadas las usan.
+**En la app ya no hay Galería (12/11/2026).** Gustavo: «la de galería nunca la uso, solo existe ahí para las fotos de perfil»; las fotos de sus posts siempre llegan con una nota por el botón aguamarina ([captura](captura.md)). La pestaña de abajo la ocupa ahora la Bandeja de entrada y las fotos de categoría Perfil viven en **Ajustes › Fotos de perfil** (GAL-08): la rejilla ordenada por función, «Subir fotos de perfil», la hoja de cada foto (función, permiso, instrucciones para Perfil, «Edición con IA», «Quitar la foto») y el visor. Los enlaces viejos a `/galeria` abren Ajustes en esa sección. La PWA hace lo mismo en el teléfono (desde 12/2026): en su barra de abajo tampoco hay Galería, Ajustes tiene **Fotos de perfil** (`#fotos`, `pages/ajustes/FotosPerfil.tsx`, la misma rejilla por función, «Subir fotos de perfil» y la hoja con «Quitar la foto», el visor a pantalla completa y el progreso de la subida foto por foto) y `/galeria` lleva a `/ajustes#fotos`. En el escritorio la PWA conserva su Galería completa, en la barra lateral. Las fotos de los posts no se borraron: las piezas publicadas o programadas las usan.
 
 - **Código:** backend `capturas_views.Gallery`, `PhotoDetail`, `PhotoImage`, `capturas.add_photos`, `delete_photo`, `photo_payload`, `photo_status`, `photo_used_in`, modelo `GalleryPhoto`; PWA `oficina/src/pages/Galeria.tsx` (`GaleriaRoute`: la página en escritorio, Ajustes en el teléfono), `pages/galeria/PhotoSheet.tsx` (`variant="perfil"`), `pages/galeria/usePhotoUpload.ts`, `pages/ajustes/FotosPerfil.tsx`; app `movil/src/ajustes/FotosPerfil.tsx` y `movil/src/fotos/*` (`PhotoSheet.tsx`, `PhotoViewer.tsx`, `upload.ts`, `UploadProgressCard.tsx`), `movil/src/components/ui/ApiImage.tsx`; común `compartido/src/api/capturas.ts`, `compartido/src/logic/galeria.ts`.
 - **Documentación:** sección «Galería» de [`capturas-galeria.md`](../../agentes-linkedin/infra/docs/capturas-galeria.md) y de [`CONTRATO-API.md`](../../oficina/CONTRATO-API.md).
@@ -47,12 +47,12 @@ Las fotos que Gustavo sube para sus posts, con una nota para el equipo y el sele
 - **Estado:** parcial
 - **Qué hace para Gustavo:** elige fotos de su teléfono o de su ordenador y las sube a la Galería.
 - **Código:** `POST /api/v1/galeria` (multipart, partes `fotos` repetidas, lotes de 10, `capturas.add_photos`); PWA `Galeria.tsx` (botón y arrastrar y soltar); app `fotos/upload.ts` (`launchImageLibraryAsync`, partes `{uri, name, type}`) y `UploadProgressCard.tsx`, solo para las fotos de perfil desde Ajustes (`category=perfil`, `profile_edit=true`).
-- **Lo que falta:** en la app funciona desde el PR #43 (las subidas van por `XMLHttpRequest`, `movil/src/api/multipart.ts`). En la PWA falla el criterio 4: tras un segundo lote fallido solo muestra el error, sin decir que el primero sí se guardó.
+- **Lo que falta:** en la app funciona desde el PR #43 (las subidas van por `XMLHttpRequest`, `movil/src/api/multipart.ts`). En la PWA también (`pages/galeria/usePhotoUpload.ts`, `UploadProgress.tsx`): la misma tarjeta, en Ajustes › Fotos de perfil y en la Galería del escritorio.
 - **Criterios de aceptación:**
   1. **Dado** tres fotos JPEG elegidas, **cuando** las sube, **entonces** la API responde 201 con las fotos creadas, aparecen en la rejilla como «Nueva» y se ve «3 fotos subidas. El equipo las verá en su próxima ronda.» (o «Foto subida. …» con una).
-  2. **Dado** la app, **cuando** sube fotos, **entonces** la tarjeta muestra «Subiendo X de N fotos…» con una barra y una miniatura por foto (en espera, enviando, subida).
+  2. **Dado** la app o la PWA, **cuando** sube fotos, **entonces** la tarjeta muestra «Subiendo X de N fotos…» con una barra y una miniatura por foto (en espera, enviando, subida).
   3. **Dado** 15 fotos, **cuando** las sube, **entonces** se envían en lotes de 10 y llegan las 15.
-  4. **Dado** que el segundo lote falla, **cuando** vuelve el error, **entonces** ve cuántas se subieron y puede reintentar solo las que faltan (la app lo hace con «Reintentar» y «Descartar las que faltan»). **Hoy falla en la PWA:** solo muestra el error, sin decir que el primer lote sí se guardó.
+  4. **Dado** que el segundo lote falla, **cuando** vuelve el error, **entonces** ve cuántas se subieron y puede reintentar solo las que faltan (la app lo hace con «Reintentar» y «Descartar las que faltan»). Un 413 dice «Hay fotos demasiado grandes» con «Cada foto puede pesar hasta 10 MB. Descarta las que faltan o elige fotos más livianas.».
   5. **Dado** una foto de más de 10 MB o que no es JPEG, PNG, WebP o HEIC, **cuando** la elige, **entonces** ve «No se subió <nombres>: solo JPEG, PNG, WebP o HEIC de hasta 10 MB.» y las demás se suben.
   6. **Dado** cada foto nueva, **cuando** se crea, **entonces** toma `allow_ai_edit` del valor por defecto de Ajustes › Captura y galería ([AJU-09](ajustes.md#aju-09)).
   7. **Dado** que la subida falla, **cuando** vuelve el error, **entonces** se ve en español; nunca un mensaje técnico en inglés.
@@ -71,7 +71,7 @@ Las fotos que Gustavo sube para sus posts, con una nota para el equipo y el sele
   3. **Dado** que no cambió nada, **cuando** mira «Guardar», **entonces** está desactivado.
   4. **Dado** una nota de más de 2.000 caracteres, **cuando** se envía, **entonces** la API responde 400.
   5. **Dado** un error al guardar, **cuando** vuelve, **entonces** se ve dentro de la hoja y la nota no se pierde.
-- **Brechas código/docs:** el director recibe y usa las notas ([IMG-04](imagenes-en-publicaciones.md#img-04)). En la PWA, la X de la hoja sigue activa mientras guarda y puede cerrarla antes de ver el resultado.
+- **Brechas código/docs:** el director recibe y usa las notas ([IMG-04](imagenes-en-publicaciones.md#img-04)).
 - **Cobertura QA:** Jest (`FotosPerfil.test.tsx`: en la app la nota es «Instrucciones para Perfil» y se envía sola), Vitest y backend.
 
 ### GAL-04 · Prohibir o permitir la edición con IA de una foto <a id="gal-04"></a>
@@ -114,7 +114,7 @@ Las fotos que Gustavo sube para sus posts, con una nota para el equipo y el sele
   2. **Dado** el visor, **cuando** desliza a un lado, **entonces** pasa a la foto siguiente o anterior.
   3. **Dado** el visor, **cuando** pellizca o toca dos veces, **entonces** hace zoom y puede moverse por la foto.
   4. **Dado** el visor, **cuando** arrastra hacia arriba o abajo sin zoom, **entonces** se cierra.
-- **Brechas código/docs:** la PWA no tiene visor.
+- **Brechas código/docs:** la PWA tiene el mismo visor (`pages/galeria/PhotoViewer.tsx`), desde la hoja de Ajustes › Fotos de perfil y la de la Galería del escritorio, con flechas y Esc para el teclado; al cerrarlo la hoja sigue a la foto que estaba en pantalla salvo que haya cambios sin guardar. Sus gestos están probados con Vitest (`FotosPerfil.test.tsx`), no en un iPhone real.
 - **Cobertura QA:** Jest (`FotosPerfil.test.tsx`: el fondo de tinta, «N de M» y pasar de foto). El E2E `10-galeria` se retiró con la Galería de la app.
 
 ### GAL-07 · Las fotos son privadas <a id="gal-07"></a>
