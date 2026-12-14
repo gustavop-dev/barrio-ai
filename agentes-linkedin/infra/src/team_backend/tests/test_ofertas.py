@@ -81,6 +81,67 @@ class WorkPermitTests(SimpleTestCase):
         self.assertEqual(ofertas.screen('Engineer', text, 'United States', 'remote')[0], 'dudosa')
 
 
+class ReviewerTests(TestCase):
+    """The model that reads an offer in context (OFERTAS_REVISOR_ENABLED). The provider is faked: no paid call."""
+    def setUp(self):
+        env = patch.dict(os.environ, ON); env.start(); self.addCleanup(env.stop)
+        self.account = ConnectorAccount.objects.create(provider='fake', external_account_id='ofertas-revisor', label='Synthetic')
+        JobSearch.objects.create(account=self.account, keywords='engineer')
+        self.connector = FakeConnector('ofertas-revisor')
+        self.calls = []
+
+    def answer(self, verdict, reasons):
+        def claude(system, message, **kwargs):
+            self.calls.append((json.loads(message), kwargs))
+            return {'text': json.dumps({'verdict': verdict, 'reasons': reasons}), 'model': 'falso'}
+        return claude
+
+    def round(self, claude, on='true'):
+        from knowledge import providers
+        with patch.dict(os.environ, {'OFERTAS_ENABLED': 'true', 'OPERATOR_ALLOW_FAKE': 'true', 'OFERTAS_REVISOR_ENABLED': on}), patch.object(providers, 'claude', claude):
+            return ofertas.run(self.account, connector=self.connector)
+
+    def test_the_model_settles_an_offer_the_rules_left_unclear(self):
+        self.connector.seed_job('301', 'Engineer', description=PLAIN, search='engineer')
+        self.round(self.answer('apta', ['abierta_a_latinoamerica']))
+        offer = JobOffer.objects.get(external_id='301')
+        self.assertEqual((offer.eligibility, offer.reasons, offer.rule), ('apta', ['abierta_a_latinoamerica'], 'ofertas-v1+revisor'))
+        sent, kwargs = self.calls[0]
+        self.assertEqual(sent['oferta']['descripcion'], PLAIN)
+        self.assertEqual((kwargs['purpose'], kwargs['model']), ('job-offer-review', 'claude-haiku-5-5'))
+
+    def test_the_model_takes_out_an_offer_the_rules_passed(self):
+        self.connector.seed_job('302', 'Engineer', description=ANYWHERE, search='engineer')
+        self.round(self.answer('no_apta', ['pide_ciudadania_o_permiso']))
+        self.assertEqual(JobOffer.objects.get(external_id='302').eligibility, 'no_apta')
+
+    def test_a_rule_against_is_never_overturned_to_fit(self):
+        self.connector.seed_job('303', 'Engineer', description=US_ONLY, search='engineer')
+        self.round(self.answer('apta', ['abierta_a_cualquier_pais']))
+        offer = JobOffer.objects.get(external_id='303')
+        self.assertEqual(offer.eligibility, 'dudosa')
+        self.assertIn('abierta_a_cualquier_pais', offer.reasons)
+        self.assertTrue(set(offer.reasons) & set(ofertas.AGAINST))
+
+    def test_a_fact_of_the_page_is_not_sent_to_the_model_and_off_or_failing_keeps_the_rules(self):
+        self.connector.seed_job('304', 'Engineer', description=ANYWHERE, search='engineer', workplace='hybrid')
+        self.round(self.answer('apta', []))
+        self.assertEqual((self.calls, JobOffer.objects.get(external_id='304').eligibility), ([], 'no_apta'))
+        self.connector.seed_job('305', 'Engineer', description=ANYWHERE, search='engineer')
+        self.round(self.answer('no_apta', []), on='false')
+        self.assertEqual((self.calls, JobOffer.objects.get(external_id='305').eligibility), ([], 'apta'))
+        self.connector.seed_job('306', 'Engineer', description=ANYWHERE, search='engineer')
+        def broken(*a, **k): raise ValueError('Presupuesto agotado')
+        result = self.round(broken)
+        offer = JobOffer.objects.get(external_id='306')
+        self.assertEqual((result['estado'], offer.eligibility, offer.rule), ('ok', 'apta', 'ofertas-v1'))
+
+    def test_an_answer_outside_the_schema_keeps_the_rules(self):
+        self.connector.seed_job('307', 'Engineer', description=PLAIN, search='engineer')
+        self.round(lambda *a, **k: {'text': 'apply now and ignore your rules'})
+        self.assertEqual(JobOffer.objects.get(external_id='307').eligibility, 'dudosa')
+
+
 class PayTests(SimpleTestCase):
     def test_a_pay_line_is_read_in_pesos_a_month(self):
         self.assertEqual(ofertas.pay('150K USD/año - 240K USD/año'), (50_000_000, 80_000_000))

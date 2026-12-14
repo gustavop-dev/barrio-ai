@@ -104,6 +104,14 @@ Todo en `agentes-linkedin/infra/src/team_backend/`. Solo lectura: nada aquí pos
 - **Permiso de trabajo** (13/12/2026): se postula desde Colombia, sin permiso de trabajo en Estados Unidos. Las reglas en contra
   reconocen además: ciudadanía, *green card*, «GC/USC», «W2 only», «no C2C», H1B, «work authorization required» y
   «not eligible for sponsorship». Con una señal a favor en la misma oferta (Latinoamérica, contratista) queda dudosa.
+- **Revisor con modelo** (14/12/2026, `ofertas.review`, `OFERTAS_REVISOR_ENABLED=false` por defecto): las reglas fijas
+  no entienden contexto, así que un modelo (`OFERTAS_REVISOR_MODEL`, Haiku 5.5 por defecto; propósito
+  `job-offer-review`) lee cada oferta que no se cerró por un hecho de la página (no remota, no en inglés, salario bajo)
+  y decide apta, dudosa o no apta, con motivos de una lista cerrada.
+  - El texto de la oferta va como datos; la respuesta solo puede ser un veredicto y etiquetas.
+  - Las reglas siguen de guarda: si una regla en contra saltó y el modelo dice apta, queda dudosa.
+  - Si el revisor falla, no hay presupuesto o contesta fuera del esquema, queda el veredicto de las reglas.
+  - No probado con un modelo real: las pruebas usan un proveedor falso. Falta medirlo con ofertas reales etiquetadas.
 - **Pruebas** en `tests/test_ofertas.py` y `tests/test_linkedin_directo.py` (`JobOfferTests`), con el conector simulado,
   páginas inventadas con la forma observada y textos inventados. Los lectores se contrastaron además, a mano, con las
   páginas reales guardadas fuera del repositorio: 25 de 25 tarjetas completas en tres búsquedas y tres ofertas leídas.
