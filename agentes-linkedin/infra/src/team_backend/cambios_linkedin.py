@@ -59,6 +59,8 @@ OPERACIONES = {
     'react_to_comment': ('reaccionar a un comentario', 'no salen reacciones a comentarios'),
     'search_people': ('buscar personas', 'no se encuentran personas nuevas para tu red'),
     'search_parameters': ('elegir la ciudad en la búsqueda', 'la búsqueda de personas no filtra por ciudad'),
+    'search_jobs': ('buscar ofertas de empleo', 'no se encuentran ofertas de empleo nuevas'),
+    'get_job': ('leer una oferta de empleo', 'no se lee el detalle de las ofertas de empleo'),
     'follow_user': ('seguir a una persona', 'no se puede seguir a nadie'),
     'send_invitation': ('invitar a conectar', 'no se pueden enviar invitaciones'),
     'list_invitations': ('leer las invitaciones recibidas', 'no se pueden aceptar invitaciones'),

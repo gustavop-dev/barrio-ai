@@ -485,6 +485,65 @@ class NetworkTests(SimpleTestCase):
         self.assertEqual(e.exception.kind,'invalid')
 
 
+class JobOfferTests(SimpleTestCase):
+    """The two reads of docs/plan-ofertas-empleo.md, as the pages answered on 2026-12-13."""
+    ROWS=(('4100000001','Backend Engineer','Empresa Uno','País de Prueba (En remoto)'),
+          ('4100000002','AI Engineer &amp; Architect','Empresa Dos','Ciudad Ficticia (En remoto)'))
+
+    def test_search_jobs_is_one_page_read_asked_by_the_address_that_does_not_redirect(self):
+        c,t=connector(('GET',r'^/jobs/search-results/\?',F.jobs_page(self.ROWS)))
+        found=c.search_jobs('backend engineer',location='900001')
+        self.assertEqual(t.paths(),['/jobs/search-results/?keywords=backend%20engineer&geoId=900001&f_TPR=r86400'
+                                    '&f_SAL=f_SA_id_225001%3A272001'])
+        self.assertEqual(t.sent[0].kind,'page')
+        self.assertEqual(found,[
+            {'id':'4100000001','title':'Backend Engineer','company':'Empresa Uno','location':'País de Prueba (En remoto)',
+             'url':'https://www.linkedin.com/jobs/view/4100000001/','listed_at':None},
+            {'id':'4100000002','title':'AI Engineer & Architect','company':'Empresa Dos','location':'Ciudad Ficticia (En remoto)',
+             'url':'https://www.linkedin.com/jobs/view/4100000002/','listed_at':None}])
+
+    def test_search_jobs_pages_filters_and_refuses_bad_arguments(self):
+        c,t=connector(('GET',r'^/jobs/search-results/\?',F.jobs_page(())))
+        self.assertEqual(c.search_jobs('ai engineer',remote=False,days=7,page=3),[])
+        self.assertEqual(t.paths(),['/jobs/search-results/?keywords=ai%20engineer&f_TPR=r604800&start=50'])
+        for bad in ({'keywords':'  '},{'keywords':'x','page':0},{'keywords':'x','days':365}):
+            with self.assertRaises(ConnectorError) as e:c.search_jobs(**bad)
+            self.assertEqual(e.exception.kind,'invalid')
+        self.assertEqual(len(t.sent),1)
+
+    def test_get_job_reads_the_description_and_how_it_is_applied_to(self):
+        c,t=connector(('GET',r'^/jobs/view/4100000001/$',F.job_page('4100000001')))
+        job=c.get_job('4100000001')
+        self.assertEqual(t.paths(),['/jobs/view/4100000001/'])
+        self.assertEqual(job,{'id':'4100000001','title':'Ingeniera de pruebas','company':'Empresa Ficticia','location':'País de Prueba',
+                              'url':'https://www.linkedin.com/jobs/view/4100000001/','listed_at':None,
+                              'description':'Primera línea & más.\nPunto uno\nPunto dos','workplace':'remote','salary':'',
+                              'apply':{'kind':'external','url':'https://boards.greenhouse.io/ficticia/jobs/1'}})
+
+    def test_an_offer_applied_to_on_linkedin_keeps_no_link_and_other_chips_are_read(self):
+        c,_=connector(('GET',r'^/jobs/view/\d+/$',F.job_page('4100000002',onsite=True,chip='Híbrido',title='Staff  Engineer ($90-$120k)',
+                                                             salary='90K USD/año - 120K USD/año')))
+        job=c.get_job('4100000002')
+        self.assertEqual(job['salary'],'90K USD/año - 120K USD/año')
+        self.assertEqual((job['apply'],job['workplace'],job['title'],job['location']),
+                         ({'kind':'linkedin','url':''},'hybrid','Staff Engineer ($90-$120k)','País de Prueba'))
+
+    def test_a_page_of_another_job_or_a_bad_id_is_an_error(self):
+        c,t=connector(('GET',r'^/jobs/view/\d+/$',F.job_page('4100000009')))
+        with self.assertRaises(ConnectorError) as e:c.get_job('4100000001')
+        self.assertEqual(e.exception.kind,'not_found')
+        with self.assertRaises(ConnectorError) as e:c.get_job('abc')
+        self.assertEqual(e.exception.kind,'invalid');self.assertEqual(len(t.sent),1)
+
+    def test_only_the_two_job_pages_are_allowed(self):
+        permitidas.check(Request('GET',rutas.jobs_page('x','900001'),'page'))
+        permitidas.check(Request('GET',rutas.job_page('4100000001'),'page'))
+        for path in ('/jobs/view/4100000001/apply/','/jobs/search/?keywords=x','/jobs/','/jobs/view/abc/'):
+            with self.assertRaises(LinkedInError) as e:permitidas.check(Request('GET',path,'page'))
+            self.assertEqual(e.exception.kind,'refused')
+        with self.assertRaises(LinkedInError):permitidas.check(Request('POST',rutas.job_page('4100000001'),'page',{},True))
+
+
 class InboxTests(SimpleTestCase):
     def test_list_chats(self):
         c,t=connector(ME,CONVERSATIONS)
@@ -864,7 +923,7 @@ class DirectoConnectorTests(SimpleTestCase):
         self.assertFalse(hasattr(FakeConnector,'canary'))
         simulated=methods(FakeConnector)
         self.assertEqual(own,{name:simulated.get(name) for name in own})  # the simulated one also has its seeding helpers
-        self.assertEqual(len(own),21)
+        self.assertEqual(len(own),23)
         self.assertEqual(DirectoConnector.provider,'directo')
 
     def test_no_way_to_send_a_message(self):

@@ -10,6 +10,7 @@ Voyager answers are normalized (`application/vnd.linkedin.normalized+json+2.1`):
 Ids (docs/navegador-contrato.md): a person is the fsd_profile id (`ACo…`); a post, the activity
 number; a comment, its own number (the post goes alongside); an invitation, the number of its urn; a chat, the messaging
 thread id (`2-…`); a message, the id after the comma in its urn."""
+import html as html_text
 import json
 import re
 from datetime import datetime, timezone
@@ -478,3 +479,80 @@ def messages(answer, own_fsd):
     rows = [entity(by, r) for r in elements(answer)] or typed(answer, 'messenger.Message')
     found = [message(r, by, own_fsd) for r in rows if r.get('entityUrn')]
     return sorted(found, key=lambda m: m['at'] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+
+
+# --- job offers (the pages of 2026-12-13: server-drawn HTML with rotating class names, read by structure) --------------
+JOB_CARD = re.compile(r'<div role="button"[^>]*componentkey="job-card-component-ref-(\d{1,25})"')
+PARAGRAPH = re.compile(r'<p\b[^>]*>(.*?)</p>', re.S)
+HIDDEN = re.compile(r'<span\b(?![^>]*aria-hidden)[^>]*>.*?</span>', re.S)  # the screen reader's copy of a visible text
+TAG = re.compile(r'<[^>]+>')
+BREAK = re.compile(r'<(?:br\s*/?|/p|/li|/ul|/ol|/h[1-6]|/div)>', re.I)
+DESCRIPTION = re.compile(r'data-testid="expandable-text-box"[^>]*>(.*?)</span>\s*</div>', re.S)
+PAGE_TITLE = re.compile(r'<title>(.*?)</title>', re.S)
+# The workplace chip of an offer, in the interface languages seen or expected (Spanish seen; English as LinkedIn names it).
+# The pay line of an offer's header, when the employer gives it: «150K USD/año - 240K USD/año», «$50/hr».
+PAY = re.compile(r'\d.*(?:usd|cop|eur|gbp|cad|us\$|\$|€|£).*/\s*(?:año|mes|hora|yr|year|mo|month|hr|hour|h)\b'
+                 r'|(?:usd|cop|eur|gbp|cad|us\$|\$|€|£)\s*\d.*/\s*(?:año|mes|hora|yr|year|mo|month|hr|hour|h)\b', re.I)
+WORKPLACE = {'en remoto': 'remote', 'remote': 'remote', 'híbrido': 'hybrid', 'hybrid': 'hybrid',
+             'presencial': 'onsite', 'on-site': 'onsite'}
+
+
+def _plain(fragment):
+    return ' '.join(html_text.unescape(TAG.sub(' ', fragment)).split())
+
+
+def job_url(job_id):
+    return f'https://www.linkedin.com/jobs/view/{job_id}/'
+
+
+def job_cards(html):
+    """The offers a job search page draws, in order: {id, title, company, location, url, listed_at}. Each card is a
+    button named after its job id whose first three paragraphs are the title, the company and the place («Colombia (En
+    remoto)»). The age is a phrase in the interface's language («hace 2 horas»), so listed_at stays None."""
+    marks = list(JOB_CARD.finditer(html))
+    out, seen = [], set()
+    for i, mark in enumerate(marks):
+        jid = mark.group(1)
+        if jid in seen:
+            continue
+        seen.add(jid)
+        card = html[mark.start():marks[i + 1].start() if i + 1 < len(marks) else mark.start() + 20000]
+        texts = [t for t in (_plain(HIDDEN.sub('', p)) for p in PARAGRAPH.findall(card)) if t]
+        title, company, place = (texts + ['', '', ''])[:3]
+        out.append({'id': jid, 'title': title, 'company': company, 'location': place, 'url': job_url(jid), 'listed_at': None})
+    return out
+
+
+def job(html, job_id):
+    """One offer from its own page: {id, title, company, location, url, listed_at, description, workplace, salary, apply}. The
+    page's apply action carries the job id, the company, whether it is applied to on LinkedIn (isOnsiteApply) and the
+    employer's link (given even for an on-site application: kept only for an external one); another action carries the
+    title. The description is the expandable text box; the place and the workplace chip are in the header drawn before
+    it. None when the page is of another job or carries no apply action."""
+    page = rutas.unescape(html)
+    decoder, action, title = json.JSONDecoder(), None, ''
+    for m in re.finditer(r'\{"jobId":"' + re.escape(str(job_id)) + '"', page):
+        try:
+            found = decoder.raw_decode(page, m.start())[0]
+        except ValueError:
+            continue
+        if action is None and isinstance(found.get('isOnsiteApply'), bool):
+            action = found
+        title = title or (found.get('jobTitle') if isinstance(found.get('jobTitle'), str) else '')
+    if action is None:
+        return None
+    heading = PAGE_TITLE.search(html)
+    shown = html_text.unescape(heading.group(1)).split(' | ') if heading else []
+    title = ' '.join((title or (shown[0] if len(shown) >= 3 else '')).split())
+    body = DESCRIPTION.search(html)
+    description = '\n'.join(line for line in (_plain(part) for part in BREAK.split(body.group(1))) if line) if body else ''
+    header = [t for t in (_plain(x) for x in re.findall(r'>([^<>]{2,200})<', html[:body.start()] if body else '')) if t]
+    workplace = next((WORKPLACE[t.lower()] for t in reversed(header) if t.lower() in WORKPLACE), '')
+    at = max((i for i, t in enumerate(header) if t == title), default=-1) if title else -1
+    place = header[at + 1] if 0 <= at < len(header) - 1 else ''
+    salary = next((t for t in header[at + 1:] if len(t) <= 80 and PAY.search(t)), '') if at >= 0 else ''
+    onsite = action['isOnsiteApply']
+    link = action.get('offsiteApplyUrl') if isinstance(action.get('offsiteApplyUrl'), str) else ''
+    return {'id': str(job_id), 'title': title, 'company': action.get('companyName') if isinstance(action.get('companyName'), str) else '',
+            'location': place, 'url': job_url(job_id), 'listed_at': None, 'description': description, 'workplace': workplace, 'salary': salary,
+            'apply': {'kind': 'linkedin' if onsite else 'external', 'url': '' if onsite else link}}

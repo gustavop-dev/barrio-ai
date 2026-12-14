@@ -2218,6 +2218,9 @@ class JobOffer(models.Model):
     url=models.URLField(max_length=500,blank=True)
     description=models.TextField(blank=True)
     workplace=models.CharField(max_length=10,blank=True)  # remote, hybrid, onsite or unknown ('')
+    salary=models.CharField(max_length=100,blank=True)  # the pay line as the offer shows it; '' when it gives none
+    pay_low=models.BigIntegerField(null=True,blank=True)  # that line in COP a month (ofertas.pay); null when unreadable
+    pay_high=models.BigIntegerField(null=True,blank=True)
     listed_at=models.DateTimeField(null=True,blank=True)
     apply_kind=models.CharField(max_length=10,choices=Apply.choices,blank=True)
     apply_url=models.URLField(max_length=1000,blank=True)

@@ -1,4 +1,4 @@
-"""The 21 operations Barrio asks of LinkedIn, made directly (ported from spikes/linkedin-directo/directo.py), with the
+"""The 23 operations Barrio asks of LinkedIn, made directly (ported from spikes/linkedin-directo/directo.py), with the
 arguments and answers of the backend's connector (team_backend.connectors_directo.DirectoConnector), plus `analytics`
 (the account's own creator analytics, analitica.py).
 
@@ -363,6 +363,28 @@ class Cliente:
                                                      field.get('namespace') or 'MemoryNamespace')], rutas.SEARCH_SCREEN)
         stream = self._send(Request('POST', rutas.sdui(rutas.GEO_TYPEAHEAD), 'sdui', body, operation='search_parameters'))
         return self._read(lectura.places, stream)[:int(limit)]
+
+    # --- job offers (docs/plan-ofertas-empleo.md; the pages observed on 2026-12-13) ----------------------------------
+    def search_jobs(self, keywords, location=None, remote=True, days=1, page=1):
+        """One page of the job search (one call): up to 25 cards with the title, the company and the place."""
+        if not isinstance(keywords, str) or not keywords.strip():
+            raise invalid('Búsqueda')
+        geo = str(location) if str(location or '').isdigit() else None
+        if not (isinstance(page, int) and 1 <= page <= 40) or not (isinstance(days, int) and 0 <= days <= 30):
+            raise invalid('Página o días de la búsqueda')
+        html = self._send(Request('GET', rutas.jobs_page(keywords.strip(), geo, bool(remote), days, page), 'page',
+                                  operation='search_jobs'))
+        return self._read(lectura.job_cards, html)
+
+    def get_job(self, job_id):
+        """One offer (one call): its page, with the description and how it is applied to."""
+        if not rutas.JOB_ID.fullmatch(str(job_id or '')):
+            raise invalid('Identificador de oferta')
+        html = self._send(Request('GET', rutas.job_page(job_id), 'page', operation='get_job'))
+        found = self._read(lectura.job, html, str(job_id))
+        if not found:
+            raise LinkedInError('LinkedIn: la página no trae la oferta pedida.', kind='not_found', status=404)
+        return found
 
     def follow_user(self, user_id):
         """One write. It needs the member id: the read that found the person keeps it (profile, comment, search);

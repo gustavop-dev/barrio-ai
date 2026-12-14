@@ -71,14 +71,42 @@ Todo en `agentes-linkedin/infra/src/team_backend/`. Solo lectura: nada aquí pos
   lecturas (`READ_WINDOW`, por defecto 07:00 a 21:00, así que hoy sale desde las 07:00). Solo con el interruptor
   encendido, la cuenta sin pausa y al menos una búsqueda activa. Un intento al día, termine como termine. El trabajo
   está declarado en el grafo (`agentes-linkedin/equipos/grafo.yaml`) y en la actividad de la oficina.
-- **Sin conector, no lee:** si el proveedor de la cuenta no tiene `search_jobs` y `get_job` (hoy `directo`), la ronda
+- **Sin conector, no lee:** si el proveedor de la cuenta no tiene `search_jobs` y `get_job` (un proveedor sin esas lecturas), la ronda
   contesta `sin_conector` sin gastar lecturas ni guardar nada.
 - **Resumen en Slack** (`ofertas.summary`, `announce`): tras una ronda que leyó al menos una oferta, al canal de
   resúmenes (`SLACK_WEBHOOK_RESUMEN`, o el de alertas si falta), una vez por día local y por cuenta. Trae los conteos y
   hasta 10 ofertas aptas o dudosas, las aptas primero: título, empresa, lugar, cómo se postula, motivos y enlace.
   Nunca la descripción. Lo que escribió la empresa va como texto plano, sin marcas ni enlaces de Slack. Sin webhook o
   sin ofertas leídas no envía nada.
-- **Pruebas** en `tests/test_ofertas.py`, con el conector simulado y textos inventados.
+- **Las dos lecturas en el conector `directo`** (fase 1b, `linkedin_directo`: `rutas.jobs_page`, `rutas.job_page`,
+  `lectura.job_cards`, `lectura.job`, `Cliente.search_jobs`, `Cliente.get_job`). Salen de observar la web el 13/12/2026
+  con la cuenta de Gustavo, en un navegador local y solo leyendo (8 páginas navegadas y 2 pedidas desde dentro de la
+  página, como las pide el servicio navegador; sin verificación ni bloqueo):
+  - *Buscar* es una página, `/jobs/search-results/`, con 25 ofertas dibujadas: título, empresa y lugar. La dirección
+    antigua (`/jobs/search/`) redirige a esta, y el servicio no sigue redirecciones, así que se pide la nueva.
+  - *Remoto* no es un filtro propio en la búsqueda de 2026: la dirección antigua con `f_WT=2` se redirige a un valor de
+    `f_SAL` (`rutas.JOBS_REMOTE`). Visto una vez, en una cuenta.
+  - *Leer una oferta* es su página, `/jobs/view/<id>/`: la descripción, la etiqueta de modalidad y una acción que dice
+    si se postula en LinkedIn (`isOnsiteApply`) o fuera, con el enlace del empleador.
+  - La antigüedad viene como frase en el idioma de la interfaz («hace 2 horas»): `listed_at` queda vacío.
+  - La lista permitida admite esas dos páginas y nada más bajo `/jobs/`.
+- **Salario, remoto confirmado y orden** (13/12/2026, a pedido de Gustavo):
+  - La lectura de una oferta trae su línea de salario cuando el empleador la da («150K USD/año - 240K USD/año»);
+    `ofertas.pay` la pasa a pesos al mes (un año son 12 meses; una hora, 160 al mes; solo dólares y pesos).
+  - `OFERTAS_SALARIO_MINIMO` y `OFERTAS_SALARIO_IDEAL` (pesos al mes; sin ellas no hay regla) y `OFERTAS_COP_POR_USD`
+    (4000 por defecto: una cifra redonda para comparar, no una cotización).
+  - Si el tope del rango no llega al mínimo, la oferta es no apta (`salario_bajo`). Si el piso llega al ideal, se
+    marca `salario_ideal`. Una oferta sin línea de salario no se juzga por eso: la mayoría no la trae.
+  - Una oferta cuya página no confirma «En remoto» nunca queda apta: queda dudosa (`remoto_sin_confirmar`).
+  - El tablero y el resumen ordenan: aptas, luego las que pagan el ideal, luego las de Estados Unidos, luego las
+    más nuevas. Las búsquedas corren en el orden en que se agregaron: las de Estados Unidos van primero.
+  - No leído: el salario escrito solo dentro de la descripción.
+- **Permiso de trabajo** (13/12/2026): se postula desde Colombia, sin permiso de trabajo en Estados Unidos. Las reglas en contra
+  reconocen además: ciudadanía, *green card*, «GC/USC», «W2 only», «no C2C», H1B, «work authorization required» y
+  «not eligible for sponsorship». Con una señal a favor en la misma oferta (Latinoamérica, contratista) queda dudosa.
+- **Pruebas** en `tests/test_ofertas.py` y `tests/test_linkedin_directo.py` (`JobOfferTests`), con el conector simulado,
+  páginas inventadas con la forma observada y textos inventados. Los lectores se contrastaron además, a mano, con las
+  páginas reales guardadas fuera del repositorio: 25 de 25 tarjetas completas en tres búsquedas y tres ofertas leídas.
 
 Pruebas locales del 11/12/2026, con todo lo anterior: `test_ofertas`, `test_grafo`, `test_grafo_propositos`,
 `test_ventana_lectura`, `test_alertas_slack`, `test_canario` y `test_backend` (128 OK); `manage.py check`,
@@ -86,18 +114,18 @@ Pruebas locales del 11/12/2026, con todo lo anterior: `test_ofertas`, `test_graf
 `test_connectors_fake`, `test_linkedin_directo`, `test_conversaciones` y `test_cambios_linkedin` en verde. La suite
 completa no se corrió en local: corre en CI. El envío real a Slack no se probó: las pruebas lo simulan.
 
-## Lo que falta y bloquea
+## Lo que falta
 
-El conector real `directo` (`connectors_directo.py`, `DirectoConnector`) no tiene `search_jobs` ni `get_job`. Nadie ha
-observado cómo pide la web de LinkedIn la búsqueda de empleos ni el detalle de una oferta en 2026. Hay que
-observarlo en la cuenta de prueba, como en el spike del 13/11/2026: las rutas de las librerías públicas pueden estar
-retiradas, como pasó con dos rutas ese día. Hasta entonces, una ronda con una cuenta `directo` contesta
-`sin_conector` y no lee nada: encender el interruptor no sirve de nada todavía.
+Nada bloquea ya una primera ronda real, pero no se ha hecho ninguna: el interruptor sigue apagado y no hay búsquedas.
 
-Tampoco está, y no lo está a propósito:
-
-- Ninguna búsqueda definida: faltan las palabras y las ubicaciones.
-- La comprobación en la prueba diaria (canario) y en `cambios_linkedin`.
+- Ninguna búsqueda guardada todavía. Las acordadas con Gustavo (14/12/2026), en este orden: «AI Engineer», «LLM Engineer»,
+  «GenAI Engineer», «Forward Deployed Engineer» y «Software Engineer» de respaldo; primero en Estados Unidos
+  (`103644278`) y luego en Colombia (`100876405`); remotas, de las últimas 24 horas. Son 10 búsquedas al día, bajo el
+  tope de 15.
+- La primera ronda por el servicio navegador en producción (lo observado fue en un navegador local).
+- La comprobación en la prueba diaria (canario): hoy un cambio de LinkedIn en estas dos páginas solo se vería al usarlas
+  (`cambios_linkedin` ya las nombra).
+- Una oferta híbrida o presencial y una interfaz en inglés no se han visto: sus etiquetas están puestas de memoria.
 - Ninguna pantalla en la app ni en la PWA, y ningún endpoint.
 
 ## Lo que no está demostrado
@@ -131,7 +159,7 @@ Cada una depende de la anterior; ninguna se mezcla sin el visto bueno de Gustavo
 | Fase | Qué incluye | De qué depende |
 | --- | --- | --- |
 | 1a | Modelos, contrato, módulo, comando y pruebas. Hecha. | Nada. |
-| 1b | Observación y las dos lecturas en `linkedin_directo`. | Cuenta de prueba y el servicio navegador. |
+| 1b | Observación y las dos lecturas en `linkedin_directo`. Hecha; falta el canario. | Nada. |
 | 1c | Ronda diaria y resumen en Slack (hechos); búsquedas definidas con Gustavo y medición (faltan). | 1b funcionando y su visto bueno. |
 | 2 | Clasificador con modelo para las «dudosas» y encaje con el perfil. | Datos reales de 1c. |
 | 3 | Postulación dentro de LinkedIn con aprobación por oferta. | Fase 2 y su banco de respuestas. |
@@ -140,17 +168,8 @@ Cada una depende de la anterior; ninguna se mezcla sin el visto bueno de Gustavo
 
 ### Fase 1b: observar y leer
 
-Observar en la cuenta de prueba, igual que en el spike del 13/11/2026, cómo pide la web de LinkedIn la búsqueda de
-empleos (con el filtro remoto, la fecha y la ubicación) y el detalle de una oferta (descripción, modalidad y cómo se
-postula). Con eso:
-
-- Rutas y lectura en `linkedin_directo`, y el cliente del servicio navegador. Si alguna va por página, su regla en la
-  lista permitida del servicio.
-- `search_jobs` y `get_job` en `DirectoConnector`, con las formas del contrato de arriba.
-- La comprobación en el canario (`canario.py`) y en `cambios_linkedin.py`, para que un cambio de forma detenga la
-  ronda en vez de guardar basura.
-- Antes de encender nada: una ronda a mano en la cuenta de prueba y la lectura de lo guardado, para ver cuántas
-  lecturas gastó y si el filtro acertó.
+Hecha el 13/12/2026 (arriba, «Lo ya construido»). Queda sumar las dos lecturas a la prueba diaria (canario) cuando
+las ofertas estén encendidas en alguna cuenta, para no gastar dos lecturas al día en cuentas que no las usan.
 
 ### Fase 1c: ronda diaria y búsquedas
 
@@ -198,6 +217,5 @@ manage.py ofertas listar <cuenta> [--elegibilidad apta|dudosa|no_apta]
 - `buscar` es la única orden que lee LinkedIn: solo con `OFERTAS_ENABLED=true` y dentro de `OFERTAS_READ_CAPS`
   (por ejemplo `OFERTAS_READ_CAPS='search=15,detail=40'`, que son los valores por defecto). Con el interruptor
   apagado contesta `estado: apagado`. Las otras tres no leen nada.
-- Mientras `DirectoConnector` no tenga las dos lecturas, `buscar` solo sirve con el conector simulado de las pruebas;
-  en una cuenta `directo` contesta `estado: sin_conector`.
+- En una cuenta `directo`, `buscar` lee LinkedIn de verdad por el servicio navegador: solo con el visto bueno de Gustavo.
 - `OFERTAS_HORA='06:00'` es la hora local desde la que el autopiloto encola la ronda diaria.

@@ -41,11 +41,18 @@ AGAINST = {
         rf'|\bremote\s*[-–(,:]?\s*{COUNTRY}\s+only\b'),
     'permiso_de_trabajo': re.compile(
         rf'\b(?:authori[sz]ed|authori[sz]ation|eligible|eligibility|legally\s+(?:able|permitted)|right|permit)\s+to\s+work\s+in\s+{COUNTRY}'
-        rf'|\bwork\s+authori[sz]ation\s+(?:in|for)\s+{COUNTRY}'),
+        rf'|\bwork\s+authori[sz]ation\s+(?:in|for)\s+{COUNTRY}'
+        rf'|\b{COUNTRY}\s+(?:work\s+authori[sz]ation|work\s+permit|citizenship|persons?)\b'
+        rf'|\b(?:citizens?|nationals?|residents?)\s+of\s+{COUNTRY}'
+        r'|\bpermanent\s+residen(?:ts?|ce|cy)\b'
+        r'|\bwork\s+authori[sz]ation\s+(?:is\s+)?required\b|\bgreen\s*card\b|\bgc\s*/\s*usc\b|\busc\s*/\s*gc\b'
+        r'|\bh-?1b\b|\bw-?2\s+only\b|\bno\s+c2c\b'),
     'sin_patrocinio': re.compile(
         r"\b(?:no|not|unable\s+to|cannot|can't|can\s+not|do\s+not|don't|does\s+not|doesn't|won't|will\s+not|without)\s+"
         r'(?:currently\s+|able\s+to\s+)?(?:offer(?:ing)?\s+|provide\s+|providing\s+)?(?:visa\s+|work\s+visa\s+|immigration\s+|employment\s+)?'
-        r'sponsor(?:ship|ing)?\b'),
+        r'sponsor(?:ship|ing)?\b'
+        r'|\bnot\s+eligible\s+for\s+(?:visa\s+|work\s+visa\s+|immigration\s+|employment\s+)?sponsorship\b'
+        r'|\bsponsorship\s+(?:is\s+|are\s+)?(?:not|un)\s*(?:available|offered|provided|possible)\b'),
     'autorizacion_de_seguridad': re.compile(r'\b(?:security\s+clearance|secret\s+clearance|public\s+trust|u\.?s\.?\s+citizenship\s+(?:is\s+)?required)\b'),
 }
 # Who MAY apply from Colombia.
@@ -61,6 +68,46 @@ FOR = {
 PLATFORMS = (('greenhouse', ('greenhouse.io',)), ('lever', ('lever.co',)), ('ashby', ('ashbyhq.com',)),
              ('workday', ('myworkdayjobs.com', 'workday.com')), ('workable', ('workable.com',)),
              ('smartrecruiters', ('smartrecruiters.com',)), ('bamboohr', ('bamboohr.com',)), ('teamtailor', ('teamtailor.com',)))
+
+
+ABROAD = re.compile(r'\b(?:estados\s+unidos|united\s+states|ee\.?\s?uu\.?|usa|u\.s\.a?\.?)(?!\w)', re.I)
+AMOUNT = re.compile(r'(\d[\d.,]*)\s*([km])?(?![a-z0-9])')
+PERIODS = ((re.compile(r'/\s*(?:año|yr|year)'), 1 / 12), (re.compile(r'/\s*(?:mes|mo|month)'), 1), (re.compile(r'/\s*(?:hora|hr|hour|h\b)'), 160))
+
+
+def pay_goal():
+    """(floor, ideal, pesos per dollar): what the member wants to earn, in COP a month. OFERTAS_SALARIO_MINIMO and
+    OFERTAS_SALARIO_IDEAL; 0 turns each rule off. OFERTAS_COP_POR_USD is a round figure to compare with, not a quote."""
+    def number(name, default):
+        try:
+            return max(0, int(os.environ.get(name, '').strip() or default))
+        except ValueError:
+            return default
+    return number('OFERTAS_SALARIO_MINIMO', 0), number('OFERTAS_SALARIO_IDEAL', 0), number('OFERTAS_COP_POR_USD', 4000) or 4000
+
+
+def pay(text, rate=4000):
+    """(low, high) of a pay line in COP a month, or None: «150K USD/año - 240K USD/año», «$50/hr», «COP 9.000.000/mes».
+    A year is 12 months and an hour 160 a month. Only dollars and pesos, and only with a period: anything else is not
+    guessed."""
+    line = ' '.join(str(text or '').lower().split())
+    per = next((factor for pattern, factor in PERIODS if pattern.search(line)), None)
+    money = 1 if 'cop' in line else rate if ('usd' in line or '$' in line) and not re.search(r'eur|gbp|cad|aud|mxn|€|£|[a-z]\$', line.replace('us$', '$')) else None
+    if per is None or money is None:
+        return None
+    values = []
+    for digits, unit in AMOUNT.findall(line):
+        digits = digits.rstrip('.,')
+        try:
+            if unit or not re.fullmatch(r'\d{1,3}(?:[.,]\d{3})+', digits):
+                value = float(digits.replace(',', '.')) if digits.count(',') + digits.count('.') <= 1 else float(re.sub(r'[.,]', '', digits))
+            else:
+                value = float(re.sub(r'[.,]', '', digits))
+        except ValueError:
+            continue
+        values.append(value * {'k': 1e3, 'm': 1e6, '': 1}[unit] * per * money)
+    values = [int(v) for v in values if v > 0]
+    return (min(values), max(values)) if values else None
 
 
 class ReadCapReached(Exception):
@@ -103,23 +150,34 @@ def platform(url):
     return next((name for name, hosts in PLATFORMS if any(host == h or host.endswith('.' + h) for h in hosts)), '')
 
 
-def screen(title, description, location='', workplace=''):
-    """(eligibility, reasons, language) of an offer, by fixed rules. Not remote, or not in English: no_apta. A rule
-    against and none for: no_apta. One for and none against: apta. Both, or neither: dudosa (somebody reads it)."""
+def screen(title, description, location='', workplace='', salary=''):
+    """(eligibility, reasons, language) of an offer, by fixed rules. Not remote, not in English, or paying under the
+    member's floor at the top of its range: no_apta. A rule against and none for: no_apta. One for and none against:
+    apta. Both, or neither: dudosa (somebody reads it). An offer that does not say it is remote is never apta. A stated
+    pay that reaches the ideal from its lowest figure adds `salario_ideal`; an offer without a pay line is not judged
+    on it."""
     text = ' '.join(f'{title} {location} {description}'.lower().split())
     language = idioma.detect(description) or ''
     against = [label for label, pattern in AGAINST.items() if pattern.search(text)]
     in_favor = [label for label, pattern in FOR.items() if pattern.search(text)]
     reasons = against + in_favor
+    floor, ideal, rate = pay_goal()
+    paid = pay(salary, rate) if salary else None
+    if paid and ideal and paid[0] >= ideal:
+        reasons = reasons + ['salario_ideal']
     if workplace in ('onsite', 'hybrid'):
         return JobOffer.Eligibility.UNFIT, ['no_remota'] + reasons, language
+    if paid and floor and paid[1] < floor:
+        return JobOffer.Eligibility.UNFIT, ['salario_bajo'] + reasons, language
     if language == 'es':
         return JobOffer.Eligibility.UNFIT, ['no_en_ingles'] + reasons, language
     if against and not in_favor:
         return JobOffer.Eligibility.UNFIT, reasons, language
-    if in_favor and not against:
+    if in_favor and not against and workplace == 'remote':
         return JobOffer.Eligibility.FIT, reasons, language
-    return JobOffer.Eligibility.UNCLEAR, reasons or ['sin_senal'], language
+    if in_favor and not against:
+        return JobOffer.Eligibility.UNCLEAR, ['remoto_sin_confirmar'] + reasons, language
+    return JobOffer.Eligibility.UNCLEAR, reasons if against or in_favor else ['sin_senal'] + reasons, language
 
 
 def _when(value):
@@ -164,7 +222,9 @@ def _store_detail(offer, job):
     offer.apply_kind = kind
     offer.apply_url = (apply.get('url') or '')[:1000] if kind == JobOffer.Apply.EXTERNAL else ''
     offer.platform = platform(offer.apply_url)
-    offer.eligibility, offer.reasons, offer.language = screen(offer.title, offer.description, offer.location, offer.workplace)
+    offer.salary = ' '.join(str(job.get('salary') or '').split())[:100]
+    offer.pay_low, offer.pay_high = pay(offer.salary, pay_goal()[2]) or (None, None)
+    offer.eligibility, offer.reasons, offer.language = screen(offer.title, offer.description, offer.location, offer.workplace, offer.salary)
     offer.rule = RULE
     offer.detail_read_at = timezone.now()
     offer.save()
@@ -190,7 +250,7 @@ def run(account, connector=None, now=None):
         return dict(result, estado='sin_conector')  # the account's provider cannot look for offers yet: nothing is read
     read = []
     try:
-        for search in JobSearch.objects.filter(account=account, active=True):
+        for search in JobSearch.objects.filter(account=account, active=True).order_by('created_at'):  # the first added, first
             _read(account, 'search')
             cards = connector.search_jobs(search.keywords, location=search.location_id or None)
             found = _store_cards(account, search, cards)
@@ -234,8 +294,18 @@ SLACK_ROWS = 10
 REASONS = {'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
            'solo_residentes': 'pide residir en un país', 'permiso_de_trabajo': 'pide permiso de trabajo',
            'sin_patrocinio': 'no patrocina visa', 'autorizacion_de_seguridad': 'pide autorización de seguridad',
-           'sin_senal': 'no dice quién puede postular'}
+           'sin_senal': 'no dice quién puede postular', 'remoto_sin_confirmar': 'no confirma que sea remota',
+           'salario_bajo': 'paga menos del mínimo', 'salario_ideal': 'paga el ideal o más', 'no_remota': 'no es remota',
+           'no_en_ingles': 'no está en inglés'}
 APPLY = {'linkedin': 'se postula en LinkedIn', 'externa': 'se postula en otra web'}
+
+
+def rank(offer):
+    """The order to show offers in: the ones she can apply to first; within them the ones that pay the ideal, then the
+    ones abroad (they pay more than the local ones), then the newest."""
+    order = {'apta': 0, 'dudosa': 1, 'no_apta': 2}
+    return (order.get(offer.eligibility, 3), 'salario_ideal' not in offer.reasons, not ABROAD.search(offer.location or ''),
+            -offer.first_seen_at.timestamp())
 
 
 def _plain(value, limit=120):
@@ -249,8 +319,7 @@ def summary(account, result, read):
     the description of an offer. None when the round read none."""
     if not read:
         return None
-    order = {'apta': 0, 'dudosa': 1}
-    shown = sorted((o for o in read if o.eligibility in order), key=lambda o: order[o.eligibility])
+    shown = sorted((o for o in read if o.eligibility in ('apta', 'dudosa')), key=rank)
     lines = [f"*Ofertas de empleo* · {_plain(account.label)}",
              f"{result['nuevas']} nuevas y {result['leidas']} leídas: {result['aptas']} aptas, {result['dudosas']} dudosas, "
              f"{result['no_aptas']} no aptas."]
@@ -259,7 +328,7 @@ def summary(account, result, read):
         how = APPLY.get(offer.apply_kind, 'no se sabe cómo se postula') + (f' ({offer.platform})' if offer.platform else '')
         link = f" · <https://www.linkedin.com/jobs/view/{offer.external_id}/|ver>" if JOB_ID.fullmatch(offer.external_id) else ''
         lines.append(f"• {'Apta' if offer.eligibility == 'apta' else 'Dudosa'} · *{_plain(offer.title)}* · {_plain(offer.company)} · "
-                     f"{_plain(offer.location)} · {how} · {why}{link}")
+                     f"{_plain(offer.location)}{' · ' + _plain(offer.salary, 60) if offer.salary else ''} · {how} · {why}{link}")
     if len(shown) > SLACK_ROWS:
         lines.append(f'Y {len(shown) - SLACK_ROWS} más por ver.')
     if result.get('error'):
@@ -281,5 +350,4 @@ def board(account, eligibility=None, status=JobOffer.Status.NEW, limit=50):
         rows = rows.filter(status=status)
     if eligibility:
         rows = rows.filter(eligibility=eligibility)
-    order = {'apta': 0, 'dudosa': 1, 'no_apta': 2}
-    return sorted(rows[:500], key=lambda o: (order.get(o.eligibility, 3), -o.first_seen_at.timestamp()))[:limit]
+    return sorted(rows[:500], key=rank)[:limit]

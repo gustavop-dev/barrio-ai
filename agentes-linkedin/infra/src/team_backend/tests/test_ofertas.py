@@ -60,6 +60,55 @@ class ScreenTests(SimpleTestCase):
         self.assertEqual(ofertas.platform(''), '')
 
 
+GOAL = {'OFERTAS_SALARIO_MINIMO': '8000000', 'OFERTAS_SALARIO_IDEAL': '12000000', 'OFERTAS_COP_POR_USD': '4000'}
+
+
+class WorkPermitTests(SimpleTestCase):
+    """The member has no permit to work in the United States: an offer that asks for one, or for citizenship, is out."""
+    def test_the_ways_an_offer_asks_for_a_permit_or_citizenship(self):
+        for text in ('Must be a US citizen or green card holder.', 'Requires US citizenship.', 'GC/USC only.', 'W2 only, no C2C.',
+                     'U.S. work authorization required.', 'Must have valid US work authorization.', 'H1B transfer not available.',
+                     'This role is not eligible for visa sponsorship.', 'Sponsorship is not available for this position.',
+                     'Must be authorized to work in the United States.', 'We do not sponsor visas.',
+                     'Must be a citizen of the United States.', 'US persons only.', 'Lawful permanent resident status needed.',
+                     'Candidates must have the legal right to work in the US.', 'Requires an active US work permit.'):
+            eligibility, reasons, _ = ofertas.screen('Engineer', 'We build software for teams. ' + text, 'United States', 'remote')
+            self.assertEqual(eligibility, 'no_apta', text)
+            self.assertTrue({'permiso_de_trabajo', 'sin_patrocinio', 'solo_residentes'} & set(reasons), text)
+
+    def test_an_offer_that_also_opens_the_door_from_abroad_is_left_to_be_read(self):
+        text = 'We do not sponsor visas. We hire contractors across Latin America and the work is in English.'
+        self.assertEqual(ofertas.screen('Engineer', text, 'United States', 'remote')[0], 'dudosa')
+
+
+class PayTests(SimpleTestCase):
+    def test_a_pay_line_is_read_in_pesos_a_month(self):
+        self.assertEqual(ofertas.pay('150K USD/año - 240K USD/año'), (50_000_000, 80_000_000))
+        self.assertEqual(ofertas.pay('$50/hr - $70/hr'), (32_000_000, 44_800_000))
+        self.assertEqual(ofertas.pay('COP 9.000.000/mes'), (9_000_000, 9_000_000))
+        self.assertEqual(ofertas.pay('2,5 M COP/mes'), (2_500_000, 2_500_000))
+        self.assertEqual(ofertas.pay('$1,500/month', rate=4200), (6_300_000, 6_300_000))
+
+    def test_what_is_not_dollars_or_pesos_with_a_period_is_not_guessed(self):
+        for line in ('', '60K EUR/año', '$150-$240k', 'CA$90K/yr', 'Competitive salary'):
+            self.assertIsNone(ofertas.pay(line), line)
+
+    def test_pay_under_the_floor_is_unfit_and_pay_over_the_ideal_is_said(self):
+        with patch.dict(os.environ, GOAL):
+            self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'Colombia', 'remote', 'COP 5.000.000/mes')[:2],
+                             ('no_apta', ['salario_bajo', 'cualquier_pais', 'latinoamerica']))
+            self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', 'remote', '90K USD/año - 120K USD/año')[:2],
+                             ('apta', ['cualquier_pais', 'salario_ideal']))
+            # the top of the range reaches the floor, the bottom not the ideal: judged on the rest alone
+            self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', 'remote', '$1,500/month - $2,500/month')[:2],
+                             ('apta', ['cualquier_pais']))
+            self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', 'remote')[:2], ('apta', ['cualquier_pais']))
+        self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'Colombia', 'remote', 'COP 5.000.000/mes')[0], 'apta')  # no goal set
+
+    def test_an_offer_that_does_not_say_it_is_remote_is_never_fit(self):
+        self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', '')[:2], ('dudosa', ['remoto_sin_confirmar', 'cualquier_pais']))
+
+
 class RunTests(TestCase):
     def setUp(self):
         patcher = patch.dict(os.environ, ON)
@@ -226,6 +275,23 @@ class RunTests(TestCase):
         ofertas.run(self.account)
         self.assertEqual([o.external_id for o in ofertas.board(self.account)], ['101', '103', '102'])
         self.assertEqual([o.external_id for o in ofertas.board(self.account, eligibility='dudosa')], ['103'])
+
+    def test_the_pay_is_kept_and_the_board_shows_the_ideal_pay_and_the_offers_abroad_first(self):
+        JobSearch.objects.create(account=self.account, keywords="engineer")
+        connector = FakeConnector('ofertas-orden')
+        connector.seed_job('201', 'Local', location='Colombia (En remoto)', description=ANYWHERE, search='engineer')
+        connector.seed_job('202', 'Abroad', location='Estados Unidos (En remoto)', description=ANYWHERE, search='engineer')
+        connector.seed_job('203', 'Ideal', location='Colombia (En remoto)', description=ANYWHERE, search='engineer',
+                           salary='COP 13.000.000/mes')
+        connector.seed_job('204', 'Low', location='United States', description=ANYWHERE, search='engineer', salary='$1,000/month')
+        with patch.dict(os.environ, {'OFERTAS_ENABLED': 'true', **GOAL}):
+            result = ofertas.run(self.account, connector=connector)
+        self.assertEqual((result['aptas'], result['no_aptas']), (3, 1), result)
+        self.assertEqual([o.title for o in ofertas.board(self.account)], ['Ideal', 'Abroad', 'Local', 'Low'])
+        ideal = JobOffer.objects.get(external_id='203')
+        self.assertEqual((ideal.salary, ideal.pay_low, ideal.pay_high), ('COP 13.000.000/mes', 13_000_000, 13_000_000))
+        self.assertEqual(JobOffer.objects.get(external_id='204').reasons[0], 'salario_bajo')
+        self.assertIsNone(JobOffer.objects.get(external_id='201').pay_low)
 
     def test_the_command_adds_runs_and_lists(self):
         out = io.StringIO()

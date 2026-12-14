@@ -53,5 +53,5 @@ class Command(BaseCommand):
         if options['orden']=='buscar':
             return self.out(ofertas.run(acc))
         self.out([{'titulo':o.title,'empresa':o.company,'lugar':o.location,'elegibilidad':o.eligibility,'motivos':o.reasons,
-                   'postulacion':o.apply_kind,'plataforma':o.platform,'enlace':o.url}
+                   'salario':o.salary,'postulacion':o.apply_kind,'plataforma':o.platform,'enlace':o.url}
                   for o in ofertas.board(acc,eligibility=options.get('elegibilidad'))])

@@ -300,3 +300,33 @@ def chat_messages():
     newer=message_entity(THREAD,'2-bWVuc2FqZTI=','¿Tienes un rato esta semana?',ANA,datetime(2026,11,11,9,30,tzinfo=UTC))
     return {'data':{'data':{'messengerMessagesBySyncToken':{'*elements':[older['entityUrn'],gone['entityUrn'],newer['entityUrn']]}}},
             'included':[older,gone,newer,participant(ANA),participant(OWN)]}
+
+
+# --------------------------------------------------------------------------- job offers
+
+def jobs_page(rows):
+    """The job search page as drawn on 2026-12-13: one button per offer named after its job id, with paragraphs for the
+    title (a hidden copy and the visible one), the company, the place, the age and a nudge. `rows`: (id, title, company,
+    place). Class names rotate on the real page; invented here."""
+    cards=''.join(
+        f'<div class="x1" data-display-contents="true"><div role="button" tabindex="0" class="x2" componentkey="job-card-component-ref-{jid}">'
+        f'<div class="x3" componentkey="job-card-component-ref-{jid}"><figure aria-hidden="true"></figure>'
+        f'<p class="x4"><span class="x5"></span><span aria-hidden="true">{title}</span></p><div><p class="x6">{company}</p></div>'
+        f'<p class="x6">{place}</p><button type="button" aria-label="Descartar empleo «{title}»"></button>'
+        f'<p class="x7"><span class="x5">Publicado hace 2 horas</span><span aria-hidden="true">hace 2 horas</span></p><p class="x7"> · </p>'
+        f'<p class="x8">Adelántate a solicitar el empleo</p></div></div></div><hr role="presentation"/>'
+        for jid,title,company,place in rows)
+    return html(f'<html><head><title>consulta ficticia | Empleos | LinkedIn</title></head><body><main>{cards}</main></body></html>')
+
+def job_page(jid,title='Ingeniera de pruebas',company='Empresa Ficticia',place='País de Prueba',chip='En remoto',onsite=False,salary='',
+             link='https://boards.greenhouse.io/ficticia/jobs/1',body='<p>Primera línea &amp; más.</p><ul><li>Punto uno</li><li>Punto <strong>dos</strong></li></ul>'):
+    """One offer's page: the apply action in a script string (escaped quotes), the header and the expandable description."""
+    action={'jobId':str(jid),'companyName':company,'isOnsiteApply':onsite,'jobDetailTrackingData':{'trackingId':'c2VndWltaWVudG8='},
+            'offsiteApplyUrl':link,'isProfileSharedWithJobPoster':True}
+    other={'jobId':str(jid),'offsiteApplyUrl':link,'jobTitle':title,'jobGeoId':'900001'}
+    script=json.dumps({'a':{'payload':action},'b':{'payload':other}},separators=(',',':')).replace('"','\\"')
+    return html(f'<html><head><title>{title} | {company} | LinkedIn</title></head><body><script>self.x.push("{script}")</script>'
+                f'<main><p>{company}</p><p>{title}</p><p><span>{place}</span></p><p>Compartido hace 2 horas</p>{'<span>'+salary+'</span>' if salary else ''}<span>{chip}</span>'
+                f'<span>Jornada completa</span><button aria-label="Guardar"><span>Guardar</span></button><h2>Acerca del empleo</h2>'
+                f'<div><div><span class="x9" tabindex="-1" data-testid="expandable-text-box">{body}</span></div></div>'
+                f'<div id="JobDetails_JobAlertToggle_{jid}"></div></main></body></html>')
