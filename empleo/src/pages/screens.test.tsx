@@ -249,7 +249,7 @@ describe('pantallas con el transporte simulado', () => {
     await user.upload(screen.getByLabelText('Archivo PDF, DOC o DOCX'), file);
     await user.click(screen.getByRole('button', { name: 'Subir currículum' }));
     expect(await screen.findByText('Currículum guardado.')).toBeVisible();
-    expect(await screen.findByRole('heading', { name: 'Nuevo perfil' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Nuevo perfil.docx' })).toBeVisible();
     await user.upload(
       screen.getByLabelText('Archivo PDF, DOC o DOCX'),
       new File([new Uint8Array(2 * 1024 * 1024)], 'grande.pdf', { type: 'application/pdf' }),

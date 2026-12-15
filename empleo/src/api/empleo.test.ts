@@ -180,8 +180,8 @@ describe('contrato de empleo', () => {
       type: file.type,
     });
     expect(request.headers['Content-Type']).toBeUndefined();
-    expect((request.body as FormData).get('nombre')).toBe('perfil');
-    expect(created.nombre).toBe('perfil');
+    expect((request.body as FormData).get('nombre')).toBe('perfil.pdf');
+    expect(created.nombre).toBe('perfil.pdf');
     expect(await empleoApi.curriculums()).toHaveLength(2);
   });
   it.each(['pdf', 'doc', 'docx'])('acepta %s sin MIME si el navegador lo omite', (extension) => {

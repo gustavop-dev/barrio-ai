@@ -60,7 +60,7 @@ El proxy de Vite conserva el Host (`changeOrigin: false`). Configurar en Django 
 | Resumen | Se calcula de los mapas del servidor; `por_aprobar` excluye lo que ya aprobaste. |
 | Aprobación | Aprobar deja la postulación en `lista` con `aprobada_en`: la pantalla muestra «Aprobada · por enviar» y ya no pide el visto bueno. |
 | Respuestas | Se muestra el texto de la pregunta (o su identificador si falta), la fuente en palabras y la certeza como Alta/Media/Baja. |
-| Currículum | Upload multipart con `archivo` y `nombre` (el del archivo, sin extensión); el servidor toma la cuenta si el miembro tiene una sola. |
+| Currículum | Upload multipart con `archivo` y `nombre` (el del archivo completo, que es como LinkedIn lista el currículum guardado); el servidor toma la cuenta si el miembro tiene una sola. |
 | Entrevista | Solo sobre una postulación ya enviada, como exige el servidor. |
 | Decisiones | Aprobar, descartar una postulación y «Ya me postulé por mi cuenta» piden un segundo toque que dice la consecuencia. No se depende del cuerpo de la respuesta: se vuelve a leer el estado del servidor. |
 | Preguntas | Las pendientes de «Tu turno» de todo el equipo; la API no tiene un filtro propio de empleo. |

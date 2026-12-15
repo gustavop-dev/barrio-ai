@@ -244,12 +244,13 @@ export const empleoApi = {
     }),
   curriculums: async () =>
     (await api.get<{ curriculums: CurriculumWire[] }>(`${BASE}/curriculums`)).curriculums.map(curriculum),
-  // El servidor toma la cuenta del miembro cuando tiene una sola; el nombre visible es el del archivo.
+  // El servidor toma la cuenta del miembro cuando tiene una sola. El nombre es el del archivo completo, con su
+  // extensión: así lo lista LinkedIn entre los currículums guardados y por ese nombre exacto lo elige el envío.
   subirCurriculum: async (archivo: File) => {
     validarCurriculum(archivo);
     const form = new FormData();
     form.append('archivo', archivo, archivo.name);
-    form.append('nombre', archivo.name.replace(/\.[^.]+$/, '').slice(0, 200) || 'Currículum');
+    form.append('nombre', archivo.name.slice(0, 200));
     return curriculum(await api.postForm<CurriculumWire>(`${BASE}/curriculums`, form));
   },
   resumen: async () => resumen(await api.get<ResumenWire>(`${BASE}/resumen`)),
