@@ -9,6 +9,10 @@ from .db import connect
 # ':' (preguntas.KEY), so the schema of the legacy table (its CHECK on namespace) stays as it is.
 SCOPED=re.compile(r'^[mo]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:')
 
+def employment_key(key):
+    """Employment answers never enter editorial prompts, including legacy rows marked public."""
+    return SCOPED.sub('',key).startswith('empleo.')
+
 def in_scope(key,scope):
     """Whether a stored key belongs to `scope`: None every key; '' the keys of before; else the keys with that prefix."""
     if scope is None:return True
@@ -26,6 +30,7 @@ def latest(confirmed_only=False,scope=None):
 
 def propose(namespace,key,value,author,evidence,expected_version=0,on_write=None):
     if namespace not in ('user','working') or not key.strip() or not evidence.strip():raise ValueError('Memoria requiere espacio, clave y procedencia')
+    if employment_key(key):value=dict(value,uso_publico=False) if isinstance(value,dict) else {'texto':str(value),'uso_publico':False}
     with connect() as c:
         c.execute('SELECT pg_advisory_xact_lock(103504)')
         version=c.execute('SELECT coalesce(max(version),0) AS v FROM memory WHERE namespace=%s AND key=%s',(namespace,key)).fetchone()['v']
@@ -83,7 +88,7 @@ def confirmed_blocks(scope=None):
     public,private=[],[]
     for row in latest(True,scope):
         value=row['value'];base={'key':row['key'],'version':row['version']}
-        if retired(value):continue
+        if retired(value) or employment_key(row['key']):continue
         if publishable(value):
             fact=value['texto'] if isinstance(value.get('texto'),str) else {k:v for k,v in value.items() if k!='uso_publico'}
             public.append(dict(base,fact=fact))

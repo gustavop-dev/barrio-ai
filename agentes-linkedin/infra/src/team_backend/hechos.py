@@ -77,7 +77,7 @@ def confirmed_blocks(member=None):
     mine = {item['key'] for item in public + private}
     for row in company_rows(_organization(member)):
         value = row['value']
-        if row['key'] in mine or memory.retired(value):
+        if row['key'] in mine or memory.retired(value) or memory.employment_key(row['key']):
             continue
         base = {'key': COMPANY_PREFIX + row['key'], 'version': row['version']}
         if memory.publishable(value):
@@ -103,6 +103,7 @@ def share(admin, member, plain):
     member = miembros.resolve(member)
     if member is None or not miembros.is_admin(admin, member.organization):
         raise PermissionError('Solo el administrador activo de la organización comparte un hecho con la empresa.')
+    if memory.employment_key(plain):raise ValueError('Los datos de empleo son privados y no se comparten con la empresa.')
     row = next((r for r in latest(member) if r['key'] == plain), None)
     if row is None or memory.retired(row['value']):
         raise ValueError('Ese dato no está en la memoria confirmada de ese miembro.')

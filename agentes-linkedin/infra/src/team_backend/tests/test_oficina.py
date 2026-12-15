@@ -87,8 +87,8 @@ class OfficeTests(OperatorBase):
     def test_activity_reflects_real_jobs_only(self):
         self.sign_in()
         roles=self.browser.get('/api/v1/oficina/actividad').json()['roles']
-        self.assertEqual(len(roles),18)
-        self.assertEqual(set(roles),{'posicionamiento','perfil','investigador_referentes','investigador_lider',
+        self.assertEqual(len(roles),19)
+        self.assertEqual(set(roles),{'postulaciones','posicionamiento','perfil','investigador_referentes','investigador_lider',
             'analista_barrio_resultados','director_editorial','copywriter_a','copywriter_b','editor_visual',
             'lector_comprador','lector_recomendador','lector_divulgador','lector_lider','lector_par',
             'editor_verificador','relaciones_comunidad','conversaciones_inbox','operador_cuenta'})

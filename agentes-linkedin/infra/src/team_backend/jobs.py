@@ -47,6 +47,7 @@ def enqueue(user,data,request_id=''):
         return job,True
 
 OPERATION_PERMISSIONS={
+    'prepare_job_application':['operate_linkedin','run_agents','use_paid_providers'],
     'review_referents':['operate_linkedin','run_agents','use_paid_providers'],
     'advance_experiments':['operate_linkedin'],
     'observe':['operate_linkedin'],
@@ -77,7 +78,7 @@ OPERATION_PERMISSIONS={
     'plan_week':['operate_linkedin','run_agents','use_paid_providers'],
     'monthly_review':['operate_linkedin','run_agents','use_paid_providers'],
 }
-PAID_OPERATIONS=('propose_comment','propose_reply','prepare_buyer_draft','prepare_piece','override_piece','classify_contacts','check_buyer_stages','process_capture','read_inbox','weekly_summary','review_referents','community_study','prepare_profile','prepare_profile_assets','plan_week','monthly_review')
+PAID_OPERATIONS=('prepare_job_application','propose_comment','propose_reply','prepare_buyer_draft','prepare_piece','override_piece','classify_contacts','check_buyer_stages','process_capture','read_inbox','weekly_summary','review_referents','community_study','prepare_profile','prepare_profile_assets','plan_week','monthly_review')
 
 def enqueue_operation(user,kind,params,request_id=None,audit_request_id=''):
     """Queue an account-operator step with the same idempotency rules as agent runs."""

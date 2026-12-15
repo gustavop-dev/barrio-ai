@@ -46,7 +46,7 @@ def context(task,agent,mode='lexical',token_budget=16000,memory_scope=''):
         chosen.append(entry);tokens+=n
     return {'retrieval':found,'units':chosen,'omitted_for_budget':omitted,'context_tokens':tokens,
             # Only one member's confirmed memory (team_backend/hechos.scope; '' the keys of before, the first member's).
-            'confirmed_user_memory':memory.latest(True,memory_scope),
+            'confirmed_user_memory':[r for r in memory.latest(True,memory_scope) if not memory.employment_key(r['key'])],
             'review':'Contexto técnico con unidades originales; revisión humana pendiente.'}
 
 def run(agent,task,execute=False,mode='lexical',request_id=None,memory_scope=''):

@@ -1,0 +1,177 @@
+"""Employment API: office authentication, account ownership and private files; all routes default off."""
+from collections import Counter
+from django.db import transaction
+from django.utils import timezone
+from rest_framework import serializers
+from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from . import alcance, ofertas, postulaciones
+from .capturas_views import AnyAccept, _limit_body, serve
+from .jobs import audit
+from .models import Interview, JobApplication, JobOffer, Resume
+from .operador_views import human_session, valid
+from .permissions import require
+
+
+def offer_payload(o):
+    return {'id':str(o.pk),'cuenta':str(o.account_id),'titulo':o.title,'empresa':o.company,'ubicacion':o.location,
+            'enlace':o.url,'descripcion':o.description,'modalidad':o.workplace,'salario':o.salary,
+            'salario_minimo':o.pay_low,'salario_maximo':o.pay_high,'idioma':o.language,'elegibilidad':o.eligibility,
+            'motivos':o.reasons,'estado':o.status,'canal':o.apply_kind,'enlace_postulacion':o.apply_url,
+            'plataforma':o.platform,'vista_por_primera_vez':o.first_seen_at,'publicada_en':o.listed_at}
+
+
+def resume_payload(r):
+    return {'id':str(r.pk),'cuenta':str(r.account_id),'nombre':r.name,'idioma':r.language,'cargos':r.target_roles,
+            'en_linkedin':r.uploaded_to_linkedin,'creado_en':r.created_at,'archivo':f'/api/v1/empleo/curriculums/{r.pk}/archivo'}
+
+
+def application_payload(a):
+    return {'id':str(a.pk),'cuenta':str(a.account_id),'oferta':offer_payload(a.offer),'estado':a.state,'canal':a.channel,
+            'curriculum':resume_payload(a.resume) if a.resume_id else None,
+            'respuestas':[{'pregunta':x['question'],'respuesta':x['answer'],'fuente':x['source'],'certeza':x['certainty']} for x in a.answers],
+            'preguntas_pendientes':a.pending_questions,'motivo_parada':a.stop_reason,'creada_en':a.created_at,
+            'actualizada_en':a.updated_at,'aprobada_en':a.approved_at,'enviada_en':a.sent_at}
+
+
+def interview_payload(i):
+    return {'id':str(i.pk),'postulacion':str(i.application_id),'cuando':i.when,'etapa':i.stage,
+            'con_quien':i.with_whom,'notas':i.notes,'resultado':i.outcome,'creada_en':i.created_at}
+
+
+class EmploymentView(APIView):
+    def initial(self,request,*args,**kwargs):
+        super().initial(request,*args,**kwargs)
+        if not postulaciones.enabled():raise NotFound('Postulaciones está apagado.')
+        require(request.user,'operate_linkedin')
+        human_session(request)
+        self.accounts=postulaciones.active_accounts(alcance.accounts(alcance.miembro(request)))
+        if request.method not in ('GET','HEAD','OPTIONS'):require(request.user,'approve_actions')
+
+    def rows(self,model):
+        path='application__account' if model is Interview else 'account'
+        return alcance.de(model.objects.all(),alcance.miembro(self.request)).filter(**{path+'__in':self.accounts})
+
+    def one(self,model,pk):
+        row=self.rows(model).filter(pk=pk).first()
+        if row is None:raise NotFound()
+        return row
+
+    def account(self,pk):
+        row=self.accounts.filter(pk=pk).first()
+        if row is None:raise NotFound()
+        return row
+
+
+class Offers(EmploymentView):
+    def get(self,request):
+        rows=postulaciones.visible_offers(self.rows(JobOffer))
+        for name,field,choices in [('elegibilidad','eligibility',JobOffer.Eligibility.values),('estado','status',JobOffer.Status.values)]:
+            value=request.query_params.get(name)
+            if value is not None:
+                if value not in choices:raise ValidationError({name:'Filtro inválido.'})
+                rows=rows.filter(**{field:value})
+        return Response({'ofertas':[offer_payload(o) for o in sorted(rows,key=ofertas.rank)]})
+
+
+class OfferInput(serializers.Serializer):
+    decision=serializers.ChoiceField(choices=['guardar','descartar','postulada'])
+    curriculum=serializers.UUIDField(required=False,allow_null=True)
+    canal=serializers.ChoiceField(choices=['linkedin','externa'],required=False)
+
+class OfferDecision(EmploymentView):
+    def post(self,request,oid):
+        data=valid(OfferInput,request);offer=self.one(JobOffer,oid)
+        resume=self.one(Resume,data['curriculum']) if data.get('curriculum') else None
+        if resume and resume.account_id!=offer.account_id:raise ValidationError('El currículum debe ser de la cuenta de la oferta.')
+        offer,app=postulaciones.offer_decision(request.user,offer,data['decision'],resume,data.get('canal'))
+        return Response({'oferta':offer_payload(offer),'postulacion':application_payload(app) if app else None})
+
+
+class Applications(EmploymentView):
+    def get(self,request):
+        rows=self.rows(JobApplication).select_related('offer','resume')
+        state=request.query_params.get('estado')
+        if state:
+            if state not in JobApplication.State.values:raise ValidationError({'estado':'Filtro inválido.'})
+            rows=rows.filter(state=state)
+        return Response({'postulaciones':[application_payload(a) for a in rows]})
+
+class ApplicationDetail(EmploymentView):
+    def get(self,request,aid):return Response(application_payload(self.one(JobApplication,aid)))
+
+class ApplicationInput(serializers.Serializer):
+    decision=serializers.ChoiceField(choices=['aprobar','descartar'])
+
+class ApplicationDecision(EmploymentView):
+    def post(self,request,aid):
+        data=valid(ApplicationInput,request)
+        return Response(application_payload(postulaciones.application_decision(request.user,self.one(JobApplication,aid),data['decision'])))
+
+
+class ResumeInput(serializers.Serializer):
+    cuenta=serializers.UUIDField()
+    nombre=serializers.CharField(max_length=200)
+    idioma=serializers.CharField(max_length=20,default='es')
+    cargos=serializers.JSONField(default=list)
+    en_linkedin=serializers.BooleanField(default=False)
+
+    def validate_cargos(self,value):
+        if not isinstance(value,list) or len(value)>20 or any(not isinstance(x,str) or not x.strip() or len(x)>120 for x in value):
+            raise serializers.ValidationError('Usa una lista de hasta 20 cargos de hasta 120 caracteres.')
+        return value
+
+class Resumes(EmploymentView):
+    parser_classes=[MultiPartParser,FormParser]
+    def get(self,request):return Response({'curriculums':[resume_payload(r) for r in self.rows(Resume)]})
+    def post(self,request):
+        _limit_body(request,postulaciones.MAX_RESUME_BYTES+65536)
+        data=valid(ResumeInput,request);upload=request.FILES.get('archivo')
+        if upload is None:raise ValidationError({'archivo':'Falta el archivo del currículum.'})
+        try:row=postulaciones.add_resume(self.account(data['cuenta']),upload,data['nombre'],data['idioma'],data['cargos'],data['en_linkedin'])
+        except ValueError as exc:raise ValidationError({'archivo':str(exc)}) from None
+        audit(request.user,'employment.resume_added',row.pk)
+        return Response(resume_payload(row),status=201)
+
+class ResumeFile(EmploymentView):
+    content_negotiation_class=AnyAccept
+    def get(self,request,rid):
+        row=self.one(Resume,rid);ext='.'+row.file.name.rsplit('.',1)[-1]
+        response=serve(request,row.file,postulaciones.RESUME_TYPES[ext])
+        response['Content-Disposition']='attachment';response['Cache-Control']='private, no-store'
+        return response
+
+
+class InterviewInput(serializers.Serializer):
+    postulacion=serializers.UUIDField()
+    cuando=serializers.DateTimeField()
+    etapa=serializers.CharField(max_length=120,required=False,allow_blank=True,default='')
+    con_quien=serializers.CharField(max_length=200,required=False,allow_blank=True,default='')
+    notas=serializers.CharField(max_length=10000,required=False,allow_blank=True,default='')
+    resultado=serializers.CharField(max_length=10000,required=False,allow_blank=True,default='')
+
+class Interviews(EmploymentView):
+    def get(self,request):return Response({'entrevistas':[interview_payload(i) for i in self.rows(Interview)]})
+    def post(self,request):
+        data=valid(InterviewInput,request);app=self.one(JobApplication,data['postulacion'])
+        with transaction.atomic():
+            app=JobApplication.objects.select_for_update().get(pk=app.pk)
+            if app.state not in ('enviada','respondieron','entrevista'):raise ValidationError('Registra primero una postulación enviada.')
+            row=Interview.objects.create(application=app,when=data['cuando'],stage=data['etapa'],with_whom=data['con_quien'],
+                                         notes=data['notas'],outcome=data['resultado'])
+            app.state='entrevista';app.save(update_fields=['state','updated_at'])
+        audit(request.user,'employment.interview_added',row.pk)
+        return Response(interview_payload(row),status=201)
+
+
+class Summary(EmploymentView):
+    def get(self,request):
+        offers=postulaciones.visible_offers(self.rows(JobOffer));apps=self.rows(JobApplication)
+        questions={qid for app in apps.filter(state='esperando_miembro') for qid in app.pending_questions}
+        return Response({'ofertas':dict(Counter(offers.values_list('eligibility',flat=True))),
+                         'ofertas_por_estado':dict(Counter(offers.values_list('status',flat=True))),
+                         'postulaciones':dict(Counter(apps.values_list('state',flat=True))),
+                         'preguntas_pendientes':len(questions),'curriculums':self.rows(Resume).count(),
+                         'entrevistas_proximas':self.rows(Interview).filter(when__gte=timezone.now()).count()})

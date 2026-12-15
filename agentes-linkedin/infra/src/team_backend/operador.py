@@ -1639,6 +1639,10 @@ def _run_job(job):
             if log is None:return 'failed','blocked','Máquina o cuenta en pausa: no se probó LinkedIn.'
             done=log.state in (canario.CanaryRun.State.OK,canario.CanaryRun.State.BROKEN)  # it judged LinkedIn
             return ('complete' if done else 'failed'),f'prueba:{log.state} llamadas:{log.calls}'[:30],'' if done else log.error
+        if job.kind=='prepare_job_application':
+            from . import postulaciones
+            state=postulaciones.prepare(user,params['application'])
+            return 'complete',state,''
         if job.kind=='search_job_offers':
             from . import ofertas
             r=ofertas.run(ConnectorAccount.objects.get(id=params['account']))
