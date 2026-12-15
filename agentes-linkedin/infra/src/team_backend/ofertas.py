@@ -171,7 +171,7 @@ def review(offer):
         log.warning('job offer review failed: %s', type(exc).__name__)
         return None
     ruled_out = [r for r in offer.reasons if r in AGAINST]
-    extra = [r for r in offer.reasons if r in ('salario_ideal', 'remoto_sin_confirmar')]
+    extra = [r for r in offer.reasons if r in NOTES]
     if verdict == 'apta' and (ruled_out or offer.workplace != 'remote'):
         return JobOffer.Eligibility.UNCLEAR, ruled_out + why + extra
     return verdict, (why or ['no_lo_dice']) + extra
@@ -217,12 +217,13 @@ def platform(url):
     return next((name for name, hosts in PLATFORMS if any(host == h or host.endswith('.' + h) for h in hosts)), '')
 
 
-def screen(title, description, location='', workplace='', salary=''):
+def screen(title, description, location='', workplace='', salary='', employment=''):
     """(eligibility, reasons, language) of an offer, by fixed rules. Not remote, not in English, or paying under the
     member's floor at the top of its range: no_apta. A rule against and none for: no_apta. One for and none against:
     apta. Both, or neither: dudosa (somebody reads it). An offer that does not say it is remote is never apta. A stated
     pay that reaches the ideal from its lowest figure adds `salario_ideal`; an offer without a pay line is not judged
-    on it."""
+    on it (the summary says «sin salario»). Part-time or contract work is extra income (`por_horas_o_contrato`): the floor, which
+    is for a full-time job, does not take it out."""
     text = ' '.join(f'{title} {location} {description}'.lower().split())
     language = idioma.detect(description) or ''
     against = [label for label, pattern in AGAINST.items() if pattern.search(text)]
@@ -230,11 +231,14 @@ def screen(title, description, location='', workplace='', salary=''):
     reasons = against + in_favor
     floor, ideal, rate = pay_goal()
     paid = pay(salary, rate) if salary else None
+    side = employment in ('part_time', 'contract')
     if paid and ideal and paid[0] >= ideal:
         reasons = reasons + ['salario_ideal']
+    if side:
+        reasons = reasons + ['por_horas_o_contrato']
     if workplace in ('onsite', 'hybrid'):
         return JobOffer.Eligibility.UNFIT, ['no_remota'] + reasons, language
-    if paid and floor and paid[1] < floor:
+    if paid and floor and paid[1] < floor and not side:
         return JobOffer.Eligibility.UNFIT, ['salario_bajo'] + reasons, language
     if language == 'es':
         return JobOffer.Eligibility.UNFIT, ['no_en_ingles'] + reasons, language
@@ -245,6 +249,9 @@ def screen(title, description, location='', workplace='', salary=''):
     if in_favor and not against:
         return JobOffer.Eligibility.UNCLEAR, ['remoto_sin_confirmar'] + reasons, language
     return JobOffer.Eligibility.UNCLEAR, reasons if against or in_favor else ['sin_senal'] + reasons, language
+
+
+NOTES = ('salario_ideal', 'por_horas_o_contrato', 'remoto_sin_confirmar')  # said next to any verdict
 
 
 def _when(value):
@@ -291,7 +298,8 @@ def _store_detail(offer, job):
     offer.platform = platform(offer.apply_url)
     offer.salary = ' '.join(str(job.get('salary') or '').split())[:100]
     offer.pay_low, offer.pay_high = pay(offer.salary, pay_goal()[2]) or (None, None)
-    offer.eligibility, offer.reasons, offer.language = screen(offer.title, offer.description, offer.location, offer.workplace, offer.salary)
+    offer.eligibility, offer.reasons, offer.language = screen(offer.title, offer.description, offer.location, offer.workplace, offer.salary,
+                                                             job.get('employment') or '')
     offer.rule = RULE
     reviewed = review(offer)
     if reviewed:
@@ -365,7 +373,7 @@ REASONS = {**REVIEW_REASONS, 'cualquier_pais': 'desde cualquier país', 'latinoa
            'solo_residentes': 'pide residir en un país', 'permiso_de_trabajo': 'pide permiso de trabajo',
            'sin_patrocinio': 'no patrocina visa', 'autorizacion_de_seguridad': 'pide autorización de seguridad',
            'sin_senal': 'no dice quién puede postular', 'remoto_sin_confirmar': 'no confirma que sea remota',
-           'salario_bajo': 'paga menos del mínimo', 'salario_ideal': 'paga el ideal o más', 'no_remota': 'no es remota',
+           'salario_bajo': 'paga menos del mínimo',           'por_horas_o_contrato': 'medio tiempo o por contrato', 'salario_ideal': 'paga el ideal o más', 'no_remota': 'no es remota',
            'no_en_ingles': 'no está en inglés'}
 APPLY = {'linkedin': 'se postula en LinkedIn', 'externa': 'se postula en otra web'}
 
@@ -398,7 +406,7 @@ def summary(account, result, read):
         how = APPLY.get(offer.apply_kind, 'no se sabe cómo se postula') + (f' ({offer.platform})' if offer.platform else '')
         link = f" · <https://www.linkedin.com/jobs/view/{offer.external_id}/|ver>" if JOB_ID.fullmatch(offer.external_id) else ''
         lines.append(f"• {'Apta' if offer.eligibility == 'apta' else 'Dudosa'} · *{_plain(offer.title)}* · {_plain(offer.company)} · "
-                     f"{_plain(offer.location)}{' · ' + _plain(offer.salary, 60) if offer.salary else ''} · {how} · {why}{link}")
+                     f"{_plain(offer.location)}{' · ' + (_plain(offer.salary, 60) if offer.salary else 'sin salario')} · {how} · {why}{link}")
     if len(shown) > SLACK_ROWS:
         lines.append(f'Y {len(shown) - SLACK_ROWS} más por ver.')
     if result.get('error'):

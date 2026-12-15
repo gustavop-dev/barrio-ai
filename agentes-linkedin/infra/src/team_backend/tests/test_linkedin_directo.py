@@ -517,14 +517,14 @@ class JobOfferTests(SimpleTestCase):
         self.assertEqual(t.paths(),['/jobs/view/4100000001/'])
         self.assertEqual(job,{'id':'4100000001','title':'Ingeniera de pruebas','company':'Empresa Ficticia','location':'País de Prueba',
                               'url':'https://www.linkedin.com/jobs/view/4100000001/','listed_at':None,
-                              'description':'Primera línea & más.\nPunto uno\nPunto dos','workplace':'remote','salary':'',
+                              'description':'Primera línea & más.\nPunto uno\nPunto dos','workplace':'remote','salary':'','employment':'full_time',
                               'apply':{'kind':'external','url':'https://boards.greenhouse.io/ficticia/jobs/1'}})
 
     def test_an_offer_applied_to_on_linkedin_keeps_no_link_and_other_chips_are_read(self):
         c,_=connector(('GET',r'^/jobs/view/\d+/$',F.job_page('4100000002',onsite=True,chip='Híbrido',title='Staff  Engineer ($90-$120k)',
-                                                             salary='90K USD/año - 120K USD/año')))
+                                                             salary='90K USD/año - 120K USD/año',kind='Media jornada')))
         job=c.get_job('4100000002')
-        self.assertEqual(job['salary'],'90K USD/año - 120K USD/año')
+        self.assertEqual((job['salary'],job['employment']),('90K USD/año - 120K USD/año','part_time'))
         self.assertEqual((job['apply'],job['workplace'],job['title'],job['location']),
                          ({'kind':'linkedin','url':''},'hybrid','Staff Engineer ($90-$120k)','País de Prueba'))
 

@@ -320,10 +320,10 @@ class FakeConnector:
     # --- job offers (ofertas.py). The shapes are the connector's contract: a card from the search, the whole offer from
     # its own read. No real provider answers them yet (docs/plan-ofertas-empleo.md, «Lo que falta»).
     def seed_job(self,job_id,title,company='Acme',location='United States',description='',search=None,place='',
-                 workplace='remote',apply_kind='linkedin',apply_url='',listed_at=None,salary=''):
+                 workplace='remote',apply_kind='linkedin',apply_url='',listed_at=None,salary='',employment='full_time'):
         """An offer that a search of `search` words (in `place`, a location id or '') shows and get_job answers."""
         job={'id':str(job_id),'title':title,'company':company,'location':location,'url':f'https://www.linkedin.com/jobs/view/{job_id}/',
-             'listed_at':listed_at or datetime.now(timezone.utc).isoformat(),'description':description,'workplace':workplace,'salary':salary,
+             'listed_at':listed_at or datetime.now(timezone.utc).isoformat(),'description':description,'workplace':workplace,'salary':salary,'employment':employment,
              'apply':{'kind':apply_kind,'url':apply_url}}
         self.state.setdefault('jobs',{})[job['id']]=job
         if search:self.state.setdefault('job_search',{}).setdefault((search,place),[]).append(job['id'])

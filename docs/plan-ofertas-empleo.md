@@ -101,6 +101,10 @@ Todo en `agentes-linkedin/infra/src/team_backend/`. Solo lectura: nada aquí pos
   - El tablero y el resumen ordenan: aptas, luego las que pagan el ideal, luego las de Estados Unidos, luego las
     más nuevas. Las búsquedas corren en el orden en que se agregaron: las de Estados Unidos van primero.
   - No leído: el salario escrito solo dentro de la descripción.
+  - Tres escalones (14/12/2026): el ideal ordena arriba; entre el mínimo y el ideal la oferta se evalúa normal; el
+    trabajo de medio tiempo o por contrato (`por_horas_o_contrato`, leído de la etiqueta de jornada) es ingreso extra y
+    el mínimo no lo descarta. El resumen dice «sin salario» cuando la oferta no lo publica. Solo se vio la etiqueta
+    «Jornada completa»; las demás están puestas de memoria.
 - **Permiso de trabajo** (13/12/2026): se postula desde Colombia, sin permiso de trabajo en Estados Unidos. Las reglas en contra
   reconocen además: ciudadanía, *green card*, «GC/USC», «W2 only», «no C2C», H1B, «work authorization required» y
   «not eligible for sponsorship». Con una señal a favor en la misma oferta (Latinoamérica, contratista) queda dudosa.

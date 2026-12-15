@@ -493,6 +493,9 @@ PAGE_TITLE = re.compile(r'<title>(.*?)</title>', re.S)
 # The pay line of an offer's header, when the employer gives it: «150K USD/año - 240K USD/año», «$50/hr».
 PAY = re.compile(r'\d.*(?:usd|cop|eur|gbp|cad|us\$|\$|€|£).*/\s*(?:año|mes|hora|yr|year|mo|month|hr|hour|h)\b'
                  r'|(?:usd|cop|eur|gbp|cad|us\$|\$|€|£)\s*\d.*/\s*(?:año|mes|hora|yr|year|mo|month|hr|hour|h)\b', re.I)
+# The employment chip. Only «Jornada completa» was seen (2026-12-13); the rest are LinkedIn's names from memory.
+EMPLOYMENT = {'jornada completa': 'full_time', 'full-time': 'full_time', 'media jornada': 'part_time', 'part-time': 'part_time',
+              'contrato por obra': 'contract', 'contract': 'contract', 'temporal': 'contract', 'temporary': 'contract'}
 WORKPLACE = {'en remoto': 'remote', 'remote': 'remote', 'híbrido': 'hybrid', 'hybrid': 'hybrid',
              'presencial': 'onsite', 'on-site': 'onsite'}
 
@@ -524,7 +527,7 @@ def job_cards(html):
 
 
 def job(html, job_id):
-    """One offer from its own page: {id, title, company, location, url, listed_at, description, workplace, salary, apply}. The
+    """One offer from its own page: {id, title, company, location, url, listed_at, description, workplace, salary, employment, apply}. The
     page's apply action carries the job id, the company, whether it is applied to on LinkedIn (isOnsiteApply) and the
     employer's link (given even for an on-site application: kept only for an external one); another action carries the
     title. The description is the expandable text box; the place and the workplace chip are in the header drawn before
@@ -548,11 +551,12 @@ def job(html, job_id):
     description = '\n'.join(line for line in (_plain(part) for part in BREAK.split(body.group(1))) if line) if body else ''
     header = [t for t in (_plain(x) for x in re.findall(r'>([^<>]{2,200})<', html[:body.start()] if body else '')) if t]
     workplace = next((WORKPLACE[t.lower()] for t in reversed(header) if t.lower() in WORKPLACE), '')
+    employment = next((EMPLOYMENT[t.lower()] for t in reversed(header) if t.lower() in EMPLOYMENT), '')
     at = max((i for i, t in enumerate(header) if t == title), default=-1) if title else -1
     place = header[at + 1] if 0 <= at < len(header) - 1 else ''
     salary = next((t for t in header[at + 1:] if len(t) <= 80 and PAY.search(t)), '') if at >= 0 else ''
     onsite = action['isOnsiteApply']
     link = action.get('offsiteApplyUrl') if isinstance(action.get('offsiteApplyUrl'), str) else ''
     return {'id': str(job_id), 'title': title, 'company': action.get('companyName') if isinstance(action.get('companyName'), str) else '',
-            'location': place, 'url': job_url(job_id), 'listed_at': None, 'description': description, 'workplace': workplace, 'salary': salary,
+            'location': place, 'url': job_url(job_id), 'listed_at': None, 'description': description, 'workplace': workplace, 'salary': salary, 'employment': employment,
             'apply': {'kind': 'linkedin' if onsite else 'external', 'url': '' if onsite else link}}

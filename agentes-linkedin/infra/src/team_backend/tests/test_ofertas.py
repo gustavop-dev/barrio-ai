@@ -166,6 +166,12 @@ class PayTests(SimpleTestCase):
             self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', 'remote')[:2], ('apta', ['cualquier_pais']))
         self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'Colombia', 'remote', 'COP 5.000.000/mes')[0], 'apta')  # no goal set
 
+    def test_part_time_or_contract_work_is_extra_income_and_the_floor_does_not_take_it_out(self):
+        with patch.dict(os.environ, GOAL):
+            self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', 'remote', '$1,000/month', 'part_time')[:2],
+                             ('apta', ['cualquier_pais', 'por_horas_o_contrato']))
+            self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', 'remote', '$1,000/month', 'full_time')[0], 'no_apta')
+
     def test_an_offer_that_does_not_say_it_is_remote_is_never_fit(self):
         self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', '')[:2], ('dudosa', ['remoto_sin_confirmar', 'cualquier_pais']))
 

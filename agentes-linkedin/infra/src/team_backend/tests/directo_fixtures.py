@@ -318,7 +318,7 @@ def jobs_page(rows):
         for jid,title,company,place in rows)
     return html(f'<html><head><title>consulta ficticia | Empleos | LinkedIn</title></head><body><main>{cards}</main></body></html>')
 
-def job_page(jid,title='Ingeniera de pruebas',company='Empresa Ficticia',place='País de Prueba',chip='En remoto',onsite=False,salary='',
+def job_page(jid,title='Ingeniera de pruebas',company='Empresa Ficticia',place='País de Prueba',chip='En remoto',onsite=False,salary='',kind='Jornada completa',
              link='https://boards.greenhouse.io/ficticia/jobs/1',body='<p>Primera línea &amp; más.</p><ul><li>Punto uno</li><li>Punto <strong>dos</strong></li></ul>'):
     """One offer's page: the apply action in a script string (escaped quotes), the header and the expandable description."""
     action={'jobId':str(jid),'companyName':company,'isOnsiteApply':onsite,'jobDetailTrackingData':{'trackingId':'c2VndWltaWVudG8='},
@@ -327,6 +327,6 @@ def job_page(jid,title='Ingeniera de pruebas',company='Empresa Ficticia',place='
     script=json.dumps({'a':{'payload':action},'b':{'payload':other}},separators=(',',':')).replace('"','\\"')
     return html(f'<html><head><title>{title} | {company} | LinkedIn</title></head><body><script>self.x.push("{script}")</script>'
                 f'<main><p>{company}</p><p>{title}</p><p><span>{place}</span></p><p>Compartido hace 2 horas</p>{'<span>'+salary+'</span>' if salary else ''}<span>{chip}</span>'
-                f'<span>Jornada completa</span><button aria-label="Guardar"><span>Guardar</span></button><h2>Acerca del empleo</h2>'
+                f'<span>{kind}</span><button aria-label="Guardar"><span>Guardar</span></button><h2>Acerca del empleo</h2>'
                 f'<div><div><span class="x9" tabindex="-1" data-testid="expandable-text-box">{body}</span></div></div>'
                 f'<div id="JobDetails_JobAlertToggle_{jid}"></div></main></body></html>')
