@@ -1,7 +1,7 @@
 """What may leave, decided before anything is sent. The client checks every Request here and the navegador service
 must run the same check before it calls LinkedIn.
 
-Reads: any Voyager GET, the two pages the client reads (a post and the people search), the two server-driven UI
+Reads: any Voyager GET, the four pages the client reads (a post, the people search, the job search and a job), the two server-driven UI
 reads of the search filters and one server-driven UI screen, the analytics export dialog, with its body checked whole
 (only two dates). Writes: only the five the connector makes, each with its payload checked, because the same route or
 sduiid also undoes, withdraws, ignores or unfollows. A write sent as a read, or anything else, is refused."""
@@ -12,7 +12,8 @@ from urllib.parse import parse_qs, urlsplit
 from . import rutas
 from .errores import LinkedInError
 
-PAGES = (re.compile(r'/feed/update/urn:li:activity:\d{1,25}/'), re.compile(r'/search/results/people/\?[^#\s]*'))
+PAGES = (re.compile(r'/feed/update/urn:li:activity:\d{1,25}/'), re.compile(r'/search/results/people/\?[^#\s]*'),
+         re.compile(r'/jobs/search-results/\?[^#\s]*'), re.compile(r'/jobs/view/\d{1,25}/'))
 SDUI_READS = {rutas.FILTER_BAR: 'component', rutas.GEO_TYPEAHEAD: 'server-request'}
 SDUI_WRITES = (rutas.REACT, rutas.FOLLOW, rutas.COMMENT)
 REACTION_TYPES = {f'ReactionType_{kind}' for kind in rutas.REACTIONS.values()}

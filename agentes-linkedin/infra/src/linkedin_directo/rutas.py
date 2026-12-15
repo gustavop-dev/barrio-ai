@@ -305,3 +305,32 @@ def invitation(profile_id, note=''):
 
 def acceptance(invitation_id, secret):
     return {'invitationId': str(invitation_id), 'invitationSharedSecret': secret, 'isGenericInvitation': False}
+
+
+# --- job offers (observed on 2026-12-13, one account, Spanish interface; docs/plan-ofertas-empleo.md) -------------------
+JOB_ID = re.compile(r'\d{1,25}')
+# The job search of 2026 («búsqueda con IA», /jobs/search-results/) has no workplace filter of its own: the old
+# address's f_WT=2 (remote) is redirected to this value of f_SAL. Seen once, on one account: if it rotates, the search
+# still answers and the offers are simply not all remote (the detail read says which are).
+JOBS_REMOTE = 'f_SA_id_225001:272001'
+JOBS_PAGE_SIZE = 25
+
+
+def jobs_page(keywords, geo=None, remote=True, days=1, page=1):
+    """The job search page, asked by the address the old one (/jobs/search/) redirects to: a redirect is never followed
+    by the navegador service. `geo` is a location id (the same typeahead ids as the people search); `days` the «posted
+    in the last» filter; pages are of JOBS_PAGE_SIZE."""
+    query = f'?keywords={quote(keywords)}'
+    if geo:
+        query += f'&geoId={quote(str(geo))}'
+    if days:
+        query += f'&f_TPR=r{int(days) * 86400}'
+    if remote:
+        query += '&f_SAL=' + quote(JOBS_REMOTE, safe='')
+    if int(page) > 1:
+        query += f'&start={(int(page) - 1) * JOBS_PAGE_SIZE}'
+    return '/jobs/search-results/' + query
+
+
+def job_page(job_id):
+    return f'/jobs/view/{job_id}/'

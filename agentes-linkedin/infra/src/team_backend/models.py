@@ -2172,3 +2172,69 @@ class LeadHandoff(models.Model):
     class Meta:
         ordering=['-created_at']
     def __str__(self):return f'{self.source} · {self.contact} · {self.state}'
+
+class JobSearch(models.Model):
+    """One search of job offers a member keeps for her account (docs/plan-ofertas-empleo.md): the words and, optionally,
+    one LinkedIn location (the geo id of the location typeahead and its name, to show it). ofertas.run makes each active
+    one once a day."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    account=models.ForeignKey(ConnectorAccount,on_delete=models.CASCADE,related_name='job_searches')
+    keywords=models.CharField(max_length=200)
+    location_id=models.CharField(max_length=25,blank=True)
+    location_name=models.CharField(max_length=120,blank=True)
+    active=models.BooleanField(default=True)
+    last_run_at=models.DateTimeField(null=True,blank=True)
+    last_found=models.PositiveIntegerField(default=0)
+    created_at=models.DateTimeField(default=timezone.now)
+    class Meta:
+        ordering=['created_at']
+        constraints=[models.UniqueConstraint(fields=['account','keywords','location_id'],name='unique_job_search')]
+    def __str__(self):return f'{self.keywords} ({self.location_name or "sin ubicación"})'
+
+class JobOffer(models.Model):
+    """A job offer a search found on LinkedIn, once per account and LinkedIn job id. The search gives the card (title,
+    company, place); the detail read fills the description and how to apply, and ofertas.screen sets `eligibility` and
+    its `reasons` (labels of fixed rules, never text of the offer). `status` is the member's own: what she did with it."""
+    class Eligibility(models.TextChoices):
+        UNREAD='sin_leer','Sin leer el detalle'
+        FIT='apta','Se puede hacer desde Colombia'
+        UNCLEAR='dudosa','No queda claro'
+        UNFIT='no_apta','No se puede desde Colombia'
+    class Apply(models.TextChoices):
+        UNKNOWN='','Sin saber'
+        LINKEDIN='linkedin','Dentro de LinkedIn'
+        EXTERNAL='externa','En otra web'
+    class Status(models.TextChoices):
+        NEW='nueva','Nueva'
+        SAVED='guardada','Guardada'
+        APPLIED='postulada','Postulada'
+        DISCARDED='descartada','Descartada'
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    account=models.ForeignKey(ConnectorAccount,on_delete=models.CASCADE,related_name='job_offers')
+    external_id=models.CharField(max_length=25)
+    title=models.CharField(max_length=300,blank=True)
+    company=models.CharField(max_length=200,blank=True)
+    location=models.CharField(max_length=200,blank=True)
+    url=models.URLField(max_length=500,blank=True)
+    description=models.TextField(blank=True)
+    workplace=models.CharField(max_length=10,blank=True)  # remote, hybrid, onsite or unknown ('')
+    salary=models.CharField(max_length=100,blank=True)  # the pay line as the offer shows it; '' when it gives none
+    pay_low=models.BigIntegerField(null=True,blank=True)  # that line in COP a month (ofertas.pay); null when unreadable
+    pay_high=models.BigIntegerField(null=True,blank=True)
+    listed_at=models.DateTimeField(null=True,blank=True)
+    apply_kind=models.CharField(max_length=10,choices=Apply.choices,blank=True)
+    apply_url=models.URLField(max_length=1000,blank=True)
+    platform=models.CharField(max_length=20,blank=True)  # of an external application: greenhouse, lever, ashby...
+    language=models.CharField(max_length=2,blank=True)
+    eligibility=models.CharField(max_length=10,choices=Eligibility.choices,default=Eligibility.UNREAD)
+    reasons=models.JSONField(default=list,blank=True)
+    rule=models.CharField(max_length=20,blank=True)
+    found_by=models.JSONField(default=list,blank=True)  # the searches (words · place) that showed it
+    status=models.CharField(max_length=12,choices=Status.choices,default=Status.NEW)
+    first_seen_at=models.DateTimeField(default=timezone.now)
+    detail_read_at=models.DateTimeField(null=True,blank=True)
+    class Meta:
+        ordering=['-first_seen_at']
+        constraints=[models.UniqueConstraint(fields=['account','external_id'],name='unique_job_offer')]
+        indexes=[models.Index(fields=['account','eligibility','status'],name='job_offer_board')]
+    def __str__(self):return f'{self.title} · {self.company}'

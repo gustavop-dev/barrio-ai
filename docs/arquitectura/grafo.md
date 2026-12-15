@@ -2,7 +2,7 @@
 
 <!-- Generado por scripts/grafo/mermaid.py. No editar a mano. -->
 
-Versión `6.19-investigacion-web` · SHA-256 `bf4c4e2bceafca69ef2959f9e9c17095ea2d0fb37d9d8b40038745657c67f974`.
+Versión `6.19-investigacion-web` · SHA-256 `0bd5979d718e2e23a983dda1998ac99b1f89998aff18c171b8ec6add94ab34d7`.
 
 46 nodos (46 activos), 75 aristas y 17 ciclos.
 
@@ -333,6 +333,7 @@ Estado: `active`. Orquestador: `metricas`.
 - `collect_outcomes`: OUTCOMES_EVERY_MINUTES=180 si hay comentarios propios (INT-03) con 72 h o acciones de red (RED-01/02/04) con 7 d sin desenlace; OUTCOMES_ENABLED=false lo apaga.
 - `import_analytics`: Una vez por día UTC desde ANALYTICS_DAILY_AFTER=01:30, últimos ANALYTICS_DAILY_DAYS=14 días y después los rangos exactos de ANALYTICS_DAILY_RANGES=7,14,28,90,365 (una vez al día, para en el primer fallo); solo cuentas «directo» con el servicio navegador configurado.
 - `check_linkedin`: Prueba diaria: una vez por día UTC desde LINKEDIN_CANARY_AFTER=12:00, las 14 lecturas del conector y lo que necesitan 4 escrituras, sin enviarlas (17 llamadas, dentro de los topes del servicio navegador); si no pudo correr, otra vez a la hora, hasta 3 al día; solo cuentas «directo» con el servicio navegador configurado.
+- `search_job_offers`: Ofertas de empleo: una vez por día local desde OFERTAS_HORA=06:00 para una cuenta sin pausa con al menos una búsqueda activa; cada búsqueda una vez y el detalle de las ofertas sin leer, dentro de OFERTAS_READ_CAPS=search=15,detail=40; OFERTAS_ENABLED=false (por defecto) lo apaga.
 
 ```mermaid
 flowchart TD

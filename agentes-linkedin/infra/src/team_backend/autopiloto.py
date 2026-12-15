@@ -422,6 +422,8 @@ def tick(user,now=None):
         except Exception as exc:report['analytics_error']=type(exc).__name__  # analytics never stop the rest of the tick
         try:report['canary']=report.get('canary',0)+_canary(user,account,now)
         except Exception as exc:report['canary_error']=type(exc).__name__  # the canary never stops the rest of the tick
+        try:report['job_offers']=report.get('job_offers',0)+_job_offers(user,account,now)
+        except Exception as exc:report['job_offers_error']=type(exc).__name__  # offers never stop the rest of the tick
         try:report['inbox']=report.get('inbox',0)+_inbox(user,account,now)
         except Exception as exc:report['inbox_error']=type(exc).__name__  # the inbox never stops the rest of the tick
         try:report['replies']=report.get('replies',0)+_replies(user,account,now)
@@ -790,6 +792,17 @@ def _canary(user,account,now):
     day=analitica.utc_today(now)
     _,created=enqueue_operation(user,'check_linkedin',{'account':str(account.id)},
                                 request_id=_job_id('canary',account.id,day,canario.tries(account,now)))
+    return int(created)
+
+def _job_offers(user,account,now):
+    """Job offers (ofertas.py, behind OFERTAS_ENABLED): queue search_job_offers once per local day from OFERTAS_HORA for an
+    account with an active search. One try a day, whatever its end: what a stopped round left waits for tomorrow's."""
+    from . import ofertas
+    if not ofertas.daily_due(account,now) or not operador.within_read_window(now):return 0
+    if _pending('search_job_offers',account=str(account.id)):return 0
+    day,_=operador.period_starts(now)
+    _,created=enqueue_operation(user,'search_job_offers',{'account':str(account.id)},
+                                request_id=_job_id('job_offers',account.id,day.date()))
     return int(created)
 
 def _inbox(user,account,now):

@@ -97,6 +97,8 @@ class DirectoConnector:
     def get_profile(self,user_id):return self._do('get_profile',user_id)
     def search_people(self,keywords,location=None,profile_language=None):return self._do('search_people',keywords,location,profile_language)
     def search_parameters(self,kind,keywords,limit=5):return self._do('search_parameters',kind,keywords,limit)
+    def search_jobs(self,keywords,location=None,remote=True,days=1,page=1):return self._do('search_jobs',keywords,location,remote,days,page)
+    def get_job(self,job_id):return self._do('get_job',job_id)
     def follow_user(self,user_id):return self._do('follow_user',user_id)
     def send_invitation(self,user_id,note=None):return self._do('send_invitation',user_id,note)
     def list_invitations(self,kind,limit=100):return self._do('list_invitations',kind,limit)
