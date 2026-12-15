@@ -2803,7 +2803,7 @@
       "role": "orchestrator",
       "status": "active",
       "binding": "team_backend.postulaciones.prepare",
-      "description": "Postulaciones: solo preparación privada; nunca envía solicitudes.",
+      "description": "Prepara y envía solicitudes sencillas con pasos fijos, memoria confirmada, aprobación y topes; apagado por defecto.",
       "skills": [
         "Postulaciones"
       ],
@@ -2823,7 +2823,8 @@
       ],
       "activity": {
         "job_kinds": [
-          "prepare_job_application"
+          "prepare_job_application",
+          "send_job_application"
         ],
         "event_roles": [
           "postulaciones"
@@ -2857,7 +2858,8 @@
       ],
       "activity": {
         "job_kinds": [
-          "prepare_job_application"
+          "prepare_job_application",
+          "send_job_application"
         ],
         "event_roles": []
       }
@@ -2891,7 +2893,8 @@
       ],
       "activity": {
         "job_kinds": [
-          "prepare_job_application"
+          "prepare_job_application",
+          "send_job_application"
         ],
         "event_roles": []
       }
@@ -2925,7 +2928,8 @@
       ],
       "activity": {
         "job_kinds": [
-          "prepare_job_application"
+          "prepare_job_application",
+          "send_job_application"
         ],
         "event_roles": []
       }
@@ -5434,7 +5438,7 @@
     },
     {
       "id": "postulaciones",
-      "label": "Preparación de postulaciones",
+      "label": "Preparación y envío de postulaciones",
       "status": "active",
       "orchestrator": "postulaciones",
       "participants": [
@@ -5449,6 +5453,12 @@
           "cadence": "Página guardada por comando; se reanuda tras responder en Tu turno (texto o voz). POSTULACIONES_ENABLED=false por defecto.",
           "binding": "team_backend.postulaciones.queue",
           "deduplication": "UUID por postulación, formulario, currículum y versiones de memoria; bloqueo de fila al preparar."
+        },
+        {
+          "kind": "send_job_application",
+          "cadence": "Comando --navegador, preparación lista, respuestas del miembro o aprobación; exige POSTULACIONES_ENVIO_ENABLED.",
+          "binding": "team_backend.postulaciones.send",
+          "deduplication": "UUID por postulación, respuestas, aprobación y memoria; bloqueo por cuenta y registro permanente de intento en navegador."
         }
       ],
       "loops": [],
@@ -5458,8 +5468,8 @@
           "proveedor"
         ],
         "max_depth": 1,
-        "calls": "Una llamada para responder y como máximo otra para verificar cada página; hasta 60 preguntas.",
-        "scope": "Presupuesto global y ledger del proveedor; sin navegador ni envío externo."
+        "calls": "Hasta 20 páginas; respuestas verificadas, controles por id y solo cinco operaciones fijas del navegador.",
+        "scope": "Tope propio de 5 envíos por 24 horas y topes de escritura del navegador; nunca repite un envío incierto."
       },
       "ledger": {
         "status": "existing_records_only",
@@ -5468,10 +5478,11 @@
           "TeamQuestion",
           "Job",
           "AuditEvent",
-          "usage_ledger"
+          "usage_ledger",
+          "Notification"
         ],
         "checkpoint_resume": true,
-        "note": "El formulario y las referencias a preguntas se conservan; la respuesta encola una nueva preparación. No reintenta llamadas inciertas."
+        "note": "Conserva respuestas, aprobación, intento y snapshot de envío. Desconocidos preguntan al miembro; cambios revocan aprobación."
       }
     }
   ],
@@ -5504,7 +5515,8 @@
       "plan_week": "director_editorial",
       "monthly_review": "analista_barrio_resultados",
       "prepare_buyer_draft": "relaciones_comunidad",
-      "prepare_job_application": "postulaciones"
+      "prepare_job_application": "postulaciones",
+      "send_job_application": "postulaciones"
     },
     "stage_roles": {
       "director": [

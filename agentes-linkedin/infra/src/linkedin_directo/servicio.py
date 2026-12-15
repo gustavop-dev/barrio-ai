@@ -77,6 +77,10 @@ class ServiceTransport(Transport):
                 raise LinkedInError(f'Servicio navegador: no abre la cuenta por otra salida a internet en {name}; no salió '
                                     f'nada. {EGRESS_TO_DO.format(self.account)}', kind='egress',
                                     status=response.status_code, since=since)
+            if response.status_code==422:
+                try:shape=response.json().get('code')=='application_shape'
+                except (ValueError,AttributeError):shape=False
+                if shape:kind='unreadable'
             hint = TO_DO.get(response.status_code, '').format(self.account)
             raise LinkedInError(f'Servicio navegador: HTTP {response.status_code} en {name} ({_reason(response)}).'
                                 + (f' {hint}' if hint else ''), kind=kind, status=response.status_code, pause=pause)

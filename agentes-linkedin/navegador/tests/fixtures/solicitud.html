@@ -1,0 +1,26 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Oferta sintética</title>
+<body><main><h1>Engineer · Empresa Ejemplo</h1>
+<div componentkey="job-card-component-ref-decoy"><button onclick="window.decoy=true">Solicitud sencilla</button></div>
+<div id="start"><button onclick="openForm()">Solicitud sencilla</button></div><div id="host"></div></main>
+<script>
+// Synthetic fixture: observed outer shape; summary and confirmation are test contracts, not observed markup.
+let step=1, oldPhone='5550100';
+window.sent=0;window.discarded=0;window.saved=0;window.decoy=false;
+window.data={first:'Ada',last:'Ejemplo',country:'País 1 (+1)',phone:oldPhone,email:'ada@example.test',city:'Ciudad Ejemplo',resume:'cv-otro.pdf',follow:true};
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+function field(id,label,type='text'){return `<label for="${id}">${label}</label><input id="${id}" type="${type}" value="${esc(data[id])}">`;}
+function openForm(){step=1;start.hidden=true;draw();}
+function collect(){document.querySelectorAll('#form input,#form select').forEach(e=>{if(e.type==='radio'){if(e.checked)data.resume=e.getAttribute('aria-label');}else data[e.id]=e.type==='checkbox'?e.checked:e.value;});}
+function next(){collect();if(window.validation){document.querySelector('#errors').innerHTML='<p role="alert">Revisa el teléfono</p>';return;}step++;draw();}
+function draw(){
+ let content=step===1?field('first','First name*')+field('last','Last name*')+`<label for="country">Código del país</label><select id="country"><option>País 1 (+1)</option><option>País 2 (+2)</option></select>`+field('phone','Mobile phone number','tel')+`<label for="email">Email address*</label><select id="email"><option>ada@example.test</option><option>otra@example.test</option></select><p>Location (city)</p><input id="city" aria-label="Location (city)" aria-autocomplete="list" value="${esc(data.city)}" oninput="document.getElementById('choices').hidden=false"><div id="choices" role="listbox" hidden><div role="option" onclick="data.city='Ciudad Ejemplo';city.value=data.city;this.parentElement.hidden=true">Ciudad Ejemplo</div></div>`:
+ step===2?`<fieldset role="radiogroup"><input id="cv1" type="radio" name="resumes" aria-label="cv-ejemplo.pdf" ${data.resume==='cv-ejemplo.pdf'?'checked':''}><input id="cv2" type="radio" name="resumes" aria-label="cv-otro.pdf" ${data.resume==='cv-otro.pdf'?'checked':''}></fieldset><button>Cargar currículum</button>`:
+ `<dl>${Object.entries({first:'First name*',last:'Last name*',country:'Código del país',phone:'Mobile phone number',email:'Email address*',city:'Location (city)',resume:'Resume*'}).map(([k,v])=>`<dt>${v}</dt><dd>${esc(data[k])}</dd>`).join('')}</dl><label for="follow">Sigue a Empresa Ejemplo para conocer sus novedades</label><input id="follow" type="checkbox" ${data.follow?'checked':''}>`;
+ host.innerHTML=`<section id="form"><button aria-label="Descartar" onclick="closeForm()">×</button><div><p componentkey="sduiA11y_screenStart">${step}/3 páginas</p></div><div data-testid="lazy-column"><p>${step===1?'Contact info':step===2?'Resume*':'Revisa tu solicitud'}</p>${content}<div id="errors"></div></div><footer>${step===2?'<button onclick="collect();step--;draw()">Volver</button>':''}<button onclick="${step===3?'submitForm()':'next()'}">${step===1?'Siguiente':step===2?'Revisar':'Enviar solicitud'}</button></footer></section>`;
+ if(window.duplicate){document.querySelector('footer').appendChild(document.querySelector('footer button:last-child').cloneNode(true));}
+ if(window.redirectNext&&step===2)location.href='/checkpoint/';
+}
+function closeForm(){document.querySelector('#form').hidden=true;host.insertAdjacentHTML('beforeend','<section id="confirm"><button onclick="discardForm()">Descartar</button><button onclick="window.saved++;host.innerHTML=\'\'">Guardar</button></section>');}
+function discardForm(){window.discarded++;host.innerHTML='';start.hidden=false;}
+function submitForm(){collect();window.sent++;host.innerHTML=window.noConfirmation?'<p>No sabemos qué pasó</p>':'<p>Solicitud enviada</p>';}
+</script></body></html>

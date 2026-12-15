@@ -14,6 +14,7 @@ class Question:
     options:list[str]=field(default_factory=list)
     required:bool=False
     prefilled:object=None
+    native_type:str=''
 
 @dataclass
 class FormPage:
@@ -41,7 +42,7 @@ class FormPage:
             if not isinstance(options,list) or len(options)>300 or any(not isinstance(x,str) or len(x)>500 for x in options):
                 raise ValueError('Opciones inválidas.')
             if q['kind'] in ('select','radio') and not options:raise ValueError('Pregunta sin opciones.')
-            seen.add(q['id']);questions.append(Question(q['id'],q['text'],q['kind'],options,bool(q.get('required')),q.get('prefilled')))
+            seen.add(q['id']);questions.append(Question(q['id'],q['text'],q['kind'],options,bool(q.get('required')),q.get('prefilled'),str(q.get('native_type',''))[:20]))
         return cls(questions,str(data.get('title',''))[:300],data.get('page'),data.get('total'),
                    [str(x)[:100] for x in data.get('buttons',[])][:30],str(data.get('screenshot',''))[:500])
 
@@ -94,9 +95,13 @@ def read_form(html,screenshot=''):
         if ids:return ' '.join(by_id[i].text() for i in ids if i in by_id)
         if n.attrs.get('aria-label'):return n.attrs['aria-label'].strip()
         attached=[x.text() for x in nodes if x.tag=='label' and x.attrs.get('for') and x.attrs['for']==n.attrs.get('id')]
-        if attached:return ' '.join(attached)
+        if ' '.join(attached).strip():return ' '.join(attached)
         parent=n.ancestor(lambda p:p.tag=='label')
         if parent:return parent.text()
+        # Observed 2026-12-15: saved-résumé radios and the follow-company checkbox are unnamed inputs; the name is the
+        # aria-label of their wrapper.
+        named=n.ancestor(lambda p:p.attrs.get('aria-label')) if n.attrs.get('type') in ('radio','checkbox') else None
+        if named:return named.attrs['aria-label'].strip()
         # Observed 2026-12-15: the city typeahead has no <label>; its question is the first paragraph of its field box.
         box=n.ancestor(lambda p:p.attrs.get('componentkey','').startswith('easyApplyFieldFocus'))
         named=next((c.text() for c in box.walk() if c.tag in ('p','legend','label') and c.text()),'') if box else ''
@@ -138,7 +143,7 @@ def read_form(html,screenshot=''):
         elif kind=='checkbox':prefilled='checked' in n.attrs
         elif kind=='file':prefilled=None
         if not text:raise ValueError('Control sin etiqueta; requiere revisión del formulario.')
-        questions.append(Question(qid,text,kind,options,required(n,text),prefilled))
+        questions.append(Question(qid,text,kind,options,required(n,text),prefilled,n.attrs.get('type','')))
     headings=[n.text() for n in nodes if n.tag in ('h1','h2','h3')]
     buttons=[label(n) or n.text() for n in nodes if n.tag=='button']
     if any(re.search(r'cargar curr[ií]culum|upload resume',b,re.I) for b in buttons) and not any(q.kind=='file' for q in questions):

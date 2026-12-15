@@ -178,7 +178,7 @@ ROLES=['postulaciones','posicionamiento','perfil','investigador_referentes','inv
        'copywriter_b','editor_visual','lector_comprador','lector_recomendador','lector_divulgador','lector_lider','lector_par',
        'editor_verificador','relaciones_comunidad','conversaciones_inbox','operador_cuenta']
 # Real work behind each implemented role. Roles without work here are contracts in design.
-JOB_ROLES={'prepare_job_application':'postulaciones','prepare_profile_assets':'perfil','prepare_profile':'perfil','review_referents':'investigador_lider','advance_experiments':'investigador_lider','observe':'investigador_referentes','propose_comment':'relaciones_comunidad',
+JOB_ROLES={'send_job_application':'postulaciones','prepare_job_application':'postulaciones','prepare_profile_assets':'perfil','prepare_profile':'perfil','review_referents':'investigador_lider','advance_experiments':'investigador_lider','observe':'investigador_referentes','propose_comment':'relaciones_comunidad',
            'read_own_comments':'relaciones_comunidad','propose_reply':'relaciones_comunidad','prepare_buyer_draft':'relaciones_comunidad',
            'execute_action':'operador_cuenta','reconcile_action':'operador_cuenta',
            'discover_network':'investigador_referentes','classify_contacts':'investigador_referentes',
@@ -191,7 +191,7 @@ JOB_ROLES={'prepare_job_application':'postulaciones','prepare_profile_assets':'p
            'weekly_summary':'analista_barrio_resultados','read_inbox':'conversaciones_inbox',
            'community_study':'analista_barrio_resultados','plan_week':'director_editorial',
            'monthly_review':'analista_barrio_resultados'}
-DESCRIPTIONS={'prepare_job_application':'Preparando respuestas de tu postulación','prepare_profile_assets':'Preparando tus fotos y banner','prepare_profile':'Preparando tu propuesta de perfil','review_referents':'Revisando referentes del mes','advance_experiments':'Midiendo el experimento de referentes','observe':'Leyendo publicaciones de referentes','propose_comment':'Redactando un comentario',
+DESCRIPTIONS={'send_job_application':'Preparando y enviando tu solicitud sencilla','prepare_job_application':'Preparando respuestas de tu postulación','prepare_profile_assets':'Preparando tus fotos y banner','prepare_profile':'Preparando tu propuesta de perfil','review_referents':'Revisando referentes del mes','advance_experiments':'Midiendo el experimento de referentes','observe':'Leyendo publicaciones de referentes','propose_comment':'Redactando un comentario',
               'read_own_comments':'Leyendo los comentarios de tus posts','propose_reply':'Redactando una respuesta en tu post',
               'prepare_buyer_draft':'Preparando un primer mensaje o una nota para un posible cliente',
               'execute_action':'Ejecutando una acción aprobada','reconcile_action':'Conciliando una acción',

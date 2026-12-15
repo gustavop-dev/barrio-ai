@@ -260,7 +260,8 @@ class GuardTests(ServiceCase):
     def test_every_allowed_write_has_its_kind(self):
         from linkedin_directo.transporte import Request
         from navegador.cuenta import write_kind
-        writes = {'comment': Request('POST', rutas.sdui(rutas.COMMENT), 'sdui', {}, True),
+        writes = {'applications': Request('POST','/jobs/view/100/','application',{'action':'submit','session':'a'*32},True,'application_submit'),
+                  'comment': Request('POST', rutas.sdui(rutas.COMMENT), 'sdui', {}, True),
                   'reaction': Request('POST', rutas.sdui(rutas.REACT), 'sdui', {}, True),
                   'follow': Request('POST', rutas.sdui(rutas.FOLLOW), 'sdui', {}, True),
                   'invitation': Request('POST', rutas.voyager(rutas.INVITE), 'voyager', {}, True),

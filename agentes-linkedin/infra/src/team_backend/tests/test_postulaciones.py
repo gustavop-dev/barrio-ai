@@ -61,7 +61,7 @@ class EmploymentBase(OperatorBase):
     def setUp(self):
         super().setUp()
         self.grant(self.gustavo,'confirm_memory')
-        env=patch.dict(os.environ,{'POSTULACIONES_ENABLED':'true','POSTULACIONES_CUENTAS':'','OFERTAS_DIAS_VIGENTES':'3'})
+        env=patch.dict(os.environ,{'POSTULACIONES_ENABLED':'true','POSTULACIONES_ENVIO_ENABLED':'false','POSTULACIONES_CUENTAS':'','OFERTAS_DIAS_VIGENTES':'3'})
         env.start();self.addCleanup(env.stop)
         clock=patch('django.utils.timezone.now',return_value=NOW);clock.start();self.addCleanup(clock.stop)
         self.media=tempfile.TemporaryDirectory();self.addCleanup(self.media.cleanup)

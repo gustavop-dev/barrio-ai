@@ -36,6 +36,7 @@ INBOX_KINDS={
 }
 # Notificaciones kinds: (calendar layer, push by default, label in Ajustes).
 FEED_KINDS={
+    'job_application_sent':('tuyo',True,'Postulación enviada'),
     'profile_reviewed':('tuyo',False,'Revisión de perfil sin cambios'),
     'referents_review':('conversaciones',True,'Revisión mensual y experimentos de referentes'),
     'capture_scheduled':('publicaciones',True,'Fecha de una idea tuya'),

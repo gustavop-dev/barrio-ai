@@ -342,6 +342,72 @@ class FakeConnector:
         if not job:raise ConnectorError('Simulado: oferta no encontrada.',status=404,kind='provider/resource_not_found')
         return dict(job,apply=dict(job['apply']))
 
+    def seed_application(self,job_id,pages=None):
+        from . import solicitudes_fake
+        self.state.setdefault('application_pages',{})[str(job_id)]=pages or solicitudes_fake.pages()
+
+    def application_open(self,job_id):
+        import copy
+        from . import solicitudes_fake
+        from .formularios_empleo import FormPage
+        self._fail()
+        if self.state.get('application'):raise ConnectorError('Ya hay una solicitud abierta.')
+        if str(job_id) in self.state.get('application_attempts',[]):raise ConnectorError('Esta oferta ya tuvo un envío; no se repite.')
+        pages=self.state.get('application_pages',{}).get(str(job_id),solicitudes_fake.pages())
+        pages=[FormPage.from_payload(p) if isinstance(p,dict) else copy.deepcopy(p) for p in pages]
+        token=uuid.uuid4().hex
+        for page in pages:
+            for q in page.questions:q.id=token[:8]+'-'+q.id
+        self.state['application']={'job_id':str(job_id),'session':token,'pages':pages,'index':0}
+        self.state.setdefault('application_calls',[]).append('open')
+        return self._application_result()
+
+    def _application(self,job_id,session):
+        app=self.state.get('application')
+        if not app or app['job_id']!=str(job_id) or app['session']!=session:raise ConnectorError('Sesión de solicitud inválida.')
+        return app
+
+    def _application_result(self):
+        from .solicitudes_fake import render
+        return {'session':self.state['application']['session'],'html':render(self.state['application']),'errors':[]}
+
+    def application_fill(self,job_id,session,values):
+        self._fail();app=self._application(job_id,session)
+        questions={q.id:q for q in app['pages'][app['index']].questions}
+        for key,value in values.items():
+            if key not in questions:raise ConnectorError('Control de otra página.')
+            q=questions[key]
+            if q.kind in ('select','radio') and value not in q.options:raise ConnectorError('Opción desconocida.')
+            if q.kind=='file':raise ConnectorError('No se cargan archivos en esta fase.')
+            q.prefilled=value
+        self.state.setdefault('application_calls',[]).append(('fill',dict(values)))
+        return self._application_result()
+
+    def application_advance(self,job_id,session):
+        self._fail();app=self._application(job_id,session)
+        if app['index']>=len(app['pages'])-1:raise ConnectorError('Ya está en revisión.')
+        if self.state.get('application_errors'):return dict(self._application_result(),errors=self.state['application_errors'])
+        app['index']+=1;self.state.setdefault('application_calls',[]).append('advance')
+        return self._application_result()
+
+    def application_submit(self,job_id,session):
+        from .respuestas_empleo import follow_company
+        app=self._application(job_id,session)
+        if app['index']!=len(app['pages'])-1:raise ConnectorError('Falta revisar la solicitud.')
+        follow=[q for q in app['pages'][-1].questions if follow_company(q)]
+        if len(follow)!=1 or follow[0].prefilled is not False:raise ConnectorError('La casilla de seguir debe estar desmarcada.')
+        mode=self._fail()
+        self.state.setdefault('application_attempts',[]).append(str(job_id))
+        self.state.setdefault('application_calls',[]).append('submit');self.state['writes']+=1
+        self.state['application']=None
+        if mode in ('uncertain_applied','uncertain_not_applied'):raise ConnectorUncertain('Envío incierto; no se repite.')
+        return {'session':session,'confirmation':'Solicitud enviada'}
+
+    def application_discard(self,job_id,session):
+        self._application(job_id,session)
+        self.state['application']=None;self.state.setdefault('application_calls',[]).append('discard')
+        return {'session':session,'discarded':True}
+
     def follow_user(self,user_id):
         mode=self._fail();self.get_profile(user_id)
         if mode!='uncertain_not_applied':self.state['network'][user_id]['is_following']=True;self.state['writes']+=1

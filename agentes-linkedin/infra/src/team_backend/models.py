@@ -2256,7 +2256,7 @@ class Resume(models.Model):
     class Meta:ordering=['-created_at']
 
 class JobApplication(models.Model):
-    """One local application per account and offer. Approval never sends a form (phase 3)."""
+    """One local application per account and offer. Fixed execution records the attempt before submit; uncertain writes never repeat."""
     class State(models.TextChoices):
         PREPARING='preparando','Preparando'
         WAITING='esperando_miembro','Esperando tu respuesta'
@@ -2282,6 +2282,8 @@ class JobApplication(models.Model):
     updated_at=models.DateTimeField(auto_now=True)
     approved_at=models.DateTimeField(null=True,blank=True)
     sent_at=models.DateTimeField(null=True,blank=True)
+    submit_attempted_at=models.DateTimeField(null=True,blank=True,db_index=True)
+    sent_snapshot=models.JSONField(default=dict,blank=True)
     class Meta:
         ordering=['-updated_at']
         constraints=[models.UniqueConstraint(fields=['account','offer'],name='unique_application_per_offer')]

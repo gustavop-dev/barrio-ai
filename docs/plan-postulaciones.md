@@ -87,14 +87,45 @@ Lista cuando: sobre los formularios guardados no inventa ninguna respuesta y pre
 
 ### Fase 3: solicitud sencilla en LinkedIn
 
+**Construida; NO verificada contra el sitio real.** No se ha enviado ninguna solicitud real con este ejecutor.
+`POSTULACIONES_ENVIO_ENABLED=false` se suma a `POSTULACIONES_ENABLED`; ambos deben estar activos para la cuenta.
+
+- `send_job_application` abre, lee, verifica, llena y avanza hasta la revisión. Sin aprobación descarta el formulario
+  (sin borrador), conserva respuestas y deja `lista`. Aprobar encola una ejecución que abre y llena otra vez.
+- Cinco operaciones fijas compartidas por FakeConnector, DirectoConnector y Cliente: `application_open(job_id)`,
+  `application_fill(job_id, session, values)`, `application_advance(job_id, session)`,
+  `application_submit(job_id, session)` y `application_discard(job_id, session)`. El servicio aplica su propia lista
+  permitida, exclusión por cuenta, pausas, paradas y registros; nunca recibe scripts, selectores o rutas de upload.
+- El navegador devuelve solo el subárbol del formulario y sus valores actuales. Excluye los botones de tarjetas de
+  ofertas similares; comprueba el progreso, título y botones de cada página. Identificadores de controles se usan solo
+  durante la apertura actual. Una forma inesperada termina la sesión e intenta descartar; si no puede, detiene la cuenta.
+- El backend exige teléfono confirmado en `empleo.telefono`, currículum guardado con el nombre exacto del `Resume`,
+  oferta vista por primera vez hace como máximo 3 días y elegibilidad distinta de `no_apta`. Desmarca seguir a la empresa.
+  Una pregunta desconocida descarta y abre «Tu turno»; una pregunta nueva tras aprobar revoca esa aprobación.
+- `POSTULACIONES_TOPE_DIARIO=5` limita el backend por cuenta en 24 horas móviles, incluidos envíos manuales e intentos
+  inciertos. `NAVEGADOR_POSTULACIONES_DIA=5` limita el servicio, además de sus topes generales de escritura.
+  El servicio cuenta justo antes del clic de envío y guarda una marca permanente por oferta. Ni reinicios ni la poda
+  de registros de escritura permiten repetir el intento. El backend conserva intento, snapshot y confirmación.
+- `POSTULACIONES_SIN_APROBACION=true` omite únicamente la aprobación durante esa ejecución; conserva todas las reglas
+  de datos, vigencia, revisión, topes y duplicados. Envío confirmado: `enviada`, fecha, snapshot y notificación al miembro.
+
+Pendiente de observar: preguntas propias de empleadores, mensajes de validación, estructura del resumen y confirmación
+posterior al envío. Las pruebas locales usan listas de definición (`dt`/`dd`) para demostrar igualdad exacta de
+etiquetas/respuestas en el resumen, `role=alert`/`aria-invalid` para errores, opciones ARIA dentro del formulario en el typeahead y el texto
+exacto «Solicitud enviada» para confirmar. **No se afirma que LinkedIn use esas formas**: un resumen distinto detiene
+antes de enviar; una confirmación distinta deja resultado incierto y bloquea un segundo intento. No se cargan archivos.
+La revisión del servicio vuelve a comparar el HTML con la última lectura antes del clic, incluida la casilla de seguir.
+
+
 - Observar formularios con preguntas propias (texto, número, lista, sí o no, casillas) y sus mensajes de error.
-- Ejecutor en el servicio navegador con tres acciones y su lista permitida; se detiene ante cualquier paso desconocido.
+- Ejecutor en el servicio navegador con cinco operaciones fijas y su lista permitida; se detiene ante cualquier paso desconocido.
 - Corrige el teléfono prellenado, elige el currículum, desmarca seguir a la empresa.
 - Antes de enviar muestra el resumen y espera la aprobación del miembro.
 - Tope diario propio (5 al inicio), separación entre envíos y parada de la cuenta ante cualquier señal de LinkedIn.
 - Nunca postula a una oferta de más de 3 días, no apta, o ya postulada.
 
-Lista cuando: 20 solicitudes aprobadas se envían sin error ni parada de la cuenta.
+Aceptación real pendiente: 20 solicitudes aprobadas enviadas sin error ni parada de la cuenta.
+Las pruebas y límites de la verificación local están en [verificacion-postulaciones-envio.md](verificacion-postulaciones-envio.md).
 
 ### Fase 4: PWA propia
 

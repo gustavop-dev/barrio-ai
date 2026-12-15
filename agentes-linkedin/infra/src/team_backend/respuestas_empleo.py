@@ -37,7 +37,7 @@ def normalized(value):
 
 
 def follow_company(q):
-    return q.kind=='checkbox' and bool(re.search(r'\b(?:follow|seguir|siguiendo)\b',normalized(q.text)))
+    return q.kind=='checkbox' and bool(re.search(r'\b(?:follow|seguir|siguiendo|sigue)\b',normalized(q.text)))
 
 
 def question_key(q):

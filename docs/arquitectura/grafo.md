@@ -2,7 +2,7 @@
 
 <!-- Generado por scripts/grafo/mermaid.py. No editar a mano. -->
 
-Versión `6.19-investigacion-web` · SHA-256 `919b42d7172f331f9202db48d43909c047657e247fdd482103459a1229739e15`.
+Versión `6.19-investigacion-web` · SHA-256 `ae79a6f384ea9e8780281461ed60729ed46747cc45b0aa38b735b0ef2e392e34`.
 
 50 nodos (50 activos), 78 aristas y 18 ciclos.
 
@@ -636,11 +636,12 @@ flowchart TD
   perfil -->|"perfil_reparar_explicacion · call · ≤1"| ciclo_perfil
 ```
 
-## Preparación de postulaciones
+## Preparación y envío de postulaciones
 
 Estado: `active`. Orquestador: `postulaciones`.
 
 - `prepare_job_application`: Página guardada por comando; se reanuda tras responder en Tu turno (texto o voz). POSTULACIONES_ENABLED=false por defecto.
+- `send_job_application`: Comando --navegador, preparación lista, respuestas del miembro o aprobación; exige POSTULACIONES_ENVIO_ENABLED.
 
 ```mermaid
 flowchart TD

@@ -4,7 +4,8 @@ must run the same check before it calls LinkedIn.
 Reads: any Voyager GET, the four pages the client reads (a post, the people search, the job search and a job), the two server-driven UI
 reads of the search filters and one server-driven UI screen, the analytics export dialog, with its body checked whole
 (only two dates). Writes: only the five the connector makes, each with its payload checked, because the same route or
-sduiid also undoes, withdraws, ignores or unfollows. A write sent as a read, or anything else, is refused."""
+sduiid also undoes, withdraws, ignores or unfollows. A write sent as a read, or anything else, is refused.
+Application requests are service-local DOM steps on one job path: five operations, submit marked as a write."""
 import re
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
@@ -32,9 +33,11 @@ def refuse(why):
 
 def check(request):
     """Raise LinkedInError(kind='refused') for anything outside the list."""
-    if request.kind not in ('voyager', 'sdui', 'page') or not request.path.startswith('/') \
+    if request.kind not in ('voyager', 'sdui', 'page', 'application') or not request.path.startswith('/') \
             or request.path.startswith('//') or any(c in request.path for c in '\r\n '):
         refuse('petición mal formada')
+    if request.kind == 'application':
+        return application(request)
     if request.kind == 'page':
         if request.method != 'GET' or request.write or request.body is not None \
                 or not any(p.fullmatch(request.path) for p in PAGES):
@@ -146,3 +149,24 @@ def acceptance(invitation_id, body):
             or body['invitationId'] != invitation_id or body['isGenericInvitation'] is not False \
             or not isinstance(body['invitationSharedSecret'], str) or not body['invitationSharedSecret']:
         refuse('aceptación fuera de la lista')
+
+
+def application(request):
+    """Service-local fixed DOM operations, never a fetch route or caller-supplied selector/script."""
+    body=request.body
+    if request.method!='POST' or not re.fullmatch(r'/jobs/view/\d{1,25}/',request.path) or not isinstance(body,dict):
+        refuse('solicitud fuera de la lista')
+    action=body.get('action')
+    if action not in ('open','fill','advance','submit','discard') or request.operation!='application_'+action:
+        refuse('paso de solicitud fuera de la lista')
+    keys={'action'} if action=='open' else {'action','session','values'} if action=='fill' else {'action','session'}
+    if set(body)!=keys or request.write!=(action=='submit'):
+        refuse('paso de solicitud mal marcado')
+    if action!='open' and (not isinstance(body['session'],str) or not re.fullmatch(r'[0-9a-f]{32}',body['session'])):
+        refuse('sesión de solicitud inválida')
+    if action=='fill':
+        values=body['values']
+        if not isinstance(values,dict) or len(values)>60 or any(
+            not isinstance(k,str) or not 0<len(k)<=200 or not isinstance(v,(str,bool)) or
+            isinstance(v,str) and len(v)>2000 for k,v in values.items()):
+            refuse('valores de solicitud inválidos')

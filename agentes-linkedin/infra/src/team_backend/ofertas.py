@@ -17,7 +17,7 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timezone as utc_zone
+from datetime import datetime, timedelta, timezone as utc_zone
 from urllib.parse import urlsplit
 
 from django.db import transaction
@@ -181,6 +181,9 @@ class ReadCapReached(Exception):
     pass
 
 
+AI_TITLE = re.compile(r'\b(ai|a\.i\.|ia|llm|genai|gen ai|generative|agentic|agents?|machine learning|ml|nlp|rag|forward deployed)\b', re.I)
+
+
 def enabled():
     """OFERTAS_ENABLED=true turns the search of job offers on; off (the default) nothing here reads LinkedIn."""
     return os.environ.get('OFERTAS_ENABLED', 'false').strip().lower() in ON
@@ -336,7 +339,11 @@ def run(account, connector=None, now=None):
             result['busquedas'] += 1
             result['nuevas'] += found
         pending = JobOffer.objects.filter(account=account, detail_read_at__isnull=True, status=JobOffer.Status.NEW)
-        for offer in pending.order_by('-first_seen_at'):
+        # The detail cap is far below what the searches find, so what is read first matters: titles about AI before the
+        # rest, then the order the searches ran in (the first search added is the member's first choice). An offer first
+        # seen more than three days ago is too old to apply to and is not read at all.
+        fresh = pending.filter(first_seen_at__gte=(now or timezone.now()) - timedelta(days=3))
+        for offer in sorted(fresh.order_by('first_seen_at', 'pk'), key=lambda o: not AI_TITLE.search(o.title)):
             _read(account, 'detail')
             _store_detail(offer, connector.get_job(offer.external_id))
             result['leidas'] += 1

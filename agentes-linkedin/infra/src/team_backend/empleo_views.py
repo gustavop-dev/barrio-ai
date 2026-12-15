@@ -31,9 +31,13 @@ def resume_payload(r):
 def application_payload(a):
     return {'id':str(a.pk),'cuenta':str(a.account_id),'oferta':offer_payload(a.offer),'estado':a.state,'canal':a.channel,
             'curriculum':resume_payload(a.resume) if a.resume_id else None,
-            'respuestas':[{'pregunta':x['question'],'respuesta':x['answer'],'fuente':x['source'],'certeza':x['certainty']} for x in a.answers],
+            'respuestas':[{'pregunta':x['question'],'texto':x.get('text',''),'tipo':x.get('kind',''),
+                           'respuesta':x['answer'],'fuente':x['source'],'certeza':x['certainty']} for x in a.answers],
             'preguntas_pendientes':a.pending_questions,'motivo_parada':a.stop_reason,'creada_en':a.created_at,
-            'actualizada_en':a.updated_at,'aprobada_en':a.approved_at,'enviada_en':a.sent_at}
+            'actualizada_en':a.updated_at,'aprobada_en':a.approved_at,'enviada_en':a.sent_at,
+            'intento_envio_en':a.submit_attempted_at,
+            'envio':{k:v for k,v in a.sent_snapshot.items() if k!='curriculum'} | (
+                {'curriculum':{k:v for k,v in a.sent_snapshot['curriculum'].items() if k!='archivo'}} if a.sent_snapshot.get('curriculum') else {})}
 
 
 def interview_payload(i):

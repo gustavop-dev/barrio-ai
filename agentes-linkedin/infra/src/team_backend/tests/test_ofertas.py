@@ -4,12 +4,13 @@ a connector error does. Synthetic offers only; no LinkedIn and no paid provider.
 import io
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 
 from team_backend import alertas_slack, autopiloto, ofertas, operador, red
 from team_backend.connectors import ConnectorError, FakeConnector
@@ -106,8 +107,7 @@ class ReviewerTests(TestCase):
         self.round(self.answer('apta', ['abierta_a_latinoamerica']))
         offer = JobOffer.objects.get(external_id='301')
         self.assertEqual((offer.eligibility, offer.reasons, offer.rule), ('apta', ['abierta_a_latinoamerica'], 'ofertas-v1+revisor'))
-        sent, kwargs = self.calls[0]
-        self.assertEqual(sent['oferta']['descripcion'], PLAIN)
+        sent, kwargs = next(c for c in self.calls if c[0]['oferta']['descripcion'] == PLAIN)
         self.assertEqual((kwargs['purpose'], kwargs['model']), ('job-offer-review', 'claude-haiku-5-5'))
 
     def test_the_model_takes_out_an_offer_the_rules_passed(self):
@@ -196,6 +196,15 @@ class RunTests(TestCase):
             self.assertEqual(ofertas.run(self.account)['estado'], 'apagado')
         self.assertNotIn('job_search_calls', self.fake.state)
         self.assertFalse(JobOffer.objects.exists())
+
+    def test_ai_titles_are_read_first_and_old_offers_are_not_read(self):
+        self.fake.seed_job('104', 'Senior AI Engineer', description=ANYWHERE, search='backend engineer')
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=15,detail=1'}):
+            self.assertEqual(ofertas.run(self.account)['estado'], 'tope')
+        self.assertEqual(list(JobOffer.objects.filter(detail_read_at__isnull=False).values_list('external_id', flat=True)), ['104'])
+        JobOffer.objects.filter(detail_read_at__isnull=True).update(first_seen_at=timezone.now() - timedelta(days=4))
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=15,detail=40'}):
+            self.assertEqual(ofertas.run(self.account)['leidas'], 0)
 
     def test_a_round_stores_reads_and_screens(self):
         result = ofertas.run(self.account)

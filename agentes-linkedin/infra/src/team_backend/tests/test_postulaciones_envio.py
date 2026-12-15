@@ -1,0 +1,241 @@
+"""Phase 3 rules against seedable FakeConnector. Synthetic facts; no browser or paid providers."""
+import inspect
+import json
+import os
+from datetime import timedelta
+from unittest.mock import patch
+from django.test import SimpleTestCase
+from team_backend import hechos, jobs, postulaciones, preguntas, respuestas_empleo
+from team_backend.connectors import FakeConnector, ConnectorError, ConnectorUncertain
+from team_backend.connectors_directo import DirectoConnector
+from team_backend.formularios_empleo import FormPage, Question, read_form
+from team_backend.models import Job, JobApplication, Notification, Resume, TeamQuestion
+from team_backend.solicitudes_fake import pages
+from team_backend.tests.test_postulaciones import EmploymentBase, NOW
+from linkedin_directo import Cliente, Request, Answer, LinkedInError, permitidas
+
+
+class ApplicationProtocolTests(SimpleTestCase):
+    def test_connector_signatures_and_client_allowlist(self):
+        class Transport:
+            def __init__(self):self.requests=[]
+            def send(self,request):
+                permitidas.check(request);self.requests.append(request)
+                return Answer(200,json.dumps({'session':'a'*32,'html':'form','confirmation':'Solicitud enviada'}),'application/json')
+        transport=Transport();client=Cliente(transport)
+        for action,args in [('open',('100',)),('fill',('100','a'*32,{'phone':'5550199','follow':False})),
+                            ('advance',('100','a'*32)),('submit',('100','a'*32)),('discard',('100','a'*32))]:
+            name='application_'+action
+            self.assertEqual(inspect.signature(getattr(FakeConnector,name)),inspect.signature(getattr(DirectoConnector,name)))
+            self.assertEqual(inspect.signature(getattr(Cliente,name)),inspect.signature(getattr(DirectoConnector,name)))
+            getattr(client,name)(*args)
+        self.assertEqual([r.write for r in transport.requests],[False,False,False,True,False])
+        for change in ({'write':False},{'path':'/jobs/view/100/?redirect=bad'},{'body':{'action':'submit','session':'a'*32,'script':'bad'}}):
+            with self.assertRaises(LinkedInError):permitidas.check(Request(**{**transport.requests[3].__dict__,**change}))
+
+    def test_review_requires_exact_label_value_pairs_and_no_extra_questions(self):
+        bank={'phone':{'text':'Mobile phone number','answer':'5550199','kind':'text','source':'empleo.telefono'}}
+        self.assertTrue(postulaciones._review_matches('<dl><dt>Mobile phone number</dt><dd>5550199</dd></dl>',bank))
+        for html in ('<p>Mobile phone number 5550199</p>',
+                     '<dl><dt>Mobile phone number</dt><dd>5550100</dd></dl>',
+                     '<dl><dt>Other phone</dt><dd>5550199</dd></dl>',
+                     '<dl><dt>Mobile phone number</dt><dd>5550199</dd><dt>Question</dt><dd>Yes</dd></dl>'):
+            self.assertFalse(postulaciones._review_matches(html,bank))
+
+    def test_default_off_even_with_preparation_enabled(self):
+        with patch.dict(os.environ,{'POSTULACIONES_ENABLED':'true','POSTULACIONES_ENVIO_ENABLED':'false'}):
+            self.assertFalse(postulaciones.sending_enabled())
+        with patch.dict(os.environ,{'POSTULACIONES_ENABLED':'false','POSTULACIONES_ENVIO_ENABLED':'true'}):
+            self.assertFalse(postulaciones.sending_enabled())
+
+    def test_fake_rotates_ids_replaces_old_phone_and_remembers_attempt(self):
+        with patch.dict(os.environ,{'OPERATOR_ALLOW_FAKE':'true'}):
+            FakeConnector.reset();fake=FakeConnector('application-protocol');fake.seed_application('100')
+            first=fake.application_open('100');q=read_form(first['html']).questions[0]
+            new=fake.application_fill('100',first['session'],{q.id:'5550199'})
+            self.assertEqual(read_form(new['html']).questions[0].prefilled,'5550199')
+            fake.application_discard('100',first['session'])
+            second=fake.application_open('100');self.assertNotEqual(q.id,read_form(second['html']).questions[0].id)
+            fake.application_discard('100',second['session']);FakeConnector.reset()
+
+
+class ApplicationSendTests(EmploymentBase):
+    def setUp(self):
+        super().setUp()
+        env=patch.dict(os.environ,{'POSTULACIONES_ENVIO_ENABLED':'true','POSTULACIONES_SIN_APROBACION':'false',
+                                   'POSTULACIONES_TOPE_DIARIO':'5'})
+        env.start();self.addCleanup(env.stop)
+        self.resume=Resume.objects.create(account=self.account,member=self.member,file='synthetic.pdf',name='cv-ejemplo.pdf')
+        self.app=JobApplication.objects.create(account=self.account,offer=self.offer,resume=self.resume)
+        self.phone()
+        self.fake.seed_application(self.offer.external_id)
+    def phone(self,value='5550199'):
+        hechos.set_fact(self.member,'empleo.telefono',{'texto':value},'user:test','Synthetic confirmed phone')
+    def send(self):
+        result=postulaciones.send(self.app,user=self.gustavo,connector=self.fake)
+        self.app.refresh_from_db();return result
+    def approve(self):
+        result=self.post(f'postulaciones/{self.app.pk}/decision',{'decision':'aprobar'})
+        self.assertEqual(result.status_code,200,result.content);self.app.refresh_from_db()
+    def assert_not_sent(self):
+        self.assertIsNone(self.app.sent_at);self.assertNotIn('submit',self.fake.state.get('application_calls',[]))
+        self.assertTrue(self.app.stop_reason)
+    def test_prepare_discard_approve_enqueues_and_sends_once_with_snapshot_notification(self):
+        self.assertEqual(self.send(),'lista');self.assert_not_sent()
+        self.assertEqual(self.fake.state['application_calls'][-1],'discard')
+        before=list(self.app.answers);self.approve()
+        job=Job.objects.get(kind='send_job_application');jobs.process_one(self.worker)
+        self.app.refresh_from_db();job.refresh_from_db()
+        self.assertEqual((job.state,self.app.state),('complete','enviada'),job.error)
+        self.assertEqual((self.app.sent_at,self.app.submit_attempted_at),(NOW,NOW))
+        self.assertEqual(self.app.sent_snapshot['curriculum']['nombre'],self.resume.name)
+        self.assertEqual([(r['text'],r['answer']) for r in before],[(r['text'],r['answer']) for r in self.app.sent_snapshot['respuestas']])
+        self.assertTrue(Notification.objects.filter(member=self.member,kind='job_application_sent').exists())
+        self.send();self.assertEqual(self.fake.state['application_calls'].count('submit'),1)
+    def test_opt_out_for_this_run_still_requires_verified_review(self):
+        with patch.dict(os.environ,{'POSTULACIONES_SIN_APROBACION':'true'}):self.assertEqual(self.send(),'enviada')
+        self.assertIsNone(self.app.approved_at)
+    def test_hard_rules_stop_before_open(self):
+        cases=[('old',{'first_seen_at':NOW-timedelta(days=3,seconds=1)},{}),
+               ('unfit',{'eligibility':'no_apta'},{}),('applied',{'status':'postulada'},{}),
+               ('sent',{}, {'sent_at':NOW,'state':'enviada'}),('uncertain',{}, {'submit_attempted_at':NOW}),
+               ('external',{}, {'channel':'externa'}),('resume',{}, {'resume':None})]
+        for label,offer_fields,app_fields in cases:
+            with self.subTest(rule=label):
+                offer=self.new_offer(str(200+cases.index((label,offer_fields,app_fields))),**offer_fields)
+                app=JobApplication.objects.create(account=self.account,offer=offer,resume=app_fields.pop('resume',self.resume),**app_fields)
+                postulaciones.send(app,user=self.gustavo,connector=self.fake);app.refresh_from_db()
+                self.assertTrue(app.stop_reason)
+        self.assertEqual(self.fake.state.get('application_calls',[]),[])
+    def test_exact_three_day_boundary_is_allowed_even_if_visible_offer_setting_is_longer(self):
+        self.offer.first_seen_at=NOW-timedelta(days=3);self.offer.save()
+        with patch.dict(os.environ,{'OFERTAS_DIAS_VIGENTES':'90'}):self.assertEqual(self.send(),'lista')
+        self.offer.first_seen_at-=timedelta(seconds=1);self.offer.save();self.fake.state['application_calls']=[]
+        self.send();self.assertEqual(self.fake.state['application_calls'],[]);self.assertIn('3 días',self.app.stop_reason)
+    def test_caps_are_per_account_count_manual_and_uncertain_attempts_and_allow_zero(self):
+        for index in range(5):
+            offer=self.new_offer(str(300+index))
+            JobApplication.objects.create(account=self.account,offer=offer,submit_attempted_at=NOW)
+        self.send();self.assertIn('tope diario',self.app.stop_reason);self.assert_not_sent()
+        JobApplication.objects.exclude(pk=self.app.pk).delete()
+        with patch.dict(os.environ,{'POSTULACIONES_TOPE_DIARIO':'0'}):self.send();self.assertIn('tope diario',self.app.stop_reason)
+        foreign_offer=self.new_offer('500',account=self.foreign)
+        JobApplication.objects.create(account=self.foreign,offer=foreign_offer,submit_attempted_at=NOW)
+        self.assertEqual(self.send(),'lista')
+    def test_phone_is_canonical_memory_even_if_agent_and_prefill_disagree(self):
+        def response(*args,**kwargs):
+            data=json.loads(args[1])
+            return {'text':json.dumps({'answers':[{'question':q['id'],'answer':'5550100','source':'empleo.telefono','certainty':1}
+                                                  for q in data.get('formulario',{}).get('questions',[])]})}
+        self.provider.side_effect=response
+        self.send()
+        typed=[list(call[1].values())[0] for call in self.fake.state['application_calls'] if isinstance(call,tuple)]
+        self.assertIn('5550199',typed);self.assertNotIn('5550100',typed)
+    def test_missing_phone_asks_canonical_fact_and_resumes_via_existing_question_hook(self):
+        from knowledge import db
+        with db.connect() as c:c.execute("DELETE FROM memory WHERE key LIKE %s",('%empleo.telefono',))
+        self.assertEqual(self.send(),'esperando_miembro');self.assert_not_sent()
+        question=TeamQuestion.objects.get(pk=self.app.pending_questions[0]);self.assertEqual(question.memory_key,'empleo.telefono')
+        preguntas.answer(self.gustavo,question.pk,text='5550188')
+        self.assertTrue(Job.objects.filter(kind='send_job_application',state='queued').exists())
+        jobs.process_one(self.worker);self.app.refresh_from_db();self.assertEqual(self.app.state,'lista')
+        self.assertIn('5550188',[r['answer'] for r in self.app.answers])
+    def test_resume_must_be_saved_by_exact_filename_and_never_uploads(self):
+        self.resume.name='absent.pdf';self.resume.save()
+        self.send();self.assertIn('no está entre los guardados',self.app.stop_reason);self.assert_not_sent()
+        self.assertEqual(self.fake.state['application_calls'][-1],'discard')
+    def test_unknown_employer_question_discards_and_resumes_after_answer(self):
+        form=pages();form.insert(2,FormPage([Question('motivation','Describe your motivation','text')],title='Questions'))
+        self.fake.seed_application('100',form)
+        self.assertEqual(self.send(),'esperando_miembro');self.assert_not_sent()
+        question=TeamQuestion.objects.get(pk=self.app.pending_questions[0])
+        self.assertEqual(question.deadline,self.offer.first_seen_at+timedelta(days=3))
+        preguntas.answer(self.gustavo,question.pk,text='Respuesta confirmada de ejemplo')
+        jobs.process_one(self.worker);self.app.refresh_from_db();self.assertEqual(self.app.state,'lista')
+    def test_new_question_after_approval_returns_to_member_and_revokes_approval(self):
+        self.send();self.approve();form=pages()
+        form.insert(2,FormPage([Question('permit','Do you have authorization in Country Example?','radio',['Yes','No'])],title='Questions'))
+        self.fake.seed_application('100',form)
+        self.assertEqual(self.send(),'esperando_miembro');self.assertIsNone(self.app.approved_at);self.assert_not_sent()
+    def test_new_question_with_known_fact_still_asks_after_approval(self):
+        q=Question('english','English level','select',['B1','B2'])
+        hechos.set_fact(self.member,respuestas_empleo.question_key(q),{'texto':'B2','respuesta':'B2'},'user:test','Synthetic')
+        self.send();self.approve();form=pages();form.insert(2,FormPage([q],title='Questions'))
+        self.fake.seed_application('100',form)
+        self.assertEqual(self.send(),'esperando_miembro')
+        self.assertEqual(len(self.app.pending_questions),1);self.assertIsNone(self.app.approved_at)
+        self.assertEqual(TeamQuestion.objects.get(pk=self.app.pending_questions[0]).memory_key,respuestas_empleo.question_key(q))
+
+    def test_manual_applications_also_consume_daily_cap(self):
+        for n in range(5):
+            JobApplication.objects.create(account=self.account,offer=self.new_offer(str(700+n)),sent_at=NOW,state='enviada')
+        self.send();self.assertIn('tope diario',self.app.stop_reason);self.assert_not_sent()
+
+    def test_foreign_resume_and_inactive_member_are_stopped(self):
+        self.app.resume=Resume.objects.create(account=self.foreign,member=self.other,file='synthetic.pdf',name='cv-ejemplo.pdf');self.app.save()
+        self.send();self.assertIn('pertenecer',self.app.stop_reason)
+        self.app.resume=self.resume;self.app.save();self.member.active=False;self.member.save()
+        self.send();self.assertIn('inactivo',self.app.stop_reason)
+        self.assertEqual(self.fake.state.get('application_calls',[]),[])
+
+    def test_memory_change_after_approval_requires_preparation_again(self):
+        self.send();self.approve();self.phone('5550188');self.fake.state['application_calls']=[]
+        self.assertEqual(self.send(),'preparando');self.assertIsNone(self.app.approved_at)
+        self.assertEqual(self.fake.state['application_calls'],[])
+    def test_summary_mismatch_and_validation_error_cannot_send(self):
+        fill=self.fake.application_fill
+        def tamper(*args):
+            result=fill(*args)
+            if 'Revisa tu solicitud' in result['html']:result['html']=result['html'].replace('<dd>5550199</dd>','<dd>5550100</dd>')
+            return result
+        with patch.object(self.fake,'application_fill',side_effect=tamper),patch.dict(os.environ,{'POSTULACIONES_SIN_APROBACION':'true'}):
+            self.send();self.assertIn('resumen final',self.app.stop_reason);self.assert_not_sent()
+        self.fake.state['application_errors']=['Revisa este campo']
+        self.send();self.assertIn('validación',self.app.stop_reason);self.assert_not_sent()
+    def test_uncertain_submit_is_retained_and_never_retried(self):
+        self.send();self.approve()
+        with patch.object(self.fake,'application_submit',side_effect=ConnectorUncertain('lost')):self.send()
+        self.assertEqual(self.app.submit_attempted_at,NOW);self.assertIn('pudo haber salido',self.app.stop_reason)
+        self.fake.state['application_calls']=[];self.send();self.assertEqual(self.fake.state['application_calls'],[])
+    def test_definite_submit_refusal_is_not_counted_as_an_uncertain_attempt(self):
+        self.send();self.approve()
+        with patch.object(self.fake,'application_submit',side_effect=ConnectorError('Tope diario del servicio',kind='budget')):
+            self.send()
+        self.assertIsNone(self.app.submit_attempted_at);self.assertIsNone(self.app.sent_at)
+        self.assertIn('Tope diario',self.app.stop_reason)
+
+    def test_eligibility_is_checked_again_after_filling(self):
+        fill=self.fake.application_fill
+        def change_offer(*args):
+            result=fill(*args)
+            if 'Revisa tu solicitud' in result['html']:
+                self.offer.eligibility='no_apta';self.offer.save()
+            return result
+        with patch.object(self.fake,'application_fill',side_effect=change_offer),patch.dict(os.environ,{'POSTULACIONES_SIN_APROBACION':'true'}):
+            self.send()
+        self.assertIn('no es apta',self.app.stop_reason);self.assert_not_sent()
+
+    def test_interrupted_replay_preserves_prepared_answers_on_later_pages(self):
+        self.send();self.approve();before={r['key']:r['answer'] for r in self.app.answers}
+        with patch.object(self.fake,'application_advance',side_effect=ConnectorError('Lectura detenida')):self.send()
+        self.assertEqual({r['key']:r['answer'] for r in self.app.answers},before)
+        self.assertIsNotNone(self.app.approved_at);self.assert_not_sent()
+
+    def test_answer_with_sending_switch_off_is_saved_without_reopening(self):
+        form=pages();form.insert(2,FormPage([Question('motivation','Describe your motivation','text')],title='Questions'))
+        self.fake.seed_application('100',form);self.send();question=self.app.pending_questions[0]
+        with patch.dict(os.environ,{'POSTULACIONES_ENVIO_ENABLED':'false'}):
+            preguntas.answer(self.gustavo,question,text='Respuesta confirmada de ejemplo')
+        self.app.refresh_from_db()
+        self.assertEqual(self.app.state,'preparando');self.assertTrue(self.app.stop_reason)
+        self.assertFalse(Job.objects.filter(kind='send_job_application',state='queued').exists())
+
+    def test_pause_and_switches_store_spanish_reason_without_opening(self):
+        for config in ({'POSTULACIONES_ENABLED':'false'},{'POSTULACIONES_ENVIO_ENABLED':'false'}):
+            with patch.dict(os.environ,config):self.send();self.assertIn('apagado',self.app.stop_reason)
+        self.account.paused=True;self.account.save();self.send();self.assertIn('pausa',self.app.stop_reason)
+        self.assertEqual(self.fake.state.get('application_calls',[]),[])
+    def test_service_pushback_pauses_account_and_keeps_stop_reason(self):
+        with patch.object(self.fake,'application_open',side_effect=ConnectorError('Cuenta detenida',pause=True)):
+            self.send()
+        self.account.refresh_from_db();self.assertTrue(self.account.paused);self.assertIn('detenida',self.app.stop_reason)

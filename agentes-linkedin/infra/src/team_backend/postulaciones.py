@@ -1,4 +1,4 @@
-"""Private application records; no browser execution or external submission in phases 1–2."""
+"""Private applications, verified answers and fixed Easy Apply execution; every switch defaults off."""
 import io
 import os
 import zipfile
@@ -121,7 +121,7 @@ def application_decision(user,application,decision):
     ConnectorAccount.objects.select_for_update().get(pk=application.account_id)
     app=JobApplication.objects.select_for_update(of=('self',)).select_related('account').get(pk=application.pk)
     if not enabled(app.account):raise Conflict('Postulaciones está apagado para esta cuenta.')
-    if app.sent_at:raise Conflict('La postulación ya se envió; conserva su historial.')
+    if app.sent_at or app.submit_attempted_at:raise Conflict('La postulación ya se envió o tuvo un intento; conserva su historial y revisa LinkedIn a mano.')
     if decision=='aprobar':
         if app.state!=JobApplication.State.READY or app.pending_questions:raise Conflict('La postulación aún no está lista.')
         if app.form.get('memory_versions')!=_snapshot(miembros.member_for_account(app.account))[1]:
@@ -131,7 +131,9 @@ def application_decision(user,application,decision):
         app.state=JobApplication.State.DISCARDED;app.stop_reason='Descartada por el miembro.';app.pending_questions=[]
         JobOffer.objects.filter(pk=app.offer_id).update(status='descartada')
     else:raise ValueError('Decisión inválida.')
-    app.save();audit(user,'employment.application_decided',app.pk,decision=decision)
+    app.save()
+    if decision=='aprobar' and sending_enabled(app.account):_enqueue_send(user,app)
+    audit(user,'employment.application_decided',app.pk,decision=decision)
     return app
 
 
@@ -149,6 +151,9 @@ def _snapshot(member):
 
 
 def _enqueue(user,app):
+    if app.form.get('browser'):
+        if not sending_enabled(app.account):raise Conflict('El envío de postulaciones está apagado; se conservan las respuestas.')
+        return _enqueue_send(user,app)
     import hashlib
     import json
     import uuid
@@ -263,6 +268,11 @@ def prepare(user,application_id):
     app.answers=rows;app.pending_questions=list(dict.fromkeys(pending));app.approved_at=None
     app.form=dict(app.form,question_refs=refs,memory_versions=versions);app.save()
     if changed:_enqueue(user,app)
+    elif app.state=='lista' and sending_enabled(app.account):
+        from .permissions import PermissionDenied
+        try:_enqueue_send(user,app)
+        except (Conflict,PermissionDenied):
+            app.stop_reason='Las respuestas están listas; no se pudo encolar el navegador. Revisa permisos y cola.';app.save()
     audit(user,'employment.application_prepared',app.pk,state=app.state,pending=len(pending))
     return app.state
 
@@ -299,3 +309,258 @@ def question_changed(question):
                 try:_enqueue(member.user if member else question.answered_by,app)
                 except (Conflict,PermissionDenied):
                     app.stop_reason='No se pudo encolar la preparación; revisa los permisos y la cola.';app.save()
+
+
+def sending_enabled(account=None):
+    return enabled(account) and os.environ.get('POSTULACIONES_ENVIO_ENABLED','false').strip().lower()=='true'
+
+
+def daily_cap():
+    try:return max(0,int(os.environ.get('POSTULACIONES_TOPE_DIARIO','5')))
+    except ValueError:return 5
+
+
+def _enqueue_send(user,app):
+    import hashlib
+    import json
+    import uuid
+    from .jobs import enqueue_operation
+    signature=hashlib.sha256(json.dumps([app.form,app.answers,str(app.resume_id),str(app.approved_at),
+                                         _snapshot(miembros.member_for_account(app.account))[1]],sort_keys=True).encode()).hexdigest()
+    job=enqueue_operation(user,'send_job_application',{'account':str(app.account_id),'application':str(app.pk)},
+        request_id=uuid.uuid5(uuid.NAMESPACE_URL,f'send-job-application:{app.pk}:{signature}'))[0]
+    # Only a new explicit enqueue resumes a stopped run; the worker never retries a write.
+    if job.state=='complete' and not app.sent_at and not app.submit_attempted_at and app.state in ('lista','preparando'):
+        job.state='queued';job.finished_at=None;job.result_status='';job.save(update_fields=['state','finished_at','result_status'])
+    return job
+
+
+def _send_stop(app,reason,state=None):
+    app.stop_reason=reason
+    if state:app.state=state
+    app.save()
+    return app.state
+
+
+def _send_guard(app):
+    from . import operador
+    if not sending_enabled(app.account):return 'El envío de postulaciones está apagado para esta cuenta.'
+    if app.account.paused or operador.globally_paused():return 'La cuenta o la máquina está en pausa.'
+    member=miembros.member_for_account(app.account)
+    if not member or not member.active:return 'El miembro de esta cuenta está inactivo.'
+    if app.sent_at or app.offer.status=='postulada':return 'Esta oferta ya tiene una postulación enviada; no se repite.'
+    if app.submit_attempted_at:return 'Ya se intentó enviar esta oferta; revisa el resultado a mano, no se repite.'
+    if app.state not in ('preparando','esperando_miembro','lista'):return 'Esta postulación está cerrada.'
+    if app.offer.first_seen_at<timezone.now()-timedelta(days=3):return 'La oferta se vio por primera vez hace más de 3 días.'
+    if app.offer.eligibility=='no_apta':return 'La oferta no es apta; no se puede postular.'
+    if app.channel!='linkedin' or app.offer.apply_kind=='externa':return 'Esta fase solo envía solicitudes sencillas de LinkedIn.'
+    if app.offer.account_id!=app.account_id or app.resume_id and app.resume.account_id!=app.account_id:
+        return 'La oferta y el currículum deben pertenecer a esta cuenta.'
+    if not app.resume_id:return 'Selecciona el currículum de esta postulación antes de abrir la solicitud.'
+    if not ofertas.JOB_ID.fullmatch(app.offer.external_id):return 'La oferta no tiene un identificador válido de LinkedIn.'
+    used=JobApplication.objects.filter(account=app.account).filter(
+        Q(submit_attempted_at__gte=timezone.now()-timedelta(days=1)) | Q(sent_at__gte=timezone.now()-timedelta(days=1))).count()
+    if used>=daily_cap():return f'Se alcanzó el tope diario de {daily_cap()} postulaciones de esta cuenta.'
+    return ''
+
+
+def _phone(q):
+    import re
+    return q.native_type=='tel' or q.kind=='text' and bool(re.search(r'phone|tel[eé]fono|celular|m[oó]vil',q.text,re.I))
+
+
+def _ask_send(app,page,rows,member):
+    from . import preguntas, respuestas_empleo as answers
+    from .models import TeamQuestion
+    pending=[];refs=list(app.form.get('question_refs',[]));declined=False;answered=False
+    for q,row in sorted(zip(page.questions,rows),key=lambda pair:answers.question_key(pair[0])):
+        if row['answer']!='preguntar':continue
+        key='empleo.telefono' if _phone(q) else answers.question_key(q)
+        question=preguntas.ask('postulaciones',q.text,
+            f'Para postular a {app.offer.title} · {app.offer.company}. {app.offer.url}',key,
+            answer_type='number' if q.kind=='number' else 'choice' if q.kind in ('select','radio','checkbox') else 'text',
+            options=['true','false'] if q.kind=='checkbox' else q.options,
+            deadline=app.offer.first_seen_at+timedelta(days=3),origin=f'postulacion:{app.pk}',member=member,confirm_known=True)
+        if question is None:question=miembros.own(TeamQuestion.objects.filter(memory_key=key),member).order_by('-created_at').first()
+        if question:
+            question=TeamQuestion.objects.select_for_update().get(pk=question.pk)
+            ref=str(question.pk)
+            if ref not in refs:refs.append(ref)
+            if question.state=='open':pending.append(ref)
+            elif question.state in ('declined','withdrawn'):declined=True
+            elif question.state=='answered':
+                if key in _snapshot(member)[0]:answered=True
+                else:declined=True
+        else:declined=True  # a retired fact cannot be asked again or silently reused
+    app.form=dict(app.form,question_refs=refs);app.pending_questions=list(dict.fromkeys(pending));app.approved_at=None
+    if answered and not pending and not declined:
+        _send_stop(app,'La respuesta llegó durante la preparación; se verificará de nuevo.','preparando')
+        _enqueue_send(member.user,app)
+        return app.state
+    if declined:JobOffer.objects.filter(pk=app.offer_id).update(status='descartada')
+    return _send_stop(app,'No se puede usar una respuesta rechazada o retirada por el miembro.' if declined else 'Faltan tus respuestas para esta solicitud.',
+                      'descartada' if declined else 'esperando_miembro')
+
+
+def _review_matches(html,bank):
+    """Fail closed until the review exposes every label/value pair, not mere substring matches.
+    ASSUMED accessible definition-list representation, covered by local fixtures only. Its real shape
+    has not been observed; other layouts cannot authorize a send. Native read-only controls also count.
+    """
+    from .formularios_empleo import Tree,read_form
+    from . import respuestas_empleo as answers
+    tree=Tree();tree.feed(html);pairs=[]
+    for node in tree.root.walk():
+        if node.tag!='dt':continue
+        siblings=[n for n in node.parent.children if hasattr(n,'tag')]
+        index=siblings.index(node)
+        if index+1<len(siblings) and siblings[index+1].tag=='dd':pairs.append((node.text(),siblings[index+1].text()))
+    page=read_form(html)
+    for q in page.questions:
+        if not answers.follow_company(q) and q.kind!='file':pairs.append((q.text,_observed(q.prefilled)))
+    expected=[(r['text'],r['answer']) for r in bank.values() if r['kind']!='file' and r['source']!='regla:no_seguir_empresa']
+    # A duplicate label cannot prove which question's answer is being reviewed.
+    return bool(expected) and len({k for k,v in expected})==len(expected) and sorted(pairs)==sorted(expected)
+
+
+def _observed(value):
+    return 'true' if value is True else 'false' if value is False else str(value if value is not None else '')
+
+
+@transaction.atomic
+def send(application,user=None,connector=None):
+    """One account lock covers preparation, approval check and submit. The service also holds a session
+    and a permanent per-offer tombstone: even a DB rollback/crash after the click cannot send it twice.
+    """
+    import re
+    from copy import deepcopy
+    from . import respuestas_empleo as answers, operador
+    from .connectors import get_connector,ConnectorError,ConnectorUncertain
+    from .formularios_empleo import read_form
+    from .permissions import require
+    initial=JobApplication.objects.select_related('account').get(pk=getattr(application,'pk',application))
+    member=miembros.member_for_account(initial.account);user=user or (member.user if member else None)
+    # An inactive member owns no account any more: that is a stop with its reason, not a permission error.
+    if not member or not member.active:return _send_stop(initial,'El miembro de esta cuenta está inactivo.')
+    for permission in ('operate_linkedin','run_agents','use_paid_providers','execute_actions'):require(user,permission)
+    _owned(user,initial.account)
+    account=ConnectorAccount.objects.select_for_update().get(pk=initial.account_id)
+    app=JobApplication.objects.select_for_update(of=('self',)).select_related('account','offer','resume').get(pk=initial.pk)
+    app.account=account
+    reason=_send_guard(app)
+    if reason:return _send_stop(app,reason)
+    if app.pending_questions:return _send_stop(app,'Faltan tus respuestas para esta solicitud.','esperando_miembro')
+    facts,versions=_snapshot(member);approved=app.state=='lista' and bool(app.approved_at)
+    if approved and app.form.get('memory_versions')!=versions:
+        app.approved_at=None
+        return _send_stop(app,'La memoria cambió; prepara y aprueba de nuevo la solicitud.','preparando')
+    stored=deepcopy(app.form.get('answer_bank',{}));bank={};seen=set();session=None;submitted=False
+    offer={'titulo':app.offer.title,'empresa':app.offer.company,'descripcion':app.offer.description[:12000]}
+    # Capture the opt-out once for this run. It cannot remove freshness, cap, provenance or review checks.
+    autonomous=os.environ.get('POSTULACIONES_SIN_APROBACION','false').strip().lower()=='true'
+    try:
+        connector=connector or get_connector(account)
+        result=connector.application_open(app.offer.external_id);session=result['session']
+        total=None;phone_seen=False;resume_seen=False
+        for number in range(1,21):
+            if result.get('errors'):return _send_stop(app,'LinkedIn muestra errores de validación: '+'; '.join(result['errors'])[:800])
+            page=read_form(result['html'])
+            if page.page!=number or not page.total or not number<=page.total<=20 or total is not None and total!=page.total:
+                return _send_stop(app,'El formulario no sigue el progreso esperado.')
+            total=page.total;review=number==total
+            if review and 'Enviar solicitud' not in page.buttons:return _send_stop(app,'No se reconoce la revisión final.')
+            proposed=[answers.ask_answer(q) for q in page.questions] if approved else answers.answer_form(page,facts,offer)
+            candidates=[dict(stored[answers.question_key(q)],question=q.id) if answers.question_key(q) in stored else row
+                        for q,row in zip(page.questions,proposed)]
+            rows=answers.verify(page,candidates,facts,offer)
+            for q,row in zip(page.questions,rows):
+                key=answers.question_key(q)
+                if key in seen:return _send_stop(app,'Una pregunta se repite en varias páginas; requiere revisión.')
+                seen.add(key)
+                if _phone(q):
+                    phone_seen=True;phone=answers.raw_answer(facts.get('empleo.telefono',''))
+                    row.update(answer=phone,source='empleo.telefono',certainty=1) if re.fullmatch(r'[+\d(). -]{6,30}',phone) and len(re.sub(r'\D','',phone))>=6 else row.update(answers.ask_answer(q))
+                elif q.kind=='radio' and re_resume(q.text):
+                    if q.options.count(app.resume.name)!=1:return _send_stop(app,'El currículum «'+app.resume.name+'» no está entre los guardados en LinkedIn; cargarlo está fuera de esta fase.')
+                    resume_seen=True;row.update(answer=app.resume.name,source=f'curriculum:{app.resume.pk}',certainty=1)
+                elif q.kind=='file':
+                    if not resume_seen:return _send_stop(app,'No hay un currículum guardado con ese nombre; cargar archivos está fuera de esta fase.')
+                    row.update(answer='',source='regla:curriculum_guardado',certainty=1)
+                elif approved and key not in stored and not answers.follow_company(q):row.update(answers.ask_answer(q))
+                bank[key]={**row,'key':key,'text':q.text,'kind':q.kind}
+            kept={**stored,**bank}  # an interrupted walk must not erase prepared answers on later pages
+            app.form=dict(app.form,browser=True,answer_bank=kept,memory_versions=versions)
+            app.answers=list(kept.values());app.save()
+            if any(r['answer']=='preguntar' for r in rows):
+                discarded=connector.application_discard(app.offer.external_id,session)
+                if discarded.get('discarded') is not True:raise ValueError('No se confirmó el descarte.')
+                session=None
+                return _ask_send(app,page,rows,member)
+            # An approved replay may only submit the exact answers and résumé the member reviewed.
+            if approved and any(key not in stored or any(bank[key][f]!=stored[key][f] for f in ('answer','source'))
+                                for key in bank if bank[key]['kind']!='file'):
+                app.approved_at=None
+                return _send_stop(app,'Las respuestas cambiaron; prepara y aprueba de nuevo la solicitud.','preparando')
+            values={q.id:(row['answer']=='true' if q.kind=='checkbox' else row['answer']) for q,row in zip(page.questions,rows) if q.kind!='file'}
+            result=connector.application_fill(app.offer.external_id,session,values)
+            if result.get('errors'):return _send_stop(app,'LinkedIn muestra errores de validación: '+'; '.join(result['errors'])[:800])
+            reread=read_form(result['html']);actual={q.id:_observed(q.prefilled) for q in reread.questions}
+            if reread.page!=number or reread.total!=total or any(actual.get(k)!=_observed(v) for k,v in values.items()):
+                return _send_stop(app,'Los valores del formulario no coinciden con las respuestas verificadas.')
+            if not review:
+                result=connector.application_advance(app.offer.external_id,session);continue
+            follow=[q for q in reread.questions if answers.follow_company(q)]
+            if len(follow)!=1 or follow[0].prefilled is not False:return _send_stop(app,'No se pudo desmarcar seguir a la empresa.')
+            if not phone_seen or not resume_seen:return _send_stop(app,'No se verificaron el teléfono confirmado y el currículum de esta solicitud.')
+            if not _review_matches(result['html'],bank):return _send_stop(app,'No se pudo comprobar que el resumen final coincide exactamente con las respuestas guardadas.')
+            app.form=dict(app.form,answer_bank=bank);app.answers=list(bank.values())
+            if approved and set(bank)!=set(stored):
+                app.approved_at=None
+                return _send_stop(app,'El formulario cambió desde la aprobación; revisa de nuevo la solicitud.','lista')
+            if _snapshot(member)[1]!=versions:
+                app.approved_at=None
+                return _send_stop(app,'La memoria cambió durante la solicitud; vuelve a prepararla.','preparando')
+            app.offer.refresh_from_db()  # eligibility can change while the member's pages are being filled
+            reason=_send_guard(app)
+            if reason:return _send_stop(app,reason)
+            app.state='lista';app.stop_reason='';app.save()
+            if not (approved and app.approved_at) and not autonomous:
+                return _send_stop(app,'La solicitud está lista y espera tu aprobación.','lista')
+            app.submit_attempted_at=timezone.now()
+            app.sent_snapshot={'curriculum':{'id':str(app.resume_id),'nombre':app.resume.name,'archivo':app.resume.file.name},
+                               'respuestas':deepcopy(app.answers),'memory_versions':versions}
+            app.save()  # service tombstone is the crash-safe backstop if this transaction never commits
+            confirmation=connector.application_submit(app.offer.external_id,session)
+            if not isinstance(confirmation.get('confirmation'),str) or not confirmation['confirmation'].strip():
+                raise ConnectorUncertain('No se observó una confirmación de envío; revisa LinkedIn a mano.')
+            submitted=True;app.state='enviada';app.sent_at=timezone.now();app.stop_reason='';app.pending_questions=[]
+            app.sent_snapshot['confirmacion']=confirmation['confirmation'];app.save()
+            JobOffer.objects.filter(pk=app.offer_id).update(status='postulada')
+            audit(user,'employment.application_sent',app.pk)
+            from .notificaciones import avisar
+            transaction.on_commit(lambda:avisar('job_application_sent','Postulación enviada',
+                f'{app.offer.title} · {app.offer.company}',ref=f'postulacion:{app.pk}',member=member))
+            return app.state
+        return _send_stop(app,'La solicitud superó el máximo de páginas permitido.')
+    except ConnectorUncertain:
+        return _send_stop(app,'El envío pudo haber salido; revisa LinkedIn a mano. No se repetirá automáticamente.')
+    except ConnectorError as exc:
+        # ConnectorError proves no write was applied; only ConnectorUncertain retains the attempt reservation.
+        if app.submit_attempted_at:app.submit_attempted_at=None;app.sent_snapshot={}
+        if exc.pause:operador.set_account_pause(account,'Postulaciones detenidas por el proveedor: '+str(exc))
+        return _send_stop(app,'Se detuvo la solicitud: '+str(exc))
+    except Exception:
+        return _send_stop(app,'No se reconoció el estado de la solicitud; se detuvo sin reintentar el envío.')
+    finally:
+        if session and not submitted:
+            try:connector.application_discard(app.offer.external_id,session)
+            except Exception:
+                app.stop_reason=(app.stop_reason+' No se pudo confirmar el descarte del formulario; revisa LinkedIn a mano.').strip();app.save()
+
+
+def job_stopped(job,reason):
+    """Keep a private Spanish reason even when worker permissions/member gates stop before send()."""
+    import uuid
+    try:identifier=uuid.UUID(str((job.params or {}).get('application')))
+    except (TypeError,ValueError,AttributeError):return
+    JobApplication.objects.filter(pk=identifier,account__member__user=job.owner,sent_at__isnull=True).update(stop_reason=reason)

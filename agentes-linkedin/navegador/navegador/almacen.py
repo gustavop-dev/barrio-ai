@@ -11,6 +11,7 @@ forgets nothing that guards LinkedIn:
                  a credential. A different one is refused until an operator accepts it (`salida <cuenta> --aceptar`).
 - salida-rechazada.json  since when that refusal lasts (only a time): the backend tells the owner once per episode. Gone
                  once the account opens by its exit again or an operator accepts the new one.
+- postulaciones/ permanent per-job submit attempts, including uncertain ones; never pruned or reset with budgets.
 - escrituras/    one file per write's request_id: LinkedIn's answer, or `sending` while it is out (and forever if the
                  process died mid-send). A repeated id gets the stored answer back, never a second send.
 
@@ -146,3 +147,14 @@ class Store:
                     path.unlink()
             except OSError:
                 pass
+
+    def application_attempt(self,path):
+        # The allowlist proved the job id is digits. These tombstones are never pruned or reset with budgets.
+        target=self.root / 'postulaciones' / (path.strip('/').split('/')[-1]+'.json')
+        if not target.exists():return None
+        record=read_json(target)
+        return record if isinstance(record,dict) and record else {'uncertain':True}
+
+    def attempt_application(self,path,request_id,now):
+        write_json(self.root / 'postulaciones' / (path.strip('/').split('/')[-1]+'.json'),
+                   {'request_id':request_id,'at':now})

@@ -49,9 +49,10 @@ def is_pending(item,now=None):
     return (item.state==TeamQuestion.State.OPEN and not (item.postponed_until and item.postponed_until>now)
             and not (item.deadline and item.deadline<now))
 
-def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answer_type='text',options=None,deadline=None,member=None):
+def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answer_type='text',options=None,deadline=None,member=None,confirm_known=False):
     """An agent asks a member (`member`, the one whose piece, post or profile needs it) for a fact. Idempotent per member
-    and key; never re-asks her a declined, open, withdrawn or known key."""
+    and key; never re-asks her a declined, open or withdrawn key. Only an explicit reconfirmation
+    (a changed application after approval) may ask a known key again."""
     try:key=_normal_key(memory_key)
     except ValueError:return None
     member=miembros.resolve(member)
@@ -61,7 +62,7 @@ def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answe
     options=[str(o).strip()[:size] for o in (options or []) if str(o).strip()][:limit]
     if answer_type=='choice' and len(options)<(1 if memory.employment_key(key) else 2):answer_type='text';options=[]
     withdrawn={r['key'] for r in hechos.latest(member) if memory.retired(r['value'])}
-    if not question or key in closed_keys(member) or key in known_keys(member) or key in withdrawn:return None
+    if not question or key in closed_keys(member) or (key in known_keys(member) and not confirm_known) or key in withdrawn:return None
     try:
         with transaction.atomic():
             item=TeamQuestion.objects.create(kind=TeamQuestion.Kind.ASK,agent=agent[:60],question=question[:1000],purpose=purpose[:1000],

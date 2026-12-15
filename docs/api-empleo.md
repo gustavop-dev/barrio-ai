@@ -1,4 +1,4 @@
-# API de empleo — fases 1 y 2
+# API de empleo — fases 1, 2 y 3
 
 Todas las rutas empiezan por `/api/v1/empleo`, **sin barra final**. Son del mismo backend que la Oficina. Requieren
 sesión Django (cookie; CSRF en POST) o token humano de dispositivo. Un Bearer de servicio no accede a estos datos.
@@ -70,8 +70,10 @@ Las referencias en `preguntas_pendientes` son UUID de las preguntas de «Tu turn
 
 `POST /postulaciones/<id>/decision {"decision":"aprobar"}` o `{"decision":"descartar"}` → `Postulacion`, 200.
 Solo se aprueba una `lista` sin pendientes y cuya memoria no cambió desde la verificación. Aprobar establece
-`aprobada_en`, conserva `lista` y **no envía**: el ejecutor corresponde a la fase 3. Una postulación enviada conserva
-su historial y no admite estas decisiones (409).
+`aprobada_en` y conserva `lista`. Con `POSTULACIONES_ENVIO_ENABLED=true`, también encola `send_job_application`;
+requiere `execute_actions`, `run_agents` y `use_paid_providers`. El worker reabre el formulario, usa las respuestas
+preparadas y envía solo tras verificar el resumen. Con el interruptor apagado solo registra la aprobación.
+Una postulación enviada o con un intento de envío conserva su historial y no admite estas decisiones (409).
 
 ## Currículums
 
@@ -150,7 +152,8 @@ incluso las filas antiguas marcadas públicas. Tampoco se comparte como memoria 
 
 `POSTULACIONES_ENABLED=true manage.py postulaciones <cuenta> <oferta-UUID> <ruta-html> [--curriculum UUID]
 [--captura referencia]` lee una página HTML guardada y encola `prepare_job_application`. Requiere miembro activo de la
-cuenta con permisos de agente y proveedor pagado; el worker existente la prepara. No navega, no avanza páginas y no envía.
+cuenta con permisos de agente y proveedor pagado; el worker existente la prepara. Con el envío apagado, no navega,
+no avanza páginas y no envía. Con ambos interruptores habilitados, una preparación lista encola el ejecutor descrito abajo.
 El lector conserva la referencia opcional de una captura de respaldo; estas fases no capturan una pantalla real.
 
 El modelo (`POSTULACIONES_MODELO=claude-sonnet-5-5`) recibe solo memoria confirmada del miembro, formulario y oferta,
@@ -167,5 +170,43 @@ Se contestan en las rutas existentes `/api/v1/preguntas/<UUID>/responder` o medi
 Declinar una pregunta descarta las postulaciones que la necesitan. Deshacer reabre la espera y revoca la aprobación.
 Una referencia de currículum escrita en una respuesta no sustituye subir el archivo: se adjunta al preparar la página.
 
-No hay envío automático, navegador, correo, seguimiento de respuestas ni PWA en estas fases. Las pruebas usan solo
-HTML y datos personales inventados, guardados en `tests/fixtures/postulaciones/`.
+## Ejecutor de solicitud sencilla (fase 3)
+
+Apagado por defecto: exige `POSTULACIONES_ENABLED=true` y `POSTULACIONES_ENVIO_ENABLED=true`, respetando
+`POSTULACIONES_CUENTAS`. No requiere encender la búsqueda de ofertas. Inicio desde la cola existente:
+
+```sh
+POSTULACIONES_ENABLED=true POSTULACIONES_ENVIO_ENABLED=true uv run python manage.py postulaciones \
+  <cuenta> <oferta-UUID> --navegador --curriculum <UUID>
+```
+
+También se encola al terminar una preparación guardada en `lista` cuando el envío está habilitado. Sin aprobación,
+el worker recorre el formulario, guarda respuestas, descarta sin borrador y deja `lista`. La aprobación encola una
+nueva apertura. Si aparece una pregunta sin respuesta preparada, pasa a `esperando_miembro`, revoca aprobación y
+pregunta por el flujo existente; responder reanuda la preparación del navegador. Las claves conocidas pueden volver a
+pedir confirmación si el formulario cambió después de aprobar; una negativa o retirada previa no se elude.
+
+No usa el teléfono prellenado: necesita `empleo.telefono` confirmado. El `Resume` debe tener un nombre que aparezca una
+sola vez entre los currículums guardados de LinkedIn; no carga archivos. Nunca envía ofertas vistas por primera vez
+hace más de 3 días, `no_apta`, ya postuladas o con un intento previo. Cada parada conserva `motivo_parada` en español.
+`POSTULACIONES_TOPE_DIARIO=5` cuenta por cuenta durante 24 horas móviles (incluye manuales e intentos inciertos).
+El servicio limita además con `NAVEGADOR_POSTULACIONES_DIA=5` y sus topes generales de escritura.
+`POSTULACIONES_SIN_APROBACION=true` omite solo la aprobación en esa ejecución.
+
+Campos adicionales de `Postulacion`:
+
+- Cada elemento de `respuestas` incluye también `texto` y `tipo`, para revisar las preguntas del recorrido antes de
+  aprobar (vacíos en preparaciones antiguas que solo conservaron el id).
+
+- `intento_envio_en`: ISO 8601 o `null`; un intento incierto nunca se reenvía automáticamente.
+- `envio`: `{}` antes del intento; después, snapshot con `curriculum: {id, nombre}`, `respuestas`,
+  `memory_versions` y, solo si se observó, `confirmacion`. Las respuestas conservan sus claves internas
+  `question`, `answer`, `source`, `certainty`, `key`, `text`, `kind`; el snapshot no expone rutas de archivos.
+
+Al confirmar: estado `enviada`, `enviada_en`, oferta `postulada` y una notificación privada `job_application_sent`.
+Si el servicio pierde la confirmación, conserva el intento y motivo; se revisa a mano antes de registrar un envío manual.
+
+No verificado contra LinkedIn real. Un resumen que no exponga las parejas exactas de etiqueta/valor admitidas detiene
+antes del envío; la ausencia de confirmación explícita nunca se toma como éxito. Ver
+[plan y limitaciones observadas](plan-postulaciones.md#fase-3-solicitud-sencilla-en-linkedin).
+Las pruebas usan exclusivamente HTML local y datos inventados. No hay correo, seguimiento de respuestas ni PWA nueva.

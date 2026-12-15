@@ -1511,7 +1511,12 @@ def inactive_job(job):
 
 def run_job(job):
     from . import orquestacion
-    if inactive_job(job):return 'cancelled','inactive_member',inactive_job(job)
+    inactive=inactive_job(job)
+    if inactive:
+        if job.kind=='send_job_application':
+            from . import postulaciones
+            postulaciones.job_stopped(job,inactive)
+        return 'cancelled','inactive_member',inactive
     if job.kind=='prepare_profile_assets':
         from .perfil_assets import run
         proposal=run(job)
@@ -1639,6 +1644,10 @@ def _run_job(job):
             if log is None:return 'failed','blocked','Máquina o cuenta en pausa: no se probó LinkedIn.'
             done=log.state in (canario.CanaryRun.State.OK,canario.CanaryRun.State.BROKEN)  # it judged LinkedIn
             return ('complete' if done else 'failed'),f'prueba:{log.state} llamadas:{log.calls}'[:30],'' if done else log.error
+        if job.kind=='send_job_application':
+            from . import postulaciones
+            state=postulaciones.send(params['application'],user=user)
+            return 'complete',state,''
         if job.kind=='prepare_job_application':
             from . import postulaciones
             state=postulaciones.prepare(user,params['application'])

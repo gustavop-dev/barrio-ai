@@ -1,15 +1,16 @@
-"""Prepare a saved synthetic or private form through the existing paid-job queue; never open LinkedIn."""
+"""Queue a saved form or the fixed browser executor; every switch defaults off."""
 from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from team_backend import miembros, postulaciones
 from team_backend.formularios_empleo import read_form
-from team_backend.models import JobOffer, Resume
+from team_backend.models import JobApplication, JobOffer, Resume
 from team_backend.management.commands.ofertas import account
 
 class Command(BaseCommand):
-    help='Encola una página HTML guardada: postulaciones <cuenta> <oferta UUID> <ruta> [--curriculum UUID].'
+    help='Encola postulaciones <cuenta> <oferta UUID> [ruta HTML | --navegador] [--curriculum UUID].'
     def add_arguments(self,parser):
-        parser.add_argument('cuenta');parser.add_argument('oferta');parser.add_argument('ruta')
+        parser.add_argument('cuenta');parser.add_argument('oferta');parser.add_argument('ruta',nargs='?')
+        parser.add_argument('--navegador',action='store_true',help='Encola el ejecutor fijo; exige POSTULACIONES_ENVIO_ENABLED.')
         parser.add_argument('--curriculum');parser.add_argument('--captura',default='')
     def handle(self,*args,**options):
         acc=account(options['cuenta']);member=miembros.member_for_account(acc)
@@ -18,6 +19,20 @@ class Command(BaseCommand):
         try:
             offer=JobOffer.objects.get(pk=options['oferta'],account=acc)
             resume=Resume.objects.get(pk=options['curriculum'],account=acc) if options['curriculum'] else None
+            if options['navegador']:
+                if not postulaciones.sending_enabled(acc):raise CommandError('El envío de postulaciones está apagado.')
+                from django.db import transaction
+                from team_backend.models import ConnectorAccount
+                with transaction.atomic():
+                    ConnectorAccount.objects.select_for_update().get(pk=acc.pk)
+                    app,_=JobApplication.objects.get_or_create(account=acc,offer=offer)
+                    if app.sent_at or app.submit_attempted_at or app.state=='descartada':raise CommandError('Esta postulación ya está cerrada o tuvo un intento de envío.')
+                    if resume and app.resume_id!=resume.pk:
+                        app.resume=resume;app.approved_at=None;app.state='preparando'
+                    app.form=dict(app.form,browser=True);app.save()
+                    job=postulaciones._enqueue_send(member.user,app)
+                self.stdout.write(f'Postulación: {app.pk}; trabajo: {job.pk}.');return
+            if not options['ruta']:raise CommandError('Indica la ruta HTML o --navegador.')
             page=read_form(Path(options['ruta']).read_text(encoding='utf-8'),screenshot=options['captura'])
             app,job=postulaciones.queue(member.user,offer,page,resume)
         except (OSError,ValueError,JobOffer.DoesNotExist,Resume.DoesNotExist):
