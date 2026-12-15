@@ -121,7 +121,9 @@ class Application:
             if await candidate.is_visible() and not await candidate.evaluate('(e)=>!!e.closest(\'[componentkey^="job-card-component-ref"]\')'):
                 found.append(candidate)
         if len(found)!=1:raise Changed('No hay exactamente un botón «Solicitud sencilla» de esta oferta.')
-        await found[0].click(timeout=TIMEOUT)
+        # OBSERVED 2026-12-15 (production): right after the load the button is still being redrawn and a 5 s click gave
+        # up before pressing; a moment later the same click passes.
+        await found[0].click(timeout=SLOW)
         await self.tab.locator(PROGRESS).wait_for(state='visible',timeout=SLOW)
         result=await self.read()
         if self.number!=1:raise Changed('La solicitud no empezó en la primera página; puede haber un borrador.')
@@ -246,6 +248,10 @@ class Application:
     async def discard(self):
         # Also attempted on unexpected pages. Never click Guardar, even when discard fails.
         close=self.tab.locator('button[aria-label="Descartar"]')
+        # The form never opened (the click on «Solicitud sencilla» did not go through): there is no draft to discard,
+        # and that is not a reason to stop the account.
+        if not await self.tab.locator(PROGRESS).count() and not await close.count():
+            return {'session':self.session,'discarded':True}
         await (await one(close,'Descartar')).click(timeout=TIMEOUT)
         save=self.tab.get_by_role('button',name='Guardar',exact=True)
         await save.first.wait_for(state='visible',timeout=TIMEOUT)
