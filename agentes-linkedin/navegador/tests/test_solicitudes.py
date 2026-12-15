@@ -182,6 +182,12 @@ class LocalApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body['errors'],['Revisa el teléfono']);self.assertIn('1/3 páginas',body['html'])
         self.assertEqual((await self.call('discard'))[0],200)
         self.assertEqual(await self.tab.evaluate('[sent,discarded,saved]',isolated_context=False),[0,1,0])
+    async def test_a_form_that_never_opens_is_a_slow_page_and_does_not_stop_the_account(self):
+        self.html=self.html.replace('<div id="start"><button onclick="openForm()">','<div id="start"><button onclick="void 0">')
+        with patch('navegador.solicitudes.SLOW',600):status,body=await self.call('open')
+        self.assertEqual(status,422,body);self.assertIn('tardó demasiado',json.dumps(body,ensure_ascii=False))
+        self.assertFalse(self.account.store.stopped())
+        self.assertEqual(await self.tab.evaluate('[sent,discarded,saved]',isolated_context=False),[0,0,0])
     async def test_duplicate_footer_destroys_session_and_discards(self):
         await self.call('open');await self.tab.evaluate('window.duplicate=true;draw()',isolated_context=False)
         self.assertEqual((await self.call('advance'))[0],422)
