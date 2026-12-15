@@ -6,9 +6,9 @@ name: Barrio AI
 on:
   push:
     branches: [main]
-    paths: ['agentes-linkedin/equipos/grafo.yaml', 'scripts/grafo/**', 'docs/arquitectura/**', 'agentes-linkedin/infra/**', 'agentes-linkedin/navegador/**', 'oficina/**', 'compartido/**', 'movil/**', 'deploy/**', '.dockerignore', '.github/workflows/barrio-ai.yml', '.github/scripts/**']
+    paths: ['agentes-linkedin/equipos/grafo.yaml', 'scripts/grafo/**', 'docs/arquitectura/**', 'agentes-linkedin/infra/**', 'agentes-linkedin/navegador/**', 'oficina/**', 'empleo/**', 'compartido/**', 'movil/**', 'deploy/**', '.dockerignore', '.github/workflows/barrio-ai.yml', '.github/scripts/**']
   pull_request:
-    paths: ['agentes-linkedin/equipos/grafo.yaml', 'scripts/grafo/**', 'docs/arquitectura/**', 'agentes-linkedin/infra/**', 'agentes-linkedin/navegador/**', 'oficina/**', 'compartido/**', 'movil/**', 'deploy/**', '.dockerignore', '.github/workflows/barrio-ai.yml', '.github/scripts/**']
+    paths: ['agentes-linkedin/equipos/grafo.yaml', 'scripts/grafo/**', 'docs/arquitectura/**', 'agentes-linkedin/infra/**', 'agentes-linkedin/navegador/**', 'oficina/**', 'empleo/**', 'compartido/**', 'movil/**', 'deploy/**', '.dockerignore', '.github/workflows/barrio-ai.yml', '.github/scripts/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -117,6 +117,35 @@ jobs:
         with:
           name: cobertura-oficina
           path: oficina/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  empleo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - id: present
+        run: echo "pwa=$([ -f empleo/package.json ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - if: steps.present.outputs.pwa == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: empleo/package-lock.json
+      - if: steps.present.outputs.pwa == 'true'
+        working-directory: empleo
+        run: npm ci && npm run typecheck && npm run lint && npm test -- --run --coverage && npm run build
+      - name: Cobertura
+        if: ${{ !cancelled() && steps.present.outputs.pwa == 'true' }}
+        run: |
+          [ -f empleo/coverage/coverage-summary.json ] || exit 0
+          python3 .github/scripts/cobertura.py istanbul empleo/coverage/coverage-summary.json --title empleo --artifact cobertura-empleo | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() && steps.present.outputs.pwa == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cobertura-empleo
+          path: empleo/coverage/
           if-no-files-found: ignore
           retention-days: 14
 

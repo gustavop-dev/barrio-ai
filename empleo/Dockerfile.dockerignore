@@ -1,0 +1,10 @@
+*
+!empleo/
+!compartido/
+**/node_modules
+**/.npm-cache
+**/.browser
+**/dist
+**/coverage
+**/*.log
+**/.env*
