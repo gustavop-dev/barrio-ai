@@ -42,6 +42,15 @@ _SES = 'Su propia sesión, sus dispositivos y sus suscripciones: siempre las del
 
 # route (as in team_backend.urls) → class, or {METHOD: class} when the methods differ; then why.
 RUTAS = {
+    'empleo/ofertas': (MIEMBRO, 'Sus ofertas de empleo.'),
+    'empleo/ofertas/<uuid:oid>/decision': (MIEMBRO, 'Una oferta de su cuenta.'),
+    'empleo/postulaciones': (MIEMBRO, 'Sus postulaciones privadas.'),
+    'empleo/postulaciones/<uuid:aid>': (MIEMBRO, 'Una postulación de su cuenta.'),
+    'empleo/postulaciones/<uuid:aid>/decision': (MIEMBRO, 'Una postulación de su cuenta.'),
+    'empleo/curriculums': (MIEMBRO, 'Sus currículums privados.'),
+    'empleo/curriculums/<uuid:rid>/archivo': (MIEMBRO, 'Archivo privado de su cuenta.'),
+    'empleo/resumen': (MIEMBRO, 'Conteos de sus ofertas y postulaciones.'),
+    'empleo/entrevistas': (MIEMBRO, 'Sus entrevistas.'),
     'referentes/revisiones': (ORGANIZACION, _REF),
     'referentes/analisis': (ORGANIZACION, _REF),
     'referentes/main-inicial': (ORGANIZACION, _REF),
@@ -211,6 +220,9 @@ RAIZ = {
 # every MIEMBRO route with an id has its entry, and every model is in DUENO.
 RELATIVO = 'relativo'
 _IDS = [
+    ('empleo/ofertas/', {'oid': 'JobOffer'}),
+    ('empleo/postulaciones/', {'aid': 'JobApplication'}),
+    ('empleo/curriculums/', {'rid': 'Resume'}),
     ('comunidad/fuentes/', {'sid': 'CommunitySource'}),
     ('runs/', {'rid': 'Job'}),
     ('memory/', {'mid': 'memory'}),
@@ -345,6 +357,10 @@ USUARIO = 'usuario'    # the path ends at a user: her own
 # Model name → (lookup path, kind). A row whose path is empty (no account, no member) is the first member's: it was
 # written before organizations, or by a worker of the code before this phase during a deploy.
 DUENO = {
+    'JobOffer': ('account', CUENTA),
+    'JobApplication': ('account', CUENTA),
+    'Resume': ('account', CUENTA),
+    'Interview': ('application__account', CUENTA),
     'ConnectorAccount': ('', CUENTA),
     'ActionProposal': ('account', CUENTA),
     'ActionExecution': ('proposal__account', CUENTA),

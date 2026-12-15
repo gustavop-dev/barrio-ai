@@ -19,7 +19,17 @@ from . import referentes_views as refs
 from .comunidad_views import Community, WithdrawSource
 from . import estrategia_views as es
 from . import identidad_views as iv
+from . import empleo_views as em
 urlpatterns=[
+ path('empleo/ofertas',em.Offers.as_view()),
+ path('empleo/ofertas/<uuid:oid>/decision',em.OfferDecision.as_view()),
+ path('empleo/postulaciones',em.Applications.as_view()),
+ path('empleo/postulaciones/<uuid:aid>',em.ApplicationDetail.as_view()),
+ path('empleo/postulaciones/<uuid:aid>/decision',em.ApplicationDecision.as_view()),
+ path('empleo/curriculums',em.Resumes.as_view()),
+ path('empleo/curriculums/<uuid:rid>/archivo',em.ResumeFile.as_view()),
+ path('empleo/resumen',em.Summary.as_view()),
+ path('empleo/entrevistas',em.Interviews.as_view()),
  path('referentes/revisiones',refs.Reviews.as_view()),
  path('referentes/analisis',refs.Analysis.as_view()),
  path('referentes/main-inicial',refs.InitialMain.as_view()),

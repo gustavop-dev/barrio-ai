@@ -1,4 +1,4 @@
-"""The 23 operations Barrio asks of LinkedIn, made directly (ported from spikes/linkedin-directo/directo.py), with the
+"""The 28 operations Barrio asks of LinkedIn, made directly (ported from spikes/linkedin-directo/directo.py), with the
 arguments and answers of the backend's connector (team_backend.connectors_directo.DirectoConnector), plus `analytics`
 (the account's own creator analytics, analitica.py).
 
@@ -385,6 +385,19 @@ class Cliente:
         if not found:
             raise LinkedInError('LinkedIn: la página no trae la oferta pedida.', kind='not_found', status=404)
         return found
+
+    def _application(self,job_id,action,session=None,values=None):
+        if not rutas.JOB_ID.fullmatch(str(job_id or '')):raise invalid('Identificador de oferta')
+        body={'action':action}
+        if session is not None:body['session']=session
+        if action=='fill':body['values']=values
+        return self._send(Request('POST',rutas.job_page(job_id),'application',body,action=='submit','application_'+action))
+
+    def application_open(self,job_id):return self._application(job_id,'open')
+    def application_fill(self,job_id,session,values):return self._application(job_id,'fill',session,values)
+    def application_advance(self,job_id,session):return self._application(job_id,'advance',session)
+    def application_submit(self,job_id,session):return self._application(job_id,'submit',session)
+    def application_discard(self,job_id,session):return self._application(job_id,'discard',session)
 
     def follow_user(self, user_id):
         """One write. It needs the member id: the read that found the person keeps it (profile, comment, search);

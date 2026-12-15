@@ -14,7 +14,8 @@
    `min_memory_mb` free (memoria.available_mb, read once the previous one finished opening): else 503 `memoria`
    and nothing leaves (README «Memoria»);
 7. a random pause, then the page checked (on LinkedIn, the session cookie there, no 429/999 on its own calls);
-8. ONE fetch from inside the page, its answer returned as it came. Never a retry, never a redirect followed.
+8. ONE fetch from inside the page, or one fixed application step (solicitudes.py), never a retry.
+   An application reserves the page between calls, discards on failure and marks submit permanently per offer.
 
 The answer is judged with the backend's own check_answer: pushback (401/403/429/999, a redirect, a login, checkpoint or
 CAPTCHA page, HTML where data was expected) stops the account, and so do the page leaving for a login or checkpoint
@@ -30,19 +31,20 @@ import math
 import random
 import re
 import time
+import uuid
 from urllib.parse import parse_qs, urlsplit
 
 from linkedin_directo import permitidas, rutas
 from linkedin_directo.errores import LinkedInError, Uncertain
 from linkedin_directo.transporte import HEADERS, Answer, check_answer
 
-from . import memoria, pagina
+from . import memoria, pagina, solicitudes
 from .almacen import IMPORTED, Store
 
 log = logging.getLogger('navegador')
 HOUR, DAY = 3600, 86400
 WORDS = {'read': 'lecturas', 'write': 'escrituras', 'hour': 'hora', 'day': 'día', 'comment': 'comentarios y respuestas',
-         'reaction': 'reacciones', 'follow': 'seguimientos', 'invitation': 'invitaciones', 'accept': 'aceptaciones'}
+         'reaction': 'reacciones', 'follow': 'seguimientos', 'invitation': 'invitaciones', 'accept': 'aceptaciones', 'applications': 'postulaciones'}
 WRITES = {rutas.COMMENT: 'comment', rutas.REACT: 'reaction', rutas.FOLLOW: 'follow'}  # by sduiid
 IDS = re.compile(r'urn(?::|%3A)li(?::|%3A)[^/]*|ACo[A-Za-z0-9_\-]{6,}|\d{5,}')
 TAG = re.compile(r'[A-Za-z][A-Za-z0-9_.]{0,100}')
@@ -61,6 +63,7 @@ class Refused(Exception):
 def write_kind(request):
     """Which of the five writes an allowed request is, read from the request itself (not from its operation name): a
     comment and a reply share one."""
+    if request.kind == 'application':return 'applications'
     if request.kind == 'voyager':
         return 'invitation' if request.path == rutas.voyager(rutas.INVITE) else 'accept'
     return WRITES.get((parse_qs(urlsplit(request.path).query).get('sduiid') or [''])[0], '')
@@ -97,6 +100,7 @@ class Account:
         self.store = Store(settings.account_dir(name))
         self.lock = asyncio.Lock()
         self.page = None
+        self.application = None
         self.connecting = None  # the login from the app in progress on this account (conexion.Login), if any
         self.in_flight = set()
         self.used = clock()  # the last call or query: the page closes after settings.idle_minutes without one
@@ -119,7 +123,7 @@ class Account:
                 raise Refused(409, 'request_id repetido: esa escritura ya salió o está saliendo; no se repite')
             self.in_flight.add(request_id)
         try:
-            self._not_stopped()
+            if request.kind!='application':self._not_stopped()
             await self._acquire(arrived)
             try:
                 return await self._send(request, request_id, arrived)
@@ -136,6 +140,7 @@ class Account:
         self._not_stopped()
         await self._acquire(arrived)
         try:
+            if self.application:raise Refused(503, 'hay una solicitud abierta; espera a que termine')
             page = await self._open(arrived)
             found = pagina.pick_live(page.live, prefixes, variables)
         finally:
@@ -147,6 +152,8 @@ class Account:
                 'source': 'page'}
 
     async def close(self):
+        if not await self._discard_application():
+            self.store.stop('No se pudo descartar la solicitud antes de cerrar; revisa LinkedIn a mano.',self.clock())
         page, self.page = self.page, None
         if page is not None:
             await page.close()
@@ -295,6 +302,8 @@ class Account:
         return dict(HEADERS['page'])
 
     async def _send(self, request, request_id, arrived):
+        if request.kind == 'application':return await self._send_application(request,request_id,arrived)
+        if self.application:raise Refused(503, 'hay una solicitud abierta; espera a que termine')
         self._not_stopped()  # again: a call queued behind the one that stopped the account
         kinds = ('write', write_kind(request)) if request.write else ('read',)
         kinds = tuple(k for k in kinds if k)
@@ -349,3 +358,71 @@ class Account:
         if reason:
             await self._stop(reason, session)
         return answer
+
+    async def _discard_application(self):
+        app,self.application=self.application,None
+        if app:
+            try:await asyncio.wait_for(app.discard(),10)
+            except Exception:return False
+        return True
+
+    async def _send_application(self,request,request_id,arrived):
+        """The same account lock, stop, pacing, budgets and durable write records as fetch writes.
+        Only submit is an external write. A separate permanent job marker survives write-record pruning.
+        """
+        action=request.body['action'];pressed=False
+        try:
+            self._not_stopped()
+            if action=='open':
+                if self.application:raise Refused(422,'Ya hay una solicitud abierta en esta cuenta.')
+                if self.store.application_attempt(request.path):raise Refused(422,'Esta oferta ya tuvo un intento de envío; no se repite.')
+                self._budget(('read','applications'))
+                page=await self._open(arrived)
+                self.application=solicitudes.Application(page,request.path,uuid.uuid4().hex)
+            else:
+                app=self.application
+                if not app or app.path!=request.path or app.session!=request.body['session']:
+                    raise Refused(422,'La sesión de solicitud no existe o no corresponde a esta oferta.')
+                self._budget(('write','applications') if action=='submit' else ('read',))
+            await self.sleep(self.rand(*self.settings.pause))
+            self._not_stopped()
+            if self.clock()-arrived>self.settings.deadline:raise Refused(503,'Se agotó el plazo antes de operar la solicitud.')
+            async with asyncio.timeout(25):  # queue/pause + one fixed step + discard fit the transport deadline
+                app=self.application
+                if action!='open':await app.guard()
+                if action=='submit':
+                    if self.store.application_attempt(request.path):raise Refused(422,'Esta oferta ya tuvo un intento de envío; no se repite.')
+                    button=await app.ready()
+                    self._not_stopped()
+                    self._budget(('write','applications'))
+                    self.store.sending(request_id,self.clock())
+                    self.store.attempt_application(request.path,request_id,self.clock())
+                    self.store.count(('write','applications'),self.clock())
+                    pressed=True  # uncertainty starts at the click boundary, never retried
+                    result=await app.submit(button)
+                    self.application=None
+                else:
+                    self.store.count('read',self.clock())
+                    if action=='fill':result=await app.fill(request.body['values'])
+                    else:result=await getattr(app,action)()
+                    if action=='discard':self.application=None
+            answer=Answer(200,json.dumps(result,ensure_ascii=False),'application/json')
+            if action=='submit':self.store.answered(request_id,answer.__dict__,self.clock())
+            log.info('cuenta=%s op=%s -> 200',self.name,request.operation)
+            return answer
+        except Exception as exc:
+            if self.page and not isinstance(exc,pagina.Stop):
+                try:why=await self.page.trouble()
+                except Exception:why=''
+                if why:exc=pagina.Stop(why,session=pagina.lost_session(why))
+            discarded=await self._discard_application()
+            reason='El formulario cambió; se detuvo la solicitud.'
+            if isinstance(exc,pagina.Stop):
+                await self._stop(str(exc),exc.session)
+            elif not discarded:
+                await self._stop('No se pudo descartar la solicitud; revisa el formulario a mano.')
+            if pressed:raise Refused(504,'El envío pudo haber salido; no se repetirá.') from None
+            if isinstance(exc,Refused):raise
+            if isinstance(exc,pagina.Stop):raise Refused(409,'LinkedIn frenó la solicitud; la cuenta se detiene.') from None
+            if isinstance(exc,solicitudes.Changed):reason=str(exc)
+            raise Refused(422,reason,code='application_shape') from None

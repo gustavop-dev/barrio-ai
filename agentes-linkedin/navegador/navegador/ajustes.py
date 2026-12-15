@@ -20,15 +20,15 @@ LINKEDIN_TIMEOUT_MS = 30000
 # day of one account is at most about 880 reads and 90 writes (20 comments and replies, 20 reactions, 20 follows,
 # 20 invitations, 10 accepts). Windows are rolling, while the operator counts local days: two halves of two days can
 # fall in one window, hence about 1.5 times its caps per kind. The hourly ones smooth the network rounds.
-WRITE_KINDS = ('comment', 'reaction', 'follow', 'invitation', 'accept')
+WRITE_KINDS = ('comment', 'reaction', 'follow', 'invitation', 'accept', 'applications')
 BUDGETS = {('read', 'hour'): 150, ('read', 'day'): 1000, ('write', 'hour'): 15, ('write', 'day'): 100,
            ('comment', 'day'): 30, ('reaction', 'day'): 30, ('follow', 'day'): 30, ('invitation', 'day'): 30,
-           ('accept', 'day'): 15}
+           ('accept', 'day'): 15, ('applications', 'day'): 5}
 BUDGET_ENV = {('read', 'hour'): 'NAVEGADOR_LECTURAS_HORA', ('read', 'day'): 'NAVEGADOR_LECTURAS_DIA',
               ('write', 'hour'): 'NAVEGADOR_ESCRITURAS_HORA', ('write', 'day'): 'NAVEGADOR_ESCRITURAS_DIA',
               ('comment', 'day'): 'NAVEGADOR_COMENTARIOS_DIA', ('reaction', 'day'): 'NAVEGADOR_REACCIONES_DIA',
               ('follow', 'day'): 'NAVEGADOR_SEGUIMIENTOS_DIA', ('invitation', 'day'): 'NAVEGADOR_INVITACIONES_DIA',
-              ('accept', 'day'): 'NAVEGADOR_ACEPTACIONES_DIA'}
+              ('accept', 'day'): 'NAVEGADOR_ACEPTACIONES_DIA', ('applications', 'day'): 'NAVEGADOR_POSTULACIONES_DIA'}
 ACCOUNT = re.compile(r'[a-z0-9][a-z0-9_\-]{0,62}')  # the backend's ConnectorAccount.external_account_id
 # Where a browser goes out to the internet: straight (DIRECT) or through a proxy given as scheme://host:port, never with
 # a user or password in it (those come apart, from NAVEGADOR_PROXY_USUARIO and _CLAVE, and are never logged or stored).

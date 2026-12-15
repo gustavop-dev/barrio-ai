@@ -717,6 +717,26 @@
     "weekly_plan": {
       "binding": "team_backend.models.WeeklyPlan",
       "kind": "model"
+    },
+    "application_page": {
+      "kind": "dataclass",
+      "binding": "team_backend.formularios_empleo.FormPage",
+      "description": "Preguntas estructurales y referencia opcional de captura."
+    },
+    "application_answers": {
+      "kind": "json_schema",
+      "binding": "team_backend.respuestas_empleo.ANSWER_SCHEMA",
+      "description": "Respuestas con fuente confirmada y certeza."
+    },
+    "application_checks": {
+      "kind": "json_schema",
+      "binding": "team_backend.respuestas_empleo.VERIFY_SCHEMA",
+      "description": "Sustento de las respuestas que necesitan revisión semántica."
+    },
+    "job_application": {
+      "kind": "model",
+      "binding": "team_backend.models.JobApplication",
+      "description": "Postulación privada persistida."
     }
   },
   "nodes": [
@@ -2775,6 +2795,144 @@
           "senales_referentes"
         ]
       }
+    },
+    {
+      "id": "postulaciones",
+      "label": "Postulaciones",
+      "group": "operacion",
+      "role": "orchestrator",
+      "status": "active",
+      "binding": "team_backend.postulaciones.prepare",
+      "description": "Prepara y envía solicitudes sencillas con pasos fijos, memoria confirmada, aprobación y topes; apagado por defecto.",
+      "skills": [
+        "Postulaciones"
+      ],
+      "tools": [],
+      "course_lists": [],
+      "course_units": [],
+      "course_note": "Este paso no carga una lista curada del curso.",
+      "model": null,
+      "effort": null,
+      "model_note": null,
+      "budget_ref": "ninguno",
+      "input_schemas": [
+        "application_page"
+      ],
+      "output_schemas": [
+        "job_application"
+      ],
+      "activity": {
+        "job_kinds": [
+          "prepare_job_application",
+          "send_job_application"
+        ],
+        "event_roles": [
+          "postulaciones"
+        ]
+      }
+    },
+    {
+      "id": "lector_formulario",
+      "label": "Lector de formularios",
+      "group": "operacion",
+      "role": "specialist",
+      "status": "active",
+      "binding": "team_backend.formularios_empleo.read_form",
+      "description": "Lector de formularios: solo preparación privada; nunca envía solicitudes.",
+      "skills": [
+        "Lector de formularios"
+      ],
+      "tools": [],
+      "course_lists": [],
+      "course_units": [],
+      "course_note": "Este paso no carga una lista curada del curso.",
+      "model": null,
+      "effort": null,
+      "model_note": null,
+      "budget_ref": "ninguno",
+      "input_schemas": [
+        "application_page"
+      ],
+      "output_schemas": [
+        "application_page"
+      ],
+      "activity": {
+        "job_kinds": [
+          "prepare_job_application",
+          "send_job_application"
+        ],
+        "event_roles": []
+      }
+    },
+    {
+      "id": "respuestas_postulacion",
+      "label": "Respuestas de empleo",
+      "group": "operacion",
+      "role": "specialist",
+      "status": "active",
+      "binding": "team_backend.respuestas_empleo.answer_form",
+      "description": "Respuestas de empleo: solo preparación privada; nunca envía solicitudes.",
+      "skills": [
+        "Respuestas de empleo"
+      ],
+      "tools": [
+        "memoria"
+      ],
+      "course_lists": [],
+      "course_units": [],
+      "course_note": "Este paso no carga una lista curada del curso.",
+      "model": "POSTULACIONES_MODELO (claude-sonnet-5-5)",
+      "effort": "low",
+      "model_note": null,
+      "budget_ref": "proveedor",
+      "input_schemas": [
+        "application_page"
+      ],
+      "output_schemas": [
+        "application_answers"
+      ],
+      "activity": {
+        "job_kinds": [
+          "prepare_job_application",
+          "send_job_application"
+        ],
+        "event_roles": []
+      }
+    },
+    {
+      "id": "verificador_postulacion",
+      "label": "Verificador de empleo",
+      "group": "operacion",
+      "role": "specialist",
+      "status": "active",
+      "binding": "team_backend.respuestas_empleo.verify",
+      "description": "Verificador de empleo: solo preparación privada; nunca envía solicitudes.",
+      "skills": [
+        "Verificador de empleo"
+      ],
+      "tools": [
+        "memoria"
+      ],
+      "course_lists": [],
+      "course_units": [],
+      "course_note": "Este paso no carga una lista curada del curso.",
+      "model": "POSTULACIONES_MODELO (claude-sonnet-5-5)",
+      "effort": "low",
+      "model_note": null,
+      "budget_ref": "proveedor",
+      "input_schemas": [
+        "application_answers"
+      ],
+      "output_schemas": [
+        "application_checks"
+      ],
+      "activity": {
+        "job_kinds": [
+          "prepare_job_application",
+          "send_job_application"
+        ],
+        "event_roles": []
+      }
     }
   ],
   "edges": [
@@ -4198,6 +4356,62 @@
       "response_required": false,
       "status": "active",
       "condition": "Artefacto persistido: Gustavo lo ve en el Calendario y puede cambiar un tipo, mover dos días o descartar una idea; si no toca nada, se sigue tal cual."
+    },
+    {
+      "id": "leer_formulario",
+      "from": "postulaciones",
+      "to": "lector_formulario",
+      "cycles": [
+        "postulaciones"
+      ],
+      "request_kind": "workflow_step",
+      "request_schema": "application_page",
+      "response_schema": "application_page",
+      "max_calls_per_cycle": 1,
+      "response_required": true,
+      "status": "active"
+    },
+    {
+      "id": "responder_postulacion",
+      "from": "postulaciones",
+      "to": "respuestas_postulacion",
+      "cycles": [
+        "postulaciones"
+      ],
+      "request_kind": "workflow_step",
+      "request_schema": "application_page",
+      "response_schema": "application_answers",
+      "max_calls_per_cycle": 1,
+      "response_required": true,
+      "status": "active",
+      "runtime": {
+        "purposes": {
+          "anthropic": [
+            "job-application-answer"
+          ]
+        }
+      }
+    },
+    {
+      "id": "verificar_postulacion",
+      "from": "postulaciones",
+      "to": "verificador_postulacion",
+      "cycles": [
+        "postulaciones"
+      ],
+      "request_kind": "workflow_step",
+      "request_schema": "application_answers",
+      "response_schema": "application_checks",
+      "max_calls_per_cycle": 1,
+      "response_required": true,
+      "status": "active",
+      "runtime": {
+        "purposes": {
+          "anthropic": [
+            "job-application-verify"
+          ]
+        }
+      }
     }
   ],
   "cycles": [
@@ -5221,6 +5435,55 @@
         "note": "Ledger acotado ligado al presupuesto original sin modificar checkpoints antiguos; misma propuesta y versión. Incertidumbre nunca se repite automáticamente."
       },
       "budget_parent_cycle": "perfil_periodico"
+    },
+    {
+      "id": "postulaciones",
+      "label": "Preparación y envío de postulaciones",
+      "status": "active",
+      "orchestrator": "postulaciones",
+      "participants": [
+        "postulaciones",
+        "lector_formulario",
+        "respuestas_postulacion",
+        "verificador_postulacion"
+      ],
+      "triggers": [
+        {
+          "kind": "prepare_job_application",
+          "cadence": "Página guardada por comando; se reanuda tras responder en Tu turno (texto o voz). POSTULACIONES_ENABLED=false por defecto.",
+          "binding": "team_backend.postulaciones.queue",
+          "deduplication": "UUID por postulación, formulario, currículum y versiones de memoria; bloqueo de fila al preparar."
+        },
+        {
+          "kind": "send_job_application",
+          "cadence": "Comando --navegador, preparación lista, respuestas del miembro o aprobación; exige POSTULACIONES_ENVIO_ENABLED.",
+          "binding": "team_backend.postulaciones.send",
+          "deduplication": "UUID por postulación, respuestas, aprobación y memoria; bloqueo por cuenta y registro permanente de intento en navegador."
+        }
+      ],
+      "loops": [],
+      "gates": [],
+      "limits": {
+        "budget_refs": [
+          "proveedor"
+        ],
+        "max_depth": 1,
+        "calls": "Hasta 20 páginas; respuestas verificadas, controles por id y solo cinco operaciones fijas del navegador.",
+        "scope": "Tope propio de 5 envíos por 24 horas y topes de escritura del navegador; nunca repite un envío incierto."
+      },
+      "ledger": {
+        "status": "existing_records_only",
+        "records": [
+          "JobApplication",
+          "TeamQuestion",
+          "Job",
+          "AuditEvent",
+          "usage_ledger",
+          "Notification"
+        ],
+        "checkpoint_resume": true,
+        "note": "Conserva respuestas, aprobación, intento y snapshot de envío. Desconocidos preguntan al miembro; cambios revocan aprobación."
+      }
     }
   ],
   "code_bindings": {
@@ -5251,7 +5514,9 @@
       "prepare_profile_assets": "perfil",
       "plan_week": "director_editorial",
       "monthly_review": "analista_barrio_resultados",
-      "prepare_buyer_draft": "relaciones_comunidad"
+      "prepare_buyer_draft": "relaciones_comunidad",
+      "prepare_job_application": "postulaciones",
+      "send_job_application": "postulaciones"
     },
     "stage_roles": {
       "director": [

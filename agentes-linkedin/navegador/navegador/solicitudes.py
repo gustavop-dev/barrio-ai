@@ -1,0 +1,244 @@
+"""Fixed Easy Apply DOM steps. No caller-supplied selectors, URLs, scripts or upload paths.
+
+OBSERVED 2026-12-15: progress, lazy-column, footer, native fields, saved résumé radio labels,
+follow checkbox and two-stage discard; this is not a dialog. Review values and success markup
+have NOT been observed: unsupported summaries/confirmations fail closed, never imply success.
+"""
+import re
+from . import pagina
+
+TIMEOUT=5000
+PROGRESS='[componentkey="sduiA11y_screenStart"]'
+COLUMN='[data-testid="lazy-column"]'
+# Locate the smallest common container; never return the job page or similar-job cards.
+ROOT="""() => {
+ const shown=e=>!!(e.getClientRects().length) && getComputedStyle(e).visibility!=='hidden';
+ const starts=[...document.querySelectorAll('[componentkey="sduiA11y_screenStart"]')].filter(shown);
+ if(starts.length!==1) return null;
+ let n=starts[0];
+ while(n && !['BODY','HTML','MAIN'].includes(n.tagName)) {
+   if(n.querySelector('[data-testid="lazy-column"]') && n.querySelector('footer') &&
+      n.querySelector('button[aria-label="Descartar"]')) {
+     if(n.querySelector('[componentkey^="job-card-component-ref"]')) return null;
+     return n;
+   }
+   n=n.parentElement;
+ }
+ return null;
+}"""
+SNAPSHOT="""root => {
+ const clone=root.cloneNode(true), src=[...root.querySelectorAll('input,select,textarea')];
+ [...clone.querySelectorAll('input,select,textarea')].forEach((n,i)=>{
+   const o=src[i];
+   if(o.tagName==='SELECT') [...n.options].forEach((v,j)=>v.toggleAttribute('selected',o.options[j].selected));
+   else if(o.type==='checkbox'||o.type==='radio') n.toggleAttribute('checked',o.checked);
+   else if(o.tagName==='TEXTAREA') n.textContent=o.value;
+   else n.setAttribute('value',o.value);
+ });
+ clone.querySelectorAll('script,style').forEach(n=>n.remove());
+ return clone.outerHTML;
+}"""
+
+
+class Changed(Exception):pass
+
+
+async def one(locator,what):
+    if await locator.count()!=1:raise Changed(f'No hay exactamente un control «{what}»; se descartó la solicitud.')
+    return locator
+
+
+class Application:
+    def __init__(self,page,path,session):
+        self.page,self.tab,self.path,self.session=page,page.tab,path,session
+        self.number=None;self.total=None;self.root=None;self.reviewed_html=None
+
+    async def guard(self):
+        why=await self.page.trouble()
+        if why:raise pagina.Stop(why,session=pagina.lost_session(why))
+        # Never accept a redirected job, external page, login or checkpoint as an application.
+        from urllib.parse import urlsplit
+        if urlsplit(self.tab.url).path!=self.path:raise Changed('La página dejó de ser la oferta de la solicitud.')
+
+    async def read(self,expected=None):
+        await self.guard()
+        handle=await self.tab.evaluate_handle(ROOT)
+        self.root=handle.as_element()
+        if self.root is None:raise Changed('No se reconoce el formulario de solicitud sencilla.')
+        starts=await self.root.query_selector_all(PROGRESS);columns=await self.root.query_selector_all(COLUMN)
+        if len(starts)!=1 or len(columns)!=1:raise Changed('El formulario tiene secciones ambiguas.')
+        progress=re.fullmatch(r'\s*(\d+)\s*/\s*(\d+)\s*páginas\s*',await starts[0].inner_text())
+        if not progress or not 1<=int(progress[1])<=int(progress[2])<=20:
+            raise Changed('El progreso del formulario no se reconoce.')
+        number,total=map(int,progress.groups())
+        if self.total is not None and total!=self.total:raise Changed('Cambió el número de páginas de la solicitud.')
+        if self.number is not None and number not in (expected or (self.number,)):
+            raise Changed('La página de la solicitud cambió fuera de los pasos permitidos.')
+        self.total=total
+        title=await columns[0].query_selector('p')
+        if title is None or not (await title.inner_text()).strip():raise Changed('La página no tiene título de sección.')
+        footer=await self.root.query_selector_all('footer')
+        if len(footer)!=1:raise Changed('El formulario no tiene un único pie de página.')
+        buttons=await footer[0].query_selector_all('button')
+        names=[' '.join((await b.inner_text()).split()) for b in buttons]
+        expected=['Enviar solicitud'] if number==total else ['Revisar'] if number==total-1 else ['Siguiente']
+        # OBSERVED 2026-12-15: the review page's footer holds only «Enviar solicitud» (going back is «Editar …» above).
+        if 1<number<total:expected=['Volver',*expected]
+        if names!=expected:raise Changed('Los botones del formulario no corresponden al paso esperado.')
+        if number==total:
+            # OBSERVED 2026-12-15: on the review page «Revisa tu solicitud» is a heading, not the column's first paragraph.
+            marks=[e for e in await self.root.query_selector_all('h1,h2,h3,h4,p') if (await e.inner_text()).strip()=='Revisa tu solicitud']
+            if len(marks)!=1:raise Changed('No se reconoce la revisión de la solicitud.')
+        self.number=number
+        errors=[]
+        # ASSUMED accessibility convention, not yet observed on a real employer's validation page.
+        for item in await self.root.query_selector_all('[role="alert"], [aria-invalid="true"]'):
+            if await item.is_visible():
+                text=(await item.inner_text()).strip()
+                if text:errors.append(text)
+                elif await item.get_attribute('aria-invalid')=='true':errors.append('Revisa el campo marcado como inválido.')
+        return {'session':self.session,'html':await self.root.evaluate(SNAPSHOT),'errors':errors}
+
+    async def button(self,text,footer=True):
+        # The form root was checked first; require one button in it, including all duplicates.
+        matches=await self.root.query_selector_all('footer button' if footer else 'button')
+        matches=[b for b in matches if ' '.join((await b.inner_text()).split())==text]
+        if len(matches)!=1:raise Changed(f'No hay exactamente un botón «{text}».')
+        return matches[0]
+
+    async def open(self):
+        await self.tab.goto(pagina.ORIGIN+self.path,wait_until='domcontentloaded',timeout=30000)
+        await self.guard()
+        # OBSERVED: similar-job cards carry the same text; exclude only those cards.
+        candidates=self.tab.locator('button').filter(has_text=re.compile(r'^\s*Solicitud sencilla\s*$'))
+        found=[]
+        for candidate in await candidates.all():
+            if await candidate.is_visible() and not await candidate.evaluate('(e)=>!!e.closest(\'[componentkey^="job-card-component-ref"]\')'):
+                found.append(candidate)
+        if len(found)!=1:raise Changed('No hay exactamente un botón «Solicitud sencilla» de esta oferta.')
+        await found[0].click(timeout=TIMEOUT)
+        await self.tab.locator(PROGRESS).wait_for(state='visible',timeout=TIMEOUT)
+        result=await self.read()
+        if self.number!=1:raise Changed('La solicitud no empezó en la primera página; puede haber un borrador.')
+        return result
+
+    async def fill(self,values):
+        await self.read()
+        controls=await self.root.query_selector_all('input,select,textarea')
+        # Validate every target before any field changes. Radio group names are reader-returned control identifiers.
+        targets=[]
+        for key,value in values.items():
+            matches=[c for c in controls if await c.get_attribute('id')==key or
+                     await c.get_attribute('type')=='radio' and (await c.get_attribute('name')==key or
+                     await c.evaluate("e=>e.closest('fieldset,[role=radiogroup]')?.id")==key)]
+            if not matches:raise Changed('El identificador no pertenece a la página actual de la solicitud.')
+            types=[await c.get_attribute('type') for c in matches]
+            if all(t=='radio' for t in types):
+                # OBSERVED résumé label; generic radios use their associated visible label.
+                selected=[]
+                for c in matches:
+                    label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && e.closest('[aria-label]')?.getAttribute('aria-label')) || ''")
+                    if label==value:selected.append(c)
+                if len(selected)!=1:raise Changed('La opción de radio no coincide con una única etiqueta.')
+                targets.append((selected[0],'radio',True));continue
+            if len(matches)!=1:raise Changed('Hay controles repetidos en la solicitud.')
+            c=matches[0];kind=types[0];tag=await c.evaluate('e=>e.tagName.toLowerCase()')
+            if kind=='checkbox':
+                if type(value) is not bool:raise Changed('La casilla requiere un booleano.')
+                label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && e.closest('[aria-label]')?.getAttribute('aria-label')) || ''")
+                if value and re.search(r'\b(sigue|seguir|siguiendo|follow)\b',label,re.I):
+                    raise Changed('No se permite seguir a la empresa al postular.')
+            elif tag=='select':
+                opts=[o for o in await c.query_selector_all('option') if (await o.inner_text()).strip()==value and not await o.is_disabled()]
+                if len(opts)!=1:raise Changed('La opción no coincide con un único texto de la lista.')
+                kind='select'
+            elif tag=='textarea' or tag=='input' and kind in (None,'text','tel','email','number','url'):
+                if not isinstance(value,str):raise Changed('El campo requiere texto.')
+                kind='text'
+            else:raise Changed('Tipo de control no permitido; cargar archivos queda fuera de esta fase.')
+            targets.append((c,kind,value))
+        for c,kind,value in targets:
+            await self.guard()
+            if kind in ('radio','checkbox'):
+                # OBSERVED 2026-12-15: the native input is hidden; the visible control is its role=radio/checkbox wrapper.
+                if await c.is_checked()!=value:
+                    if await c.is_visible():await c.set_checked(value,timeout=TIMEOUT)
+                    else:
+                        wrapper=(await c.evaluate_handle("e=>e.closest('[role=radio],[role=checkbox]')")).as_element()
+                        if wrapper is None:raise Changed('El control no es visible ni tiene un envoltorio reconocible.')
+                        await wrapper.click(timeout=TIMEOUT)
+                        await self.tab.wait_for_function('([e,v])=>e.checked===v',arg=[c,value],timeout=TIMEOUT)
+                if await c.is_checked()!=value:raise Changed('El control no quedó en el estado pedido.')
+            elif kind=='select':await c.select_option(label=value,timeout=TIMEOUT)
+            else:
+                await c.fill(value,timeout=TIMEOUT)  # replaces the old telephone, never appends
+                if await c.get_attribute('aria-autocomplete')=='list':
+                    # ASSUMED accessible typeahead; ambiguity or an unrecognized list stops instead of free typing.
+                    await self.tab.wait_for_function("""root=>[...root.querySelectorAll('[role="option"]')].some(
+                        e=>e.getClientRects().length)""",arg=self.root,timeout=TIMEOUT)
+                    options=[]
+                    for option in await self.root.query_selector_all('[role="option"]'):
+                        label=await option.get_attribute('aria-label') or ' '.join((await option.inner_text()).split())
+                        if await option.is_visible() and label==value:options.append(option)
+                    if len(options)!=1:raise Changed('No hay una única opción de ubicación dentro del formulario.')
+                    await options[0].click(timeout=TIMEOUT)
+            await self.tab.wait_for_timeout(150)
+        result=await self.read()
+        if self.number==self.total:self.reviewed_html=result['html']
+        return result
+
+    async def advance(self):
+        await self.read();before=self.number
+        if before==self.total:raise Changed('La revisión solo admite envío o descarte.')
+        button=await self.button('Revisar' if before==self.total-1 else 'Siguiente')
+        await button.click(timeout=TIMEOUT)
+        await self.tab.wait_for_function("""n=>{
+            const p=document.querySelector('[componentkey="sduiA11y_screenStart"]');
+            const errors=[...document.querySelectorAll('[role="alert"],[aria-invalid="true"]')].some(
+                e=>e.getClientRects().length && (e.getAttribute('aria-invalid')==='true'||e.textContent.trim()));
+            return p && parseInt(p.textContent)!==n || errors;
+        }""",arg=before,timeout=TIMEOUT)
+        result=await self.read(expected=(before,before+1))
+        if self.number!=before+1 and not (self.number==before and result['errors']):
+            raise Changed('La solicitud no avanzó exactamente una página.')
+        return result
+
+    async def ready(self):
+        result=await self.read()
+        if self.number!=self.total or result['errors']:raise Changed('La solicitud no está lista para enviar.')
+        if not self.reviewed_html or result['html']!=self.reviewed_html:
+            raise Changed('La revisión cambió desde la última lectura; no se envió la solicitud.')
+        follow=[]
+        for c in await self.root.query_selector_all('input[type="checkbox"]'):
+            label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && e.closest('[aria-label]')?.getAttribute('aria-label')) || ''")
+            if re.search(r'\b(sigue|seguir|siguiendo|follow)\b',label,re.I):follow.append(c)
+        if len(follow)!=1 or await follow[0].is_checked():raise Changed('Debe estar desmarcada la única casilla de seguir a la empresa.')
+        if await self.tab.get_by_text('Solicitud enviada',exact=True).count():
+            raise Changed('La página ya mostraba una confirmación; requiere revisión manual.')
+        return await self.button('Enviar solicitud')
+
+    async def submit(self,button):
+        await button.click(timeout=TIMEOUT)
+        # ASSUMED positive wording, NOT a claim about real markup. Absence is uncertain, never success.
+        confirmation=self.tab.get_by_text('Solicitud enviada',exact=True)
+        await confirmation.first.wait_for(state='visible',timeout=TIMEOUT)
+        await self.guard()
+        await one(confirmation,'confirmación de envío')
+        if await confirmation.evaluate('(e)=>!!e.closest(\'[componentkey^="job-card-component-ref"]\')'):
+            raise Changed('La confirmación pertenece a otra tarjeta de oferta.')
+        if await self.tab.locator(PROGRESS).count():raise Changed('El formulario sigue abierto tras el envío.')
+        return {'session':self.session,'confirmation':await confirmation.inner_text()}
+
+    async def discard(self):
+        # Also attempted on unexpected pages. Never click Guardar, even when discard fails.
+        close=self.tab.locator('button[aria-label="Descartar"]')
+        await (await one(close,'Descartar')).click(timeout=TIMEOUT)
+        save=self.tab.get_by_role('button',name='Guardar',exact=True)
+        await save.first.wait_for(state='visible',timeout=TIMEOUT)
+        await one(save,'Guardar')
+        confirm=self.tab.locator('button').filter(has_text=re.compile(r'^\s*Descartar\s*$'))
+        await (await one(confirm,'Descartar')).click(timeout=TIMEOUT)
+        await save.wait_for(state='hidden',timeout=TIMEOUT)
+        if await self.tab.locator(PROGRESS).count():raise Changed('No se pudo comprobar el descarte de la solicitud.')
+        await self.guard()
+        return {'session':self.session,'discarded':True}

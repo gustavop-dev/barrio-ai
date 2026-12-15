@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from .errores import LinkedInError, Uncertain
 
-KINDS = ('voyager', 'sdui', 'page')
+KINDS = ('voyager', 'sdui', 'page', 'application')
 # The headers each kind of call carries. The service adds the csrf-token (the page's JSESSIONID, read inside the page,
 # never sent to us) and, for the server-driven UI, the x-li-* headers of the page's own latest call; nothing else.
 HEADERS = {
@@ -26,7 +26,7 @@ HEADERS = {
     'page': {'accept': 'text/html'},
 }
 STOP = (401, 403, 429, 999)
-BAD_PATHS = ('/login', '/checkpoint', '/uas', '/authwall')
+BAD_PATHS = ('/login', '/checkpoint', '/uas', '/authwall', '/captcha', '/challenge')
 CHALLENGE = ('captcha', 'challenge', 'checkpoint', 'security verification', 'unusual activity')
 CHALLENGE_TITLE = re.compile(r'<title>[^<]*(security verification|verificaci|captcha|checkpoint)', re.I)
 CODE = re.compile(r'[A-Za-z][A-Za-z0-9_]{1,59}')
@@ -123,7 +123,7 @@ def check_answer(request, answer):
         raise LinkedInError(f'LinkedIn: HTTP {status} en {name}' + (f' ({code}).' if code else '.'),
                             kind=f'linkedin/{code}' if code else 'not_found' if status == 404 else 'http_error',
                             status=status)
-    if request.kind != 'voyager':
+    if request.kind not in ('voyager', 'application'):
         return text
     if not isinstance(data, dict):
         if request.write:

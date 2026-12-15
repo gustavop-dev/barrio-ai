@@ -49,22 +49,24 @@ def is_pending(item,now=None):
     return (item.state==TeamQuestion.State.OPEN and not (item.postponed_until and item.postponed_until>now)
             and not (item.deadline and item.deadline<now))
 
-def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answer_type='text',options=None,deadline=None,member=None):
+def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answer_type='text',options=None,deadline=None,member=None,confirm_known=False):
     """An agent asks a member (`member`, the one whose piece, post or profile needs it) for a fact. Idempotent per member
-    and key; never re-asks her a declined, open, withdrawn or known key."""
+    and key; never re-asks her a declined, open or withdrawn key. Only an explicit reconfirmation
+    (a changed application after approval) may ask a known key again."""
     try:key=_normal_key(memory_key)
     except ValueError:return None
     member=miembros.resolve(member)
     question=(question or '').strip();purpose=(purpose or '').strip()
     if answer_type not in TeamQuestion.AnswerType.values:answer_type='text'
-    options=[str(o).strip()[:120] for o in (options or []) if str(o).strip()][:12]
-    if answer_type=='choice' and len(options)<2:answer_type='text';options=[]
+    size,limit=(500,100) if memory.employment_key(key) else (120,12)
+    options=[str(o).strip()[:size] for o in (options or []) if str(o).strip()][:limit]
+    if answer_type=='choice' and len(options)<(1 if memory.employment_key(key) else 2):answer_type='text';options=[]
     withdrawn={r['key'] for r in hechos.latest(member) if memory.retired(r['value'])}
-    if not question or key in closed_keys(member) or key in known_keys(member) or key in withdrawn:return None
+    if not question or key in closed_keys(member) or (key in known_keys(member) and not confirm_known) or key in withdrawn:return None
     try:
         with transaction.atomic():
             item=TeamQuestion.objects.create(kind=TeamQuestion.Kind.ASK,agent=agent[:60],question=question[:1000],purpose=purpose[:1000],
-                                             memory_key=key,suggested_public=bool(suggested_public),origin=origin[:120],
+                                             memory_key=key,suggested_public=bool(suggested_public) and not memory.employment_key(key),origin=origin[:120],
                                              answer_type=answer_type,options=options,deadline=deadline,member=member)
     except IntegrityError:return None
     audit(None,'team.question_asked',item.id,agent=agent,key=key)
@@ -144,7 +146,7 @@ def sync_memory_proposals(member=None):
             with transaction.atomic():
                 TeamQuestion.objects.create(kind=TeamQuestion.Kind.CONFIRM,agent='posicionamiento',question=CONFIRM_QUESTION,
                     purpose=CONFIRM_PURPOSE,memory_key=row['key'],proposed_value=value,memory_id=row['id'],
-                    suggested_public=memory.publishable(value),origin='memoria',member=member)
+                    suggested_public=memory.publishable(value) and not memory.employment_key(row['key']),origin='memoria',member=member)
             created+=1
         except IntegrityError:continue
     return created
@@ -188,7 +190,7 @@ def answer(user,question_id,text='',public_use=None,accept=False,value=None,free
     with transaction.atomic():
         item=TeamQuestion.objects.select_for_update().get(id=question_id);_hers(user,item)
         if item.state!=TeamQuestion.State.OPEN:raise Conflict('La pregunta ya no está abierta.')
-        public=item.suggested_public if public_use is None else bool(public_use)
+        public=(item.suggested_public if public_use is None else bool(public_use)) and not memory.employment_key(item.memory_key)
         if item.kind==TeamQuestion.Kind.CONFIRM and accept and not text:
             stored=dict(item.proposed_value,uso_publico=public);shown='(confirmado tal como estaba)'
         elif item.kind==TeamQuestion.Kind.CONFIRM:
@@ -196,11 +198,14 @@ def answer(user,question_id,text='',public_use=None,accept=False,value=None,free
             stored={'texto':text,'uso_publico':public};shown=text
         else:
             stored={'texto':_typed_text(item,text,value,free),'uso_publico':public};shown=stored['texto']
+        if memory.employment_key(item.memory_key) and item.kind==TeamQuestion.Kind.ASK and (free or item.answer_type=='text' or not text):
+            stored['respuesta']=text if free or item.answer_type=='text' else str(value)
         # Her answer is her memory: the question's member's, whoever wrote it (organizaciones, phase 4).
         result=hechos.set_fact(item.member,item.memory_key,stored,f'user:{user.pk}',f'Respuesta de Gustavo en la Bandeja a «{item.question[:200]}» ({item.id})')
         item.state=TeamQuestion.State.ANSWERED;item.answer=shown;item.public_use=public;item.memory_version=result['version']
         item.answered_by=user;item.answered_at=timezone.now();item.save()
     audit(user,'team.question_answered',item.id,key=item.memory_key,public=public)
+    _employment_changed(item)
     if item.agent=='perfil':
         from .perfil import fact_answered
         transaction.on_commit(lambda:fact_answered(item.memory_key))
@@ -220,6 +225,7 @@ def undo(user,question_id):
         item.state=TeamQuestion.State.OPEN;item.answer='';item.public_use=None;item.memory_version=None
         item.answered_by=None;item.answered_at=None;item.save()
     audit(user,'team.question_undone',item.id,key=item.memory_key)
+    _employment_changed(item)
     if item.agent=='perfil':
         clean_profile_questions(user)
         item.refresh_from_db()
@@ -242,6 +248,7 @@ def decline(user,question_id):
         if item.state!=TeamQuestion.State.OPEN:raise Conflict('La pregunta ya no está abierta.')
         item.state=TeamQuestion.State.DECLINED;item.answered_by=user;item.answered_at=timezone.now();item.save()
     audit(user,'team.question_declined',item.id,key=item.memory_key)
+    _employment_changed(item)
     return item
 
 # --------------------------------------------------------------------------- what the team knows about Gustavo
@@ -262,7 +269,7 @@ def facts(member=None):
         else:origin={'kind':'memoria'}
         versions=len([v for v in hechos.confirmed_history(member,key) if not memory.retired(v['value'])])
         out.append({'key':key,'topic':(value.get('tema') if isinstance(value,dict) else None) or (q.question if q else key),
-                    'text':text,'public_use':memory.publishable(value),'version':row['version'],'edits':max(1,versions),
+                    'text':text,'public_use':memory.publishable(value) and not memory.employment_key(key),'version':row['version'],'edits':max(1,versions),
                     'origin':origin,'updated_at':row['created_at']})
     return out
 
@@ -286,7 +293,8 @@ def correct(user,key,text,public_use):
     key=_normal_key(key);member=miembros.member_for(user)
     if key not in known_keys(member):raise Conflict('Ese dato no está en la memoria confirmada.')
     current=next(r['value'] for r in hechos.latest(member) if r['key']==key)
-    value={'texto':text,'uso_publico':bool(public_use)}
+    public_use=bool(public_use) and not memory.employment_key(key)
+    value={'texto':text,'uso_publico':public_use}
     if isinstance(current,dict) and current.get('tema'):value['tema']=current['tema']
     hechos.set_fact(member,key,value,f'user:{user.pk}','Corrección de Gustavo en la Bandeja')
     audit(user,'memory.corrected',key,public=bool(public_use))
@@ -304,3 +312,9 @@ def recently_resolved(days=7,member=None):
     labels={'answered':'Respondida','declined':'No quisiste compartirla'}
     return [{'kind':'question','id':str(q.id),'title':q.question,'agent':q.agent,'at':q.answered_at,'how':labels[q.state]}
             for q in miembros.own(TeamQuestion.objects.filter(state__in=['answered','declined'],answered_at__gte=since),member).order_by('-answered_at')]
+
+
+def _employment_changed(item):
+    if memory.employment_key(item.memory_key):
+        from .postulaciones import question_changed
+        transaction.on_commit(lambda:question_changed(item))

@@ -2,9 +2,9 @@
 
 <!-- Generado por scripts/grafo/mermaid.py. No editar a mano. -->
 
-Versión `6.19-investigacion-web` · SHA-256 `0bd5979d718e2e23a983dda1998ac99b1f89998aff18c171b8ec6add94ab34d7`.
+Versión `6.19-investigacion-web` · SHA-256 `ae79a6f384ea9e8780281461ed60729ed46747cc45b0aa38b735b0ef2e392e34`.
 
-46 nodos (46 activos), 75 aristas y 17 ciclos.
+50 nodos (50 activos), 78 aristas y 18 ciclos.
 
 Pieza diaria, red, consulta de evidencia, referentes mensuales, experimentos de referentes, comunidad mensual y Perfil ejecutan sus llamadas mediante el registro y un ledger persistido. Las flechas de pasos y gates pertenecen al workflow determinista; no conceden permisos a los especialistas. Las respuestas vuelven al dueño del ciclo. Las variantes A/B de redacción comparten una llamada y los cinco lectores otra; sus contadores sobreviven a un reinicio.
 
@@ -62,6 +62,10 @@ flowchart TD
     ruteador_capturas["Destino de capturas · specialist"]
     intencion_captura["Intención de captura · Jev · specialist"]
     transcripcion["Transcripción de audio · specialist"]
+    postulaciones["Postulaciones · orchestrator"]
+    lector_formulario["Lector de formularios · specialist"]
+    respuestas_postulacion["Respuestas de empleo · specialist"]
+    verificador_postulacion["Verificador de empleo · specialist"]
   end
   subgraph grupo_estrategia["estrategia"]
     posicionamiento["Posicionamiento · orchestrator"]
@@ -146,6 +150,9 @@ flowchart TD
   perfil -->|"perfil_revision_assets · call · ≤2"| revision_perfil
   perfil -->|"perfil_reparar_explicacion · call · ≤1"| ciclo_perfil
   director_editorial -->|"plan_a_gustavo · handoff · ≤1"| gustavo
+  postulaciones -->|"leer_formulario · workflow_step · ≤1"| lector_formulario
+  postulaciones -->|"responder_postulacion · workflow_step · ≤1"| respuestas_postulacion
+  postulaciones -->|"verificar_postulacion · workflow_step · ≤1"| verificador_postulacion
 ```
 
 ## Pieza diaria
@@ -629,6 +636,27 @@ flowchart TD
   perfil -->|"perfil_reparar_explicacion · call · ≤1"| ciclo_perfil
 ```
 
+## Preparación y envío de postulaciones
+
+Estado: `active`. Orquestador: `postulaciones`.
+
+- `prepare_job_application`: Página guardada por comando; se reanuda tras responder en Tu turno (texto o voz). POSTULACIONES_ENABLED=false por defecto.
+- `send_job_application`: Comando --navegador, preparación lista, respuestas del miembro o aprobación; exige POSTULACIONES_ENVIO_ENABLED.
+
+```mermaid
+flowchart TD
+  classDef planned stroke-dasharray: 5 5,fill:#f5f5f5,color:#555;
+  subgraph grupo_operacion["operacion"]
+    postulaciones["Postulaciones · orchestrator"]
+    lector_formulario["Lector de formularios · specialist"]
+    respuestas_postulacion["Respuestas de empleo · specialist"]
+    verificador_postulacion["Verificador de empleo · specialist"]
+  end
+  postulaciones -->|"leer_formulario · workflow_step · ≤1"| lector_formulario
+  postulaciones -->|"responder_postulacion · workflow_step · ≤1"| respuestas_postulacion
+  postulaciones -->|"verificar_postulacion · workflow_step · ≤1"| verificador_postulacion
+```
+
 ## Contratos referenciados
 
 Los nombres siguientes enlazan las definiciones existentes. Las aristas con runtime validan JSON Schema, modelos, dataclasses o bytes según el contrato. Los demás contratos conservan su naturaleza descriptiva hasta que se migre su ciclo.
@@ -729,6 +757,10 @@ Los nombres siguientes enlazan las definiciones existentes. Las aristas con runt
 | `rework_input` | `json_schema` | [team_backend.orquestacion_schemas.REWORK_INPUT](../../agentes-linkedin/infra/src/team_backend/orquestacion_schemas.py) |
 | `rework` | `json_schema` | [team_backend.editorial.REWORK_SCHEMA](../../agentes-linkedin/infra/src/team_backend/editorial.py) |
 | `weekly_plan` | `model` | [team_backend.models.WeeklyPlan](../../agentes-linkedin/infra/src/team_backend/models.py) |
+| `application_page` | `dataclass` | [team_backend.formularios_empleo.FormPage](../../agentes-linkedin/infra/src/team_backend/formularios_empleo.py) |
+| `application_answers` | `json_schema` | [team_backend.respuestas_empleo.ANSWER_SCHEMA](../../agentes-linkedin/infra/src/team_backend/respuestas_empleo.py) |
+| `application_checks` | `json_schema` | [team_backend.respuestas_empleo.VERIFY_SCHEMA](../../agentes-linkedin/infra/src/team_backend/respuestas_empleo.py) |
+| `job_application` | `model` | [team_backend.models.JobApplication](../../agentes-linkedin/infra/src/team_backend/models.py) |
 
 ## Aristas y contratos
 
@@ -809,3 +841,6 @@ Los nombres siguientes enlazan las definiciones existentes. Las aristas con runt
 | `perfil_revision_assets` | `profile_assets_request` | `profile_assets_review` |
 | `perfil_reparar_explicacion` | `profile_explanation_request` | `profile_explanation` |
 | `plan_a_gustavo` | `weekly_plan` | `weekly_plan` |
+| `leer_formulario` | `application_page` | `application_page` |
+| `responder_postulacion` | `application_page` | `application_answers` |
+| `verificar_postulacion` | `application_answers` | `application_checks` |

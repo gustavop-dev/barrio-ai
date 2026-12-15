@@ -2238,3 +2238,63 @@ class JobOffer(models.Model):
         constraints=[models.UniqueConstraint(fields=['account','external_id'],name='unique_job_offer')]
         indexes=[models.Index(fields=['account','eligibility','status'],name='job_offer_board')]
     def __str__(self):return f'{self.title} · {self.company}'
+
+
+def resume_path(instance,filename):return _media_name('empleo/curriculums',filename)
+
+class Resume(models.Model):
+    """A member-supplied version; files are private and served only after checking account ownership."""
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    member=models.ForeignKey(Member,on_delete=models.PROTECT,null=True,blank=True,related_name='resumes')
+    account=models.ForeignKey(ConnectorAccount,on_delete=models.PROTECT,related_name='resumes')
+    file=models.FileField(upload_to=resume_path,max_length=200)
+    name=models.CharField(max_length=200)
+    language=models.CharField(max_length=20,default='es')
+    target_roles=models.JSONField(default=list,blank=True)
+    uploaded_to_linkedin=models.BooleanField(default=False)
+    created_at=models.DateTimeField(default=timezone.now)
+    class Meta:ordering=['-created_at']
+
+class JobApplication(models.Model):
+    """One local application per account and offer. Fixed execution records the attempt before submit; uncertain writes never repeat."""
+    class State(models.TextChoices):
+        PREPARING='preparando','Preparando'
+        WAITING='esperando_miembro','Esperando tu respuesta'
+        READY='lista','Lista'
+        SENT='enviada','Enviada'
+        REPLIED='respondieron','Respondieron'
+        INTERVIEW='entrevista','Entrevista'
+        OFFER='oferta','Oferta'
+        REJECTED='rechazada','Rechazada'
+        DISCARDED='descartada','Descartada'
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    account=models.ForeignKey(ConnectorAccount,on_delete=models.PROTECT,related_name='job_applications')
+    offer=models.ForeignKey(JobOffer,on_delete=models.PROTECT,related_name='applications')
+    state=models.CharField(max_length=20,choices=State.choices,default=State.PREPARING,db_index=True)
+    channel=models.CharField(max_length=10,choices=[('linkedin','LinkedIn'),('externa','Externa')],default='linkedin')
+    resume=models.ForeignKey(Resume,on_delete=models.PROTECT,null=True,blank=True,related_name='applications')
+    answers=models.JSONField(default=list,blank=True)
+    pending_questions=models.JSONField(default=list,blank=True)
+    # Persist the pure form snapshot so the answer hook can enqueue the same page after a restart.
+    form=models.JSONField(default=dict,blank=True)
+    stop_reason=models.TextField(blank=True)
+    created_at=models.DateTimeField(default=timezone.now)
+    updated_at=models.DateTimeField(auto_now=True)
+    approved_at=models.DateTimeField(null=True,blank=True)
+    sent_at=models.DateTimeField(null=True,blank=True)
+    submit_attempted_at=models.DateTimeField(null=True,blank=True,db_index=True)
+    sent_snapshot=models.JSONField(default=dict,blank=True)
+    class Meta:
+        ordering=['-updated_at']
+        constraints=[models.UniqueConstraint(fields=['account','offer'],name='unique_application_per_offer')]
+
+class Interview(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    application=models.ForeignKey(JobApplication,on_delete=models.CASCADE,related_name='interviews')
+    when=models.DateTimeField()
+    stage=models.CharField(max_length=120,blank=True)
+    with_whom=models.CharField(max_length=200,blank=True)
+    notes=models.TextField(blank=True)
+    outcome=models.TextField(blank=True)
+    created_at=models.DateTimeField(default=timezone.now)
+    class Meta:ordering=['when']

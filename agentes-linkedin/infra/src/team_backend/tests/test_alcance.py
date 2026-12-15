@@ -90,8 +90,8 @@ class RutasTests(SimpleTestCase):
             for one in (set(kind.values()) if isinstance(kind, dict) else {kind}):
                 count[one] = count.get(one, 0) + 1
         # Phase 7 adds five: yo/perfil, yo/voz, yo/voz/proponer and yo/voz/decidir (hers) and organizacion (the admin's).
-        self.assertEqual(len(alcance.RUTAS), 152)  # app/errores is two: POST hers, GET the admin's
-        self.assertEqual(count, {alcance.MIEMBRO: 122, alcance.ORGANIZACION: 18, alcance.ADMINISTRADOR: 6, alcance.SERVICIO: 7})
+        self.assertEqual(len(alcance.RUTAS), 161)  # app/errores is two: POST hers, GET the admin's
+        self.assertEqual(count, {alcance.MIEMBRO: 131, alcance.ORGANIZACION: 18, alcance.ADMINISTRADOR: 6, alcance.SERVICIO: 7})
 
     def test_every_member_route_with_an_id_says_which_row_it_names(self):
         """Catch a new «del miembro» route with an id that RutaClasificada cannot check: OBJETOS names its row, and each
@@ -128,6 +128,10 @@ class DosMiembrosAlcanceBase(DosMiembrosBase):
     def seed(self, p, secret, tag):
         now = FIXED
         rows = {'reader': p.reader, 'official': p.official}
+        from team_backend.models import JobOffer, JobApplication, Resume
+        rows['offer'] = JobOffer.objects.create(account=p.reader,external_id=tag,title=secret)
+        rows['resume'] = Resume.objects.create(account=p.reader,member=p.member,name=secret,file='synthetic.pdf')
+        rows['application'] = JobApplication.objects.create(account=p.reader,offer=rows['offer'],resume=rows['resume'])
         contact = rows['contact'] = Contact.objects.create(
             account=p.reader, provider_user_id=f'{tag}-persona', display_name=f'Ana {secret}', headline=secret,
             source='incoming', stage='connected', connected_at=now - timedelta(hours=2), discovered_at=now - timedelta(hours=3),
@@ -208,14 +212,15 @@ class DosMiembrosAlcanceBase(DosMiembrosBase):
         rows = self.rows[persona.member.pk]
         by_prefix = {
             'sid': [('comunidad/', 'source'), ('resultados/resumen-semanal/', 'summary')],
-            'rid': [('runs/', 'job'), ('resultados/revision-mensual/', 'review')],
+            'oid': [('empleo/ofertas/', 'offer')],
+            'rid': [('empleo/curriculums/', 'resume'), ('runs/', 'job'), ('resultados/revision-mensual/', 'review')],
             'mid': [('memory/', 'memory')],
             'did': [('comprador/', 'draft'), ('auth/dispositivos/', 'device')],
             'bid': [('comprador/reservas/', 'booking')],
             'hid': [('comprador/entregas/', 'handoff')],
             'pid': [('perfil/', 'profile'), ('editorial/', 'piece'), ('galeria/', 'photo'), ('operador/posts/', 'post'),
                     ('operador/actions/', 'proposal')],
-            'aid': [('perfil/', 'asset'), ('operador/accounts/', 'reader')],
+            'aid': [('empleo/postulaciones/', 'application'), ('perfil/', 'asset'), ('operador/accounts/', 'reader')],
             'qid': [('preguntas/', 'question')],
             'cid': [('red/contacts/', 'contact'), ('capturas/', 'capture'), ('resultados/revision-mensual/cambios/', 'change'),
                     ('conversaciones/', 'conversation'), ('respuestas/', 'comment')],
