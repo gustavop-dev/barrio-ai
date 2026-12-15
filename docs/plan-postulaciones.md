@@ -139,6 +139,11 @@ Lista cuando: todo lo de las fases 1 a 3 se puede hacer desde el teléfono.
 
 ### Fase 5: páginas externas
 
+Implementación en el worktree `feat/postulaciones-externas`, apagada por defecto y **sin aceptación real**.
+Servicio separado, adaptadores ASSUMED, interfaz browser-use 1.0.12, preguntas y aprobación existentes.
+Las restricciones del sandbox impidieron instalar browser-use, abrir sockets y ejecutar PostgreSQL/Chromium.
+Detalle y pendientes en [postulaciones-externas.md](postulaciones-externas.md).
+
 - Primero las plataformas con formulario conocido (Greenhouse, Lever, Ashby) y sus APIs públicas donde existan.
 - browser-use en un navegador aparte, sin sesión de LinkedIn, con dominios limitados al del empleador, pasos y tiempo
   acotados, datos sensibles por nombre y la herramienta de preguntar al miembro.

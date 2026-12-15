@@ -2803,7 +2803,7 @@
       "role": "orchestrator",
       "status": "active",
       "binding": "team_backend.postulaciones.prepare",
-      "description": "Prepara y envía solicitudes sencillas con pasos fijos, memoria confirmada, aprobación y topes; apagado por defecto.",
+      "description": "Prepara y envía solicitudes LinkedIn o externas con memoria confirmada, aprobación, tope diario compartido y no repetición; apagado por defecto.",
       "skills": [
         "Postulaciones"
       ],
@@ -2931,6 +2931,38 @@
           "prepare_job_application",
           "send_job_application"
         ],
+        "event_roles": []
+      }
+    },
+    {
+      "id": "postulacion_externa",
+      "label": "Agente de postulación externa",
+      "group": "operacion",
+      "role": "specialist",
+      "status": "active",
+      "binding": "team_backend.postulaciones_externas.send",
+      "description": "Servicio externo con perfil efímero, adaptadores ASSUMED y browser-use 1.0.12; banco confirmado, aprobación y marca permanente de intento.",
+      "skills": [
+        "Postulaciones externas"
+      ],
+      "tools": [
+        "external_browser"
+      ],
+      "course_lists": [],
+      "course_units": [],
+      "course_note": "No carga unidades del curso.",
+      "model": "claude-sonnet-5-5",
+      "effort": null,
+      "model_note": "browser-use llama directamente a Anthropic; pasos, uso y costo reportados en JobApplication.form.external_runs; fuera del presupuesto de knowledge.providers.",
+      "budget_ref": "ninguno",
+      "input_schemas": [
+        "job_application"
+      ],
+      "output_schemas": [
+        "job_application"
+      ],
+      "activity": {
+        "job_kinds": [],
         "event_roles": []
       }
     }
@@ -4412,6 +4444,20 @@
           ]
         }
       }
+    },
+    {
+      "id": "ejecutar_postulacion_externa",
+      "from": "postulaciones",
+      "to": "postulacion_externa",
+      "cycles": [
+        "postulaciones"
+      ],
+      "request_kind": "workflow_step",
+      "request_schema": "job_application",
+      "response_schema": "job_application",
+      "max_calls_per_cycle": 1,
+      "response_required": true,
+      "status": "active"
     }
   ],
   "cycles": [
@@ -5445,7 +5491,8 @@
         "postulaciones",
         "lector_formulario",
         "respuestas_postulacion",
-        "verificador_postulacion"
+        "verificador_postulacion",
+        "postulacion_externa"
       ],
       "triggers": [
         {
@@ -5456,7 +5503,7 @@
         },
         {
           "kind": "send_job_application",
-          "cadence": "Comando --navegador, preparación lista, respuestas del miembro o aprobación; exige POSTULACIONES_ENVIO_ENABLED.",
+          "cadence": "Comando --navegador, respuestas o aprobación; POSTULACIONES_ENVIO_ENABLED para LinkedIn, POSTULACIONES_EXTERNAS_ENABLED para externas (ambos apagados).",
           "binding": "team_backend.postulaciones.send",
           "deduplication": "UUID por postulación, respuestas, aprobación y memoria; bloqueo por cuenta y registro permanente de intento en navegador."
         }
@@ -5468,7 +5515,7 @@
           "proveedor"
         ],
         "max_depth": 1,
-        "calls": "Hasta 20 páginas; respuestas verificadas, controles por id y solo cinco operaciones fijas del navegador.",
+        "calls": "LinkedIn: hasta 20 páginas fijas. Externas: hasta 20 pasos de browser-use, 120 s de agente y 180 s por operación; una ejecución simultánea del servicio.",
         "scope": "Tope propio de 5 envíos por 24 horas y topes de escritura del navegador; nunca repite un envío incierto."
       },
       "ledger": {
@@ -5482,7 +5529,7 @@
           "Notification"
         ],
         "checkpoint_resume": true,
-        "note": "Conserva respuestas, aprobación, intento y snapshot de envío. Desconocidos preguntan al miembro; cambios revocan aprobación."
+        "note": "Conserva respuestas, aprobación, intento y snapshot de envío. Desconocidos preguntan al miembro; cambios revocan aprobación. Externas guarda dominios exactos, hash de revisión, pasos y consumo reportado por browser-use; costo desconocido si cancela sin reporte."
       }
     }
   ],

@@ -2,9 +2,9 @@
 
 <!-- Generado por scripts/grafo/mermaid.py. No editar a mano. -->
 
-Versión `6.19-investigacion-web` · SHA-256 `ae79a6f384ea9e8780281461ed60729ed46747cc45b0aa38b735b0ef2e392e34`.
+Versión `6.19-investigacion-web` · SHA-256 `76001e5d47b41b63d02f9b534163ffb6b9323ff00ab9180d4469f28758c03b2a`.
 
-50 nodos (50 activos), 78 aristas y 18 ciclos.
+51 nodos (51 activos), 79 aristas y 18 ciclos.
 
 Pieza diaria, red, consulta de evidencia, referentes mensuales, experimentos de referentes, comunidad mensual y Perfil ejecutan sus llamadas mediante el registro y un ledger persistido. Las flechas de pasos y gates pertenecen al workflow determinista; no conceden permisos a los especialistas. Las respuestas vuelven al dueño del ciclo. Las variantes A/B de redacción comparten una llamada y los cinco lectores otra; sus contadores sobreviven a un reinicio.
 
@@ -66,6 +66,7 @@ flowchart TD
     lector_formulario["Lector de formularios · specialist"]
     respuestas_postulacion["Respuestas de empleo · specialist"]
     verificador_postulacion["Verificador de empleo · specialist"]
+    postulacion_externa["Agente de postulación externa · specialist"]
   end
   subgraph grupo_estrategia["estrategia"]
     posicionamiento["Posicionamiento · orchestrator"]
@@ -153,6 +154,7 @@ flowchart TD
   postulaciones -->|"leer_formulario · workflow_step · ≤1"| lector_formulario
   postulaciones -->|"responder_postulacion · workflow_step · ≤1"| respuestas_postulacion
   postulaciones -->|"verificar_postulacion · workflow_step · ≤1"| verificador_postulacion
+  postulaciones -->|"ejecutar_postulacion_externa · workflow_step · ≤1"| postulacion_externa
 ```
 
 ## Pieza diaria
@@ -641,7 +643,7 @@ flowchart TD
 Estado: `active`. Orquestador: `postulaciones`.
 
 - `prepare_job_application`: Página guardada por comando; se reanuda tras responder en Tu turno (texto o voz). POSTULACIONES_ENABLED=false por defecto.
-- `send_job_application`: Comando --navegador, preparación lista, respuestas del miembro o aprobación; exige POSTULACIONES_ENVIO_ENABLED.
+- `send_job_application`: Comando --navegador, respuestas o aprobación; POSTULACIONES_ENVIO_ENABLED para LinkedIn, POSTULACIONES_EXTERNAS_ENABLED para externas (ambos apagados).
 
 ```mermaid
 flowchart TD
@@ -651,10 +653,12 @@ flowchart TD
     lector_formulario["Lector de formularios · specialist"]
     respuestas_postulacion["Respuestas de empleo · specialist"]
     verificador_postulacion["Verificador de empleo · specialist"]
+    postulacion_externa["Agente de postulación externa · specialist"]
   end
   postulaciones -->|"leer_formulario · workflow_step · ≤1"| lector_formulario
   postulaciones -->|"responder_postulacion · workflow_step · ≤1"| respuestas_postulacion
   postulaciones -->|"verificar_postulacion · workflow_step · ≤1"| verificador_postulacion
+  postulaciones -->|"ejecutar_postulacion_externa · workflow_step · ≤1"| postulacion_externa
 ```
 
 ## Contratos referenciados
@@ -844,3 +848,4 @@ Los nombres siguientes enlazan las definiciones existentes. Las aristas con runt
 | `leer_formulario` | `application_page` | `application_page` |
 | `responder_postulacion` | `application_page` | `application_answers` |
 | `verificar_postulacion` | `application_answers` | `application_checks` |
+| `ejecutar_postulacion_externa` | `job_application` | `job_application` |

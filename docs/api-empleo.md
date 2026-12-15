@@ -210,3 +210,20 @@ No verificado contra LinkedIn real. Un resumen que no exponga las parejas exacta
 antes del envío; la ausencia de confirmación explícita nunca se toma como éxito. Ver
 [plan y limitaciones observadas](plan-postulaciones.md#fase-3-solicitud-sencilla-en-linkedin).
 Las pruebas usan exclusivamente HTML local y datos inventados. No hay correo, seguimiento de respuestas ni PWA nueva.
+
+## Postulaciones externas (fase 5, apagadas)
+
+`send_job_application` deriva `channel=externa` al servicio `externo`. Requiere `POSTULACIONES_EXTERNAS_ENABLED=true`,
+además del interruptor y alcance por cuenta de postulaciones; `POSTULACIONES_ENVIO_ENABLED` sigue siendo exclusivo
+de LinkedIn. La aprobación y las preguntas usan los mismos endpoints anteriores. `--navegador` en el comando
+`postulaciones` toma el canal de la oferta.
+
+Se conservan las reglas de vigencia de tres días, elegibilidad, propiedad, teléfono de `empleo.telefono`, currículum,
+pausa, aprobación, no repetición y tope diario compartido. `EXTERNO_URL`/`EXTERNO_TOKEN` configuran el cliente privado.
+Los dominios exactos, revisión y consumo externo quedan en `JobApplication.form`; no hay un endpoint público nuevo.
+Los estados del servicio se traducen a los existentes: `lista_para_enviar` → `lista`, `preguntas` → verificación y
+`esperando_miembro` si falta información, `enviada` solo con confirmación; `detenida` conserva motivo y estado previo.
+Un intento incierto bloquea la repetición. Banco de respuestas, secretos y archivos nunca se entregan al navegador de LinkedIn.
+
+Contrato del servicio, supuestos ASSUMED, límites de browser-use y verificación pendiente:
+[Postulaciones externas](postulaciones-externas.md).

@@ -10,7 +10,7 @@ class Command(BaseCommand):
     help='Encola postulaciones <cuenta> <oferta UUID> [ruta HTML | --navegador] [--curriculum UUID].'
     def add_arguments(self,parser):
         parser.add_argument('cuenta');parser.add_argument('oferta');parser.add_argument('ruta',nargs='?')
-        parser.add_argument('--navegador',action='store_true',help='Encola el ejecutor fijo; exige POSTULACIONES_ENVIO_ENABLED.')
+        parser.add_argument('--navegador',action='store_true',help='Encola el navegador del canal; exige su interruptor de envío.')
         parser.add_argument('--curriculum');parser.add_argument('--captura',default='')
     def handle(self,*args,**options):
         acc=account(options['cuenta']);member=miembros.member_for_account(acc)
@@ -20,16 +20,16 @@ class Command(BaseCommand):
             offer=JobOffer.objects.get(pk=options['oferta'],account=acc)
             resume=Resume.objects.get(pk=options['curriculum'],account=acc) if options['curriculum'] else None
             if options['navegador']:
-                if not postulaciones.sending_enabled(acc):raise CommandError('El envío de postulaciones está apagado.')
+                if not postulaciones.sending_enabled(acc,offer.apply_kind or 'linkedin'):raise CommandError('El envío de postulaciones está apagado.')
                 from django.db import transaction
                 from team_backend.models import ConnectorAccount
                 with transaction.atomic():
                     ConnectorAccount.objects.select_for_update().get(pk=acc.pk)
-                    app,_=JobApplication.objects.get_or_create(account=acc,offer=offer)
+                    app,_=JobApplication.objects.get_or_create(account=acc,offer=offer,defaults={'channel':offer.apply_kind or 'linkedin'})
                     if app.sent_at or app.submit_attempted_at or app.state=='descartada':raise CommandError('Esta postulación ya está cerrada o tuvo un intento de envío.')
                     if resume and app.resume_id!=resume.pk:
                         app.resume=resume;app.approved_at=None;app.state='preparando'
-                    app.form=dict(app.form,browser=True);app.save()
+                    app.channel=offer.apply_kind or 'linkedin';app.form=dict(app.form,browser=True);app.save()
                     job=postulaciones._enqueue_send(member.user,app)
                 self.stdout.write(f'Postulación: {app.pk}; trabajo: {job.pk}.');return
             if not options['ruta']:raise CommandError('Indica la ruta HTML o --navegador.')
