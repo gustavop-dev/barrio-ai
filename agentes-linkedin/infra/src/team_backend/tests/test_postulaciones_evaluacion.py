@@ -31,6 +31,19 @@ class FormReaderTests(SimpleTestCase):
         self.assertTrue(review.questions[0].prefilled);self.assertIn('Enviar solicitud',review.buttons)
         self.assertEqual(FormPage.from_payload(contact.payload()),contact)
 
+    def test_pages_shaped_like_the_real_ones_read_without_labels_or_headings(self):
+        contact=read_form((FIXTURES/'contacto_observado.html').read_text())
+        self.assertEqual((contact.title,contact.page,contact.total,contact.buttons),('Contact info',1,3,['Siguiente']))
+        self.assertEqual([(q.text,q.kind,q.required) for q in contact.questions],
+                         [('First name*','text',True),('Last name*','text',True),('Código del país','select',False),
+                          ('Mobile phone number','text',False),('Email address*','select',True),('Location (city)','text',False)])
+        self.assertEqual(len(contact.questions[2].options),250);self.assertEqual(contact.questions[5].prefilled,'Ciudad Ejemplo')
+        resume=read_form((FIXTURES/'curriculum_observado.html').read_text())
+        self.assertEqual((resume.title,resume.page,resume.total),('Resume*',2,3))
+        saved=resume.questions[0]
+        self.assertEqual((saved.text,saved.kind,saved.options,saved.prefilled),('Resume*','radio',['cv-ejemplo.pdf','cv-otro.pdf'],'cv-ejemplo.pdf'))
+        self.assertEqual(resume.questions[1].kind,'file')
+
     def test_employer_page_uses_aria_group_name_and_legends(self):
         page=read_form((FIXTURES/'empleador.html').read_text())
         self.assertEqual([q.kind for q in page.questions],['number','radio','number','select','text'])

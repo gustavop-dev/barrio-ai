@@ -38,7 +38,7 @@ class FormPage:
             if not isinstance(q.get('text'),str) or not q['text'].strip() or len(q['text'])>1000:raise ValueError('Pregunta sin etiqueta o demasiado larga.')
             if type(q.get('required',False)) is not bool:raise ValueError('Obligatoriedad inválida.')
             options=q.get('options',[])
-            if not isinstance(options,list) or len(options)>100 or any(not isinstance(x,str) or len(x)>500 for x in options):
+            if not isinstance(options,list) or len(options)>300 or any(not isinstance(x,str) or len(x)>500 for x in options):
                 raise ValueError('Opciones inválidas.')
             if q['kind'] in ('select','radio') and not options:raise ValueError('Pregunta sin opciones.')
             seen.add(q['id']);questions.append(Question(q['id'],q['text'],q['kind'],options,bool(q.get('required')),q.get('prefilled')))
@@ -96,8 +96,15 @@ def read_form(html,screenshot=''):
         attached=[x.text() for x in nodes if x.tag=='label' and x.attrs.get('for') and x.attrs['for']==n.attrs.get('id')]
         if attached:return ' '.join(attached)
         parent=n.ancestor(lambda p:p.tag=='label')
-        return parent.text() if parent else ''
+        if parent:return parent.text()
+        # Observed 2026-12-15: the city typeahead has no <label>; its question is the first paragraph of its field box.
+        box=n.ancestor(lambda p:p.attrs.get('componentkey','').startswith('easyApplyFieldFocus'))
+        named=next((c.text() for c in box.walk() if c.tag in ('p','legend','label') and c.text()),'') if box else ''
+        return named or n.attrs.get('placeholder','').strip()
     def required(n,text):return 'required' in n.attrs or n.attrs.get('aria-required')=='true' or '*' in text
+    # Observed 2026-12-15: pages 1 and 2 carry no heading; the section title is the first paragraph of the lazy column.
+    column=next((n for n in nodes if n.attrs.get('data-testid')=='lazy-column'),None)
+    section=next((c.text() for c in column.walk() if c.tag=='p' and c.text()),'') if column else ''
     controls=[n for n in nodes if n.tag in ('input','select','textarea') and 'disabled' not in n.attrs and
               'hidden' not in n.attrs and not n.ancestor(lambda p:'hidden' in p.attrs or p.attrs.get('aria-hidden')=='true')]
     questions=[];groups=set()
@@ -118,6 +125,8 @@ def read_form(html,screenshot=''):
                        (not n.attrs.get('name') and group is not None and c.ancestor(lambda p:p is group) is group))] or [n]
             legend=next((c.text() for c in group.walk() if c.tag=='legend'),'') if group else ''
             text=(label(group) or legend) if group else text
+            # Observed 2026-12-15: the saved résumés are an unnamed radiogroup under the page's section title («Resume*»).
+            text=text or section
             if not text:raise ValueError('Grupo de opciones sin etiqueta.')
             options=[label(c) for c in siblings]
             prefilled=next((label(c) for c in siblings if 'checked' in c.attrs),None)
@@ -135,6 +144,6 @@ def read_form(html,screenshot=''):
     if any(re.search(r'cargar curr[ií]culum|upload resume',b,re.I) for b in buttons) and not any(q.kind=='file' for q in questions):
         questions.append(Question('resume-upload','Resume*','file',required=not any(q.kind=='radio' for q in questions)))
     progress=re.search(r'(\d+)\s*/\s*(\d+)\s*(?:p[aá]ginas|pages)',root.text(),re.I)
-    page=FormPage(questions,' · '.join(headings)[:300],int(progress[1]) if progress else None,
+    page=FormPage(questions,(' · '.join(headings) or section)[:300],int(progress[1]) if progress else None,
                   int(progress[2]) if progress else None,buttons,screenshot)
     return FormPage.from_payload(page.payload())
