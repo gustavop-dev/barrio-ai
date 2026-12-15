@@ -69,9 +69,20 @@ class StrategyBase(EditorialBase):
 
 
 class WeeklyPlanTests(StrategyBase):
-    def raw(self,days,evidence,summary='Una semana para founders que dudan del alcance.'):
-        return {'days':[{'date':d.isoformat(),'options':[self.option(f'Sin señal {d}'),self.option(f'Con señal {d}',evidence)]} for d in days],
+    def raw(self,days,evidence,summary='Una semana para founders que dudan del alcance.',fmt='foto'):
+        return {'days':[{'date':d.isoformat(),'options':[self.option(f'Sin señal {d}'),self.option(f'Con señal {d}',evidence,fmt)]} for d in days],
                 'summary':summary,'signals_read':[evidence['ref']]}
+
+    def test_a_planned_week_keeps_at_most_two_infographics(self):
+        # Gustavo, 14/12/2026: infographics twice a week at most; his real photos first.
+        signal=self.signal();monday=self.next_monday;days=[monday+timedelta(days=i) for i in range(7)]
+        backed={'kind':'owner_capture','ref':str(signal.id),'note':'Un comprador duda del alcance de un MVP.'}
+        with self.claude({'plan':self.raw(days,backed,fmt='infografia')}):plan=estrategia.run(self.gustavo,monday,origin_job='job-test')
+        formats=[s['format'] for s in plan.slots]
+        self.assertEqual((formats.count('infografia'),formats.count('carrusel'),formats.count('foto')),(2,1,4))
+        self.assertTrue(all('foto real' in s['reason'] for s in plan.slots if s['format']=='foto'))
+        [(_,data,system)]=self.calls
+        self.assertEqual(data['week']['max_infographics'],2);self.assertIn('week.max_infographics',system)
 
     def test_the_plan_keeps_the_types_prefers_audience_evidence_and_keeps_his_changes(self):
         signal=self.signal();monday=self.next_monday;days=[monday+timedelta(days=i) for i in range(7)]

@@ -468,7 +468,9 @@ class CarouselTests(EditorialBase):
     def test_the_team_is_told_when_a_carousel_fits_and_not_to_number_its_slides(self):
         from team_backend import editor_visual, editorial
         for system in (editor_visual.SYSTEM,editorial.DIRECTOR_SYSTEM):
-            self.assertIn('Galería vacía o sin foto pertinente: infografia o',system)
+            self.assertIn('Galería vacía o sin foto que sirva: carrusel si el texto avanza por partes',system)
+            self.assertIn('van primero',system)  # his real photos first (14/12/2026)
+            self.assertIn('como máximo week_images.max por semana',system)
             self.assertIn('ese es el formato',system)  # a format Gustavo asks for is the format
             self.assertNotIn('Galería vacía: infografia',system)
         self.assertIn('Carrusel (3–8 láminas que se leen en orden) cuando el post avanza por partes',editorial.DIRECTOR_SYSTEM)

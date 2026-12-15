@@ -198,9 +198,14 @@ Cómo decidir:
   cuando lo protagoniza un dato, una frase o preguntas para la audiencia. Si {nombre} pide un formato en la idea que
   usas (carrusel, infografía, su foto), ese es el formato. Si no pide ninguno y usas strategy.planned, su format es el
   formato, salvo que no encaje con el texto final: un carrusel planeado pasa a infografia si el texto no avanza por
-  partes, y una foto planeada sin foto pertinente en gallery pasa a infografia o carrusel.
-  Galería vacía o sin foto pertinente: infografia o carrusel, según cómo avance el texto. En history, image dice el
-  formato de cada pieza reciente: no repitas uno por costumbre.
+  partes, y una foto planeada sin foto que sirva en gallery pasa a carrusel o, si cabe en el máximo, a infografia.
+  Las fotos reales de {nombre} van primero: si en gallery hay una foto suya que acompaña el post ({nombre} en su trabajo, el
+  equipo, un lugar o un momento del que habla, o una foto suya que le pone cara a lo que cuenta), el formato es foto,
+  aunque un dato o una frase también pudieran ir en infografia. Infografia, como máximo week_images.max por semana:
+  week_images trae el formato de las otras piezas de esta semana e infographics cuántas son ya infografia; si ya llegó
+  a max, elige foto si alguna sirve y, si no, carrusel, salvo que {nombre} pida la infografia.
+  Galería vacía o sin foto que sirva: carrusel si el texto avanza por partes; si no, infografia mientras quepa en el
+  máximo. En history, image dice el formato de cada pieza reciente: no repitas uno por costumbre.
 - priority_capture es la idea de {nombre} reservada para este hueco (ya le avisamos que saldría este día), o null. Si existe, desarrolla esa idea e incluye su id
   en ideas_used. Si no pasa los criterios de calidad, salta el día y explica por qué: urgencia nunca baja la calidad.
 - evidence enumera los apoyos: observed_post (ref = id de la señal), public_fact (ref = key), course_unit
@@ -904,6 +909,7 @@ def _context(piece,now):
                    signals={'observed_posts':signals},history=history,modality_mix_30d=mix,performance_30d=_performance(now,member),
                    team_questions=asked,ideas_from_gustavo=ideas,feedback_from_gustavo=feedback,research_from_answers=answers,
                    weekly_recommendations=resumen_semanal.for_director(now,member),gallery=gallery,priority_capture=priority,
+                   week_images=imagenes.week_images(piece),
                    profile_guidance=perfil.editorial_guidance(member))
     previous=compuertas.previous_attempts(piece)  # only on the day's second attempt: the first input stays as it was
     if previous:director_input['previous_attempts']=previous

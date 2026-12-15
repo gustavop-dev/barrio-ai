@@ -519,7 +519,7 @@ Cada tipo:
   growth_models, nunca su texto. Sin oferta.
 - A: profundidad: paso a paso, análisis, una decisión de arquitectura o de producto con sus consecuencias. El carrusel de
   la semana suele ir en A: un carrusel es para un post que avanza por partes (pasos, una lista de errores o señales,
-  antes y después, un marco con sus piezas); un dato o una frase va mejor en infografia.
+  antes y después, un marco con sus piezas); un dato o una frase puede ir en infografia, dentro del máximo de la semana.
 - S: un problema concreto del comprador, cómo se resuelve y una sola invitación a conversar. Sin enlace ni calendario.
   modality = sales_purpose de ese día.
 - P: lo humano de construir empresas sobre el dolor de la semana (pain): si ideas_from_{alias} trae material personal
@@ -527,7 +527,8 @@ Cada tipo:
   ese día: planea el ángulo y para quién, sin nombrar a nadie todavía.
 
 Mezcla de la semana: cada pilar al menos una vez y ninguno más de tres; ningún enfoque repetido si hay alternativa; al
-menos un carrusel y, si hay fotos de {nombre}, una foto suya. No repitas tesis ni aperturas de history. Las ideas de
+menos un carrusel. Las fotos reales de {nombre} van primero: format=foto es lo normal de la semana e infografia, como
+máximo week.max_infographics días; el resto, foto o carrusel. No repitas tesis ni aperturas de history. Las ideas de
 {nombre} (ideas_from_{alias}) tienen prioridad cuando encajan con el tipo del día, adaptadas a lo que necesita el lector:
 nunca son un diario. kept_ideas son ideas planeadas que quedaron apartadas ({nombre} cambió el tipo del día o una idea
 suya ocupó su lugar): retómalas si encajan con el tipo de algún día. Días con locked=true ya están decididos (por
@@ -654,6 +655,16 @@ def _apply(plan,raw,signals,team=(),catalog=None,offer=()):
         if target:
             target['format']='carrusel';target['reason']=(target.get('reason') or '')+' El carrusel de la semana va aquí.'
         else:warnings.append('Sin carrusel esta semana.')
+    # His real photos first (Gustavo, 14/12/2026): past the week's maximum, a planned infographic becomes a photo. The
+    # days he edited keep what he chose and count; the director still moves a photo without a photo that serves.
+    from . import imagenes
+    cap=imagenes.infographic_cap();fixed=lambda s:s.get('owner_edited') or s.get('state')=='used'
+    seen=sum(1 for s in slots if s.get('idea') and s.get('format')=='infografia' and fixed(s))
+    for s in slots:
+        if not s.get('idea') or s.get('format')!='infografia' or fixed(s):continue
+        seen+=1
+        if seen>cap:
+            s['format']='foto';s['reason']=(s.get('reason') or '')+' La semana ya tiene sus infografías: va con una foto real.'
     pillars=[s.get('pillar') for s in slots if s.get('pillar')]
     from . import editorial
     for pillar in editorial.PILLARS:
@@ -676,7 +687,7 @@ def run(user,monday,origin_job='',member=None):
     edits survive. `member`: whose week (the worker passes miembros.of_job(params)); None, the only active member. It sees
     what the other members of her organization planned that week and never repeats it (team_topics; no extra call)."""
     require(user,'operate_linkedin');require(user,'use_paid_providers')
-    from . import capturas, editorial
+    from . import capturas, editorial, imagenes
     if not enabled():raise Conflict('La estrategia semanal está apagada (STRATEGY_ENABLED).')
     now=timezone.now();today=_local(now).date();monday=week_start(monday)
     if monday+timedelta(days=6)<today:raise Conflict('Esa semana ya pasó.')
@@ -694,7 +705,7 @@ def run(user,monday,origin_job='',member=None):
            **({'pain':pain(monday)} if s['type']=='P' else {})} for s in plan.slots]
     ideas=[{k:i.get(k) for k in ('id','text','date','purpose','gasp_type')} for i in capturas.ideas_for_director(now,member) if not i.get('expected_slot')]
     kept=[i for p in _plans(member).filter(week_start__gte=monday-timedelta(days=14),week_start__lte=monday) for i in p.kept_ideas][-10:]
-    request={'week':{'start':monday,'days':days},'audience_signals':signals,'growth_models':signals['referent_outlier'],
+    request={'week':{'start':monday,'days':days,'max_infographics':imagenes.infographic_cap()},'audience_signals':signals,'growth_models':signals['referent_outlier'],
              'history':history,'performance_30d':editorial._performance(now,member),'ideas_from_gustavo':ideas,'kept_ideas':kept,
              'used_stories':used_stories(now,member),'public_facts':public,'private_guidance':private,
              'orientation':identidad.orientation(ident),'positioning':posicionamiento.editorial_direction(ident),
