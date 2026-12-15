@@ -4,9 +4,9 @@ FROM python:3.12-slim-bookworm
 WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONPATH=/app \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright ANONYMIZED_TELEMETRY=false DO_NOT_TRACK=1
-COPY pyproject.toml ./
-# The exact browser-use pin is intentional. uv.lock could not be resolved in the offline development sandbox.
-RUN pip install --no-cache-dir uv && uv sync --no-dev \
+COPY pyproject.toml uv.lock ./
+# The exact browser-use pin is intentional; the lock pins everything under it.
+RUN pip install --no-cache-dir uv && uv sync --no-dev --frozen \
  && playwright install --with-deps chromium \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --uid 10001 --create-home app \
