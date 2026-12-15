@@ -208,3 +208,17 @@ No realizados: integración con browser-use instalado/LLM, Chromium y fixtures H
 con PostgreSQL, construcción Docker, medición de memoria, solicitudes reales, aceptación del empleador, CI remoto,
 commit, push, PR ni cambios de producción. El job nuevo de CI instala Chromium y ejecuta las pruebas locales;
 los otros jobs no se modificaron.
+
+## Observado contra páginas reales (15/12/2026)
+
+Un ensayo sin enviar, con respuestas ficticias, sobre tres ofertas aptas de la primera ronda:
+
+- **Greenhouse** (`job-boards.greenhouse.io`): el formulario es `form#application-form`, con unas 40 casillas y muchas
+  preguntas del empleador. Sin captcha visible.
+- **Lever** (`jobs.lever.co/.../apply`): `form#application-form`, con marcos de hCaptcha.
+- **Ashby** (`jobs.ashbyhq.com/.../application`): no hay `<form>`; las casillas están sueltas y carga reCAPTCHA Enterprise.
+- Los tres cargan guiones, estilos y fuentes desde otros dominios: esas lecturas pasan solo durante la primera carga.
+
+Consecuencia: un captcha nunca se esquiva, así que en Lever y Ashby el servicio prepara las respuestas y se detiene
+para que el miembro envíe a mano. Los adaptadores fijos todavía no han llenado ningún formulario real de punta a
+punta, y el motor genérico no se ha corrido con un modelo real.

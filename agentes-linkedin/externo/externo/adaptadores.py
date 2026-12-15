@@ -10,10 +10,13 @@ class Adapter:
     submit:str
     confirmation:str
 
-# ASSUMED selectors: never interpret a partial match as evidence of a supported form.
+# Form selectors OBSERVED 2026-12-15 on one public page each (Greenhouse job-boards: form#application-form, ~40 controls
+# with employer questions; Lever: form#application-form with hCaptcha frames; Ashby: NO <form>, loose inputs and
+# reCAPTCHA Enterprise frames). Submit buttons and confirmation texts remain ASSUMED. A captcha is never worked around:
+# those pages stop for the member to send by hand.
 ADAPTERS={
- 'greenhouse':Adapter('greenhouse','form#application_form','button[type="submit"],input[type="submit"]','Application submitted'),
- 'lever':Adapter('lever','form.application-form','button[type="submit"],input[type="submit"]','Application submitted'),
+ 'greenhouse':Adapter('greenhouse','form#application-form','button[type="submit"],input[type="submit"]','Application submitted'),
+ 'lever':Adapter('lever','form#application-form','button[type="submit"],input[type="submit"]','Application submitted'),
  'ashby':Adapter('ashby','form[data-testid="application-form"]','button[type="submit"]','Application submitted'),
 }
 

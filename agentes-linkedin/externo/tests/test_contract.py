@@ -93,15 +93,21 @@ class GateTests(unittest.IsolatedAsyncioTestCase):
     async def test_all_network_writes_and_sealed_gets_are_blocked(self):
         from externo.navegacion import Session
         class Route:
-            def __init__(self,method,url):self.request=SimpleNamespace(method=method,url=url);self.aborted=False;self.allowed=False
+            def __init__(self,method,url,kind='xhr'):
+                self.request=SimpleNamespace(method=method,url=url,resource_type=kind,frame=None,is_navigation_request=lambda:False)
+                self.aborted=False;self.allowed=False
             async def abort(self):self.aborted=True
             async def continue_(self):self.allowed=True
         s=Session(Request(payload()),None,None,'.')
+        s.page=SimpleNamespace(main_frame=object())
+        route=Route('GET','https://cdn.example.test/form.js','script');await s.route(route);self.assertTrue(route.allowed)
+        route=Route('GET','https://stats.example.test/collect','xhr');await s.route(route);self.assertTrue(route.aborted);self.assertEqual(s.blocked,'')
         for method in ('POST','PUT','PATCH','DELETE'):
             route=Route(method,'https://jobs.example.test/submit');await s.route(route);self.assertTrue(route.aborted)
         s.sealed=True;route=Route('GET','https://jobs.example.test/submit-by-image');await s.route(route);self.assertTrue(route.aborted)
         s.write=True;route=Route('POST','https://jobs.example.test/submit');await s.route(route);self.assertTrue(route.allowed)
         route=Route('POST','https://outside.example.test');await s.route(route);self.assertTrue(route.aborted)
+        route=Route('GET','https://cdn.example.test/pixel.png','image');await s.route(route);self.assertTrue(route.aborted)
     async def test_restricted_member_questions_are_not_recorded(self):
         session=SimpleNamespace(result=Result(),terminal=False)
         controls=generico.Controls(session)

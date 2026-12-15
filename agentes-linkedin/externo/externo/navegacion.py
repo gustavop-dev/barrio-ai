@@ -26,7 +26,15 @@ class Session:
     async def route(self,route):
         r=route.request
         try:
-            if not self.request.allows(r.url):raise Stop('La página intentó salir de los dominios autorizados.')
+            if not self.request.allows(r.url):
+                # OBSERVED 2026-12-15 (Greenhouse, Ashby, Lever): the public form loads its scripts, styles and fonts
+                # from other hosts. Those static GETs pass; anything else off-domain (analytics, frames, posts) is dropped
+                # without ending the run. A top-level navigation off-domain still stops it.
+                if r.is_navigation_request() and r.frame==self.page.main_frame:
+                    raise Stop('La página intentó salir de los dominios autorizados.')
+                # Only while the page first loads: once sealed, an off-domain GET could carry the member's answers out.
+                if not self.sealed and r.method=='GET' and r.resource_type in ('script','stylesheet','font','image'):await route.continue_();return
+                await route.abort();return
             # Freeze ALL requests after the initial read, including GET/image-based submits. Only a verified,
             # approved native submit opens the gate. Network-dependent wizard steps fail closed.
             if not self.write and (self.sealed or self.generic or r.method not in ('GET','HEAD','OPTIONS')):
