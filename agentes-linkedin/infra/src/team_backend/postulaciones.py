@@ -121,7 +121,7 @@ def application_decision(user,application,decision):
     ConnectorAccount.objects.select_for_update().get(pk=application.account_id)
     app=JobApplication.objects.select_for_update(of=('self',)).select_related('account').get(pk=application.pk)
     if not enabled(app.account):raise Conflict('Postulaciones está apagado para esta cuenta.')
-    if app.sent_at or app.submit_attempted_at:raise Conflict('La postulación ya se envió o tuvo un intento; conserva su historial y revisa LinkedIn a mano.')
+    if app.sent_at or app.submit_attempted_at:raise Conflict('La postulación ya se envió o tuvo un intento; conserva su historial y revisa el sitio de la postulación a mano.')
     if decision=='aprobar':
         if app.state!=JobApplication.State.READY or app.pending_questions:raise Conflict('La postulación aún no está lista.')
         if app.form.get('memory_versions')!=_snapshot(miembros.member_for_account(app.account))[1]:
@@ -132,7 +132,7 @@ def application_decision(user,application,decision):
         JobOffer.objects.filter(pk=app.offer_id).update(status='descartada')
     else:raise ValueError('Decisión inválida.')
     app.save()
-    if decision=='aprobar' and sending_enabled(app.account):_enqueue_send(user,app)
+    if decision=='aprobar' and sending_enabled(app.account,app.channel):_enqueue_send(user,app)
     audit(user,'employment.application_decided',app.pk,decision=decision)
     return app
 
@@ -152,7 +152,7 @@ def _snapshot(member):
 
 def _enqueue(user,app):
     if app.form.get('browser'):
-        if not sending_enabled(app.account):raise Conflict('El envío de postulaciones está apagado; se conservan las respuestas.')
+        if not sending_enabled(app.account,app.channel):raise Conflict('El envío de postulaciones está apagado; se conservan las respuestas.')
         return _enqueue_send(user,app)
     import hashlib
     import json
@@ -268,7 +268,7 @@ def prepare(user,application_id):
     app.answers=rows;app.pending_questions=list(dict.fromkeys(pending));app.approved_at=None
     app.form=dict(app.form,question_refs=refs,memory_versions=versions);app.save()
     if changed:_enqueue(user,app)
-    elif app.state=='lista' and sending_enabled(app.account):
+    elif app.state=='lista' and sending_enabled(app.account,app.channel):
         from .permissions import PermissionDenied
         try:_enqueue_send(user,app)
         except (Conflict,PermissionDenied):
@@ -311,8 +311,9 @@ def question_changed(question):
                     app.stop_reason='No se pudo encolar la preparación; revisa los permisos y la cola.';app.save()
 
 
-def sending_enabled(account=None):
-    return enabled(account) and os.environ.get('POSTULACIONES_ENVIO_ENABLED','false').strip().lower()=='true'
+def sending_enabled(account=None,channel='linkedin'):
+    switch='POSTULACIONES_EXTERNAS_ENABLED' if channel=='externa' else 'POSTULACIONES_ENVIO_ENABLED'
+    return enabled(account) and os.environ.get(switch,'false').strip().lower()=='true'
 
 
 def daily_cap():
@@ -344,7 +345,7 @@ def _send_stop(app,reason,state=None):
 
 def _send_guard(app):
     from . import operador
-    if not sending_enabled(app.account):return 'El envío de postulaciones está apagado para esta cuenta.'
+    if not sending_enabled(app.account,app.channel):return 'El envío de postulaciones está apagado para esta cuenta.'
     if app.account.paused or operador.globally_paused():return 'La cuenta o la máquina está en pausa.'
     member=miembros.member_for_account(app.account)
     if not member or not member.active:return 'El miembro de esta cuenta está inactivo.'
@@ -353,11 +354,16 @@ def _send_guard(app):
     if app.state not in ('preparando','esperando_miembro','lista'):return 'Esta postulación está cerrada.'
     if app.offer.first_seen_at<timezone.now()-timedelta(days=3):return 'La oferta se vio por primera vez hace más de 3 días.'
     if app.offer.eligibility=='no_apta':return 'La oferta no es apta; no se puede postular.'
-    if app.channel!='linkedin' or app.offer.apply_kind=='externa':return 'Esta fase solo envía solicitudes sencillas de LinkedIn.'
+    if app.channel not in ('linkedin','externa') or app.channel=='linkedin' and app.offer.apply_kind=='externa':
+        return 'El canal de la postulación no corresponde al enlace de la oferta.'
+    if app.channel=='externa':
+        from .externo_client import host
+        try:host(app.offer.apply_url)
+        except ValueError:return 'La oferta no tiene un enlace externo HTTPS permitido.'
     if app.offer.account_id!=app.account_id or app.resume_id and app.resume.account_id!=app.account_id:
         return 'La oferta y el currículum deben pertenecer a esta cuenta.'
     if not app.resume_id:return 'Selecciona el currículum de esta postulación antes de abrir la solicitud.'
-    if not ofertas.JOB_ID.fullmatch(app.offer.external_id):return 'La oferta no tiene un identificador válido de LinkedIn.'
+    if app.channel=='linkedin' and not ofertas.JOB_ID.fullmatch(app.offer.external_id):return 'La oferta no tiene un identificador válido de LinkedIn.'
     used=JobApplication.objects.filter(account=app.account).filter(
         Q(submit_attempted_at__gte=timezone.now()-timedelta(days=1)) | Q(sent_at__gte=timezone.now()-timedelta(days=1))).count()
     if used>=daily_cap():return f'Se alcanzó el tope diario de {daily_cap()} postulaciones de esta cuenta.'
@@ -428,7 +434,7 @@ def _observed(value):
 
 
 @transaction.atomic
-def send(application,user=None,connector=None):
+def send(application,user=None,connector=None,externo_client=None):
     """One account lock covers preparation, approval check and submit. The service also holds a session
     and a permanent per-offer tombstone: even a DB rollback/crash after the click cannot send it twice.
     """
@@ -458,6 +464,9 @@ def send(application,user=None,connector=None):
     offer={'titulo':app.offer.title,'empresa':app.offer.company,'descripcion':app.offer.description[:12000]}
     # Capture the opt-out once for this run. It cannot remove freshness, cap, provenance or review checks.
     autonomous=os.environ.get('POSTULACIONES_SIN_APROBACION','false').strip().lower()=='true'
+    if app.channel=='externa':
+        from . import postulaciones_externas
+        return postulaciones_externas.send(app,user,member,facts,versions,approved,autonomous,externo_client)
     try:
         connector=connector or get_connector(account)
         result=connector.application_open(app.offer.external_id);session=result['session']

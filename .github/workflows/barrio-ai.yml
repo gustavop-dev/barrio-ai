@@ -6,9 +6,9 @@ name: Barrio AI
 on:
   push:
     branches: [main]
-    paths: ['agentes-linkedin/equipos/grafo.yaml', 'scripts/grafo/**', 'docs/arquitectura/**', 'agentes-linkedin/infra/**', 'agentes-linkedin/navegador/**', 'oficina/**', 'empleo/**', 'compartido/**', 'movil/**', 'deploy/**', '.dockerignore', '.github/workflows/barrio-ai.yml', '.github/scripts/**']
+    paths: ['agentes-linkedin/equipos/grafo.yaml', 'scripts/grafo/**', 'docs/arquitectura/**', 'agentes-linkedin/infra/**', 'agentes-linkedin/navegador/**', 'agentes-linkedin/externo/**', 'oficina/**', 'empleo/**', 'compartido/**', 'movil/**', 'deploy/**', '.dockerignore', '.github/workflows/barrio-ai.yml', '.github/scripts/**']
   pull_request:
-    paths: ['agentes-linkedin/equipos/grafo.yaml', 'scripts/grafo/**', 'docs/arquitectura/**', 'agentes-linkedin/infra/**', 'agentes-linkedin/navegador/**', 'oficina/**', 'empleo/**', 'compartido/**', 'movil/**', 'deploy/**', '.dockerignore', '.github/workflows/barrio-ai.yml', '.github/scripts/**']
+    paths: ['agentes-linkedin/equipos/grafo.yaml', 'scripts/grafo/**', 'docs/arquitectura/**', 'agentes-linkedin/infra/**', 'agentes-linkedin/navegador/**', 'agentes-linkedin/externo/**', 'oficina/**', 'empleo/**', 'compartido/**', 'movil/**', 'deploy/**', '.dockerignore', '.github/workflows/barrio-ai.yml', '.github/scripts/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -90,6 +90,44 @@ jobs:
           python-version: '3.12'
       - run: uv sync --frozen
       - run: PYTHONPATH=../infra/src uv run python -m unittest discover -s tests -t . -v
+
+  # External applications: local fixtures only, scripted browser-use seam, no employer sites or paid calls.
+  externo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agentes-linkedin/externo
+    env:
+      ANONYMIZED_TELEMETRY: 'false'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ] || [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "externo=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "$BASE" HEAD | grep -qE '^agentes-linkedin/externo/|^agentes-linkedin/infra/src/team_backend/formularios_empleo.py$|^\.github/workflows/barrio-ai\.yml$'; then
+            echo "externo=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "externo=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.externo == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      # browser-use is pinned exactly. The development sandbox could not resolve a lockfile (DNS blocked).
+      - if: steps.changes.outputs.externo == 'true'
+        run: uv sync
+      - if: steps.changes.outputs.externo == 'true'
+        run: uv run playwright install --with-deps chromium
+      - if: steps.changes.outputs.externo == 'true'
+        run: PYTHONPATH=../infra/src uv run python -m unittest discover -s tests -t . -v
 
   oficina:
     runs-on: ubuntu-24.04

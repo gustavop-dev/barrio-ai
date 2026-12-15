@@ -1,0 +1,11 @@
+<!doctype html><html lang="en"><h1>Apply for Engineer</h1>
+<form method="post" enctype="multipart/form-data" action="/submitted">
+<section id="step"><label for="name">Full name</label><input id="name" name="name" required>
+<label for="phone">Phone</label><input id="phone" name="phone" type="tel" required></section>
+<button type="button" id="next">Next</button>
+</form>
+<script>document.querySelector('#next').onclick=()=>{
+ document.querySelector('#step').hidden=true;
+ document.querySelector('#step').insertAdjacentHTML('afterend','<label for="resume">Resume</label><input id="resume" name="resume" type="file" required>');
+ document.querySelector('#next').outerHTML='<button type="submit">Submit application</button>';
+};</script></html>

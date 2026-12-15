@@ -1,0 +1,191 @@
+"""Fresh local Chromium, exact hosts, bounded forms, native fills and durable submission evidence."""
+import asyncio
+import re
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import politica
+from .contrato import Result, Stop, key, read_form, review
+
+# ASSUMED native HTML/accessibility conventions; unsupported controls stop instead of approximating an answer.
+SNAPSHOT="""e => {const c=e.cloneNode(true), a=[...e.querySelectorAll('input,select,textarea')];
+ [...c.querySelectorAll('input,select,textarea')].forEach((n,i)=>{const o=a[i];
+ if(o.type==='radio'||o.type==='checkbox') n.toggleAttribute('checked',o.checked);
+ else if(o.tagName==='SELECT') [...n.options].forEach((v,j)=>v.toggleAttribute('selected',o.options[j].selected));
+ else if(o.tagName==='TEXTAREA') n.textContent=o.value; else n.setAttribute('value',o.value);});
+ c.querySelectorAll('script,style').forEach(n=>n.remove());return c.outerHTML;}"""
+
+
+class Session:
+    def __init__(self,request,page,ledger,workspace):
+        self.request,self.page,self.ledger,self.workspace=request,page,ledger,Path(workspace)
+        self.result=Result();self.rows={};self.selector='form';self.write=False;self.blocked='';self.current=None
+        self.cdp_url='';self.generic=False;self.sealed=False;self.terminal=False;self.filled_questions={}
+
+    async def route(self,route):
+        r=route.request
+        try:
+            if not self.request.allows(r.url):raise Stop('La página intentó salir de los dominios autorizados.')
+            # Freeze ALL requests after the initial read, including GET/image-based submits. Only a verified,
+            # approved native submit opens the gate. Network-dependent wizard steps fail closed.
+            if not self.write and (self.sealed or self.generic or r.method not in ('GET','HEAD','OPTIONS')):
+                raise Stop('Se bloqueó un envío fuera del paso autorizado.')
+        except Stop as exc:
+            self.blocked=str(exc);await route.abort();return
+        await route.continue_()
+
+    async def guard(self):
+        if self.terminal:raise Stop('La ejecución ya terminó.')
+        if self.blocked:raise Stop(self.blocked)
+        if not self.request.allows(self.page.url):raise Stop('La página salió del dominio permitido.')
+        if len(self.page.context.pages)!=1:raise Stop('La página abrió otra ventana; requiere revisión.')
+        politica.check(await self.page.content())
+
+    async def read(self):
+        await self.guard()
+        root=self.page.locator(self.selector)
+        if await root.count()!=1:raise Stop('No se reconoce un único formulario público.')
+        page=read_form(await root.evaluate(SNAPSHOT))
+        if not page.questions:raise Stop('El formulario no expone preguntas reconocibles.')
+        if len({q.text for q in page.questions})!=len(page.questions):raise Stop('Hay etiquetas repetidas en el formulario.')
+        # Disallow generated reader IDs: the executor must identify each native control exactly.
+        for q in page.questions:
+            if q.id.startswith('campo-'):raise Stop('El formulario no tiene identificadores estables.')
+        return page
+
+    async def controls(self,q):
+        controls=self.page.locator(self.selector).locator('input,select,textarea')
+        found=[]
+        for c in await controls.all():
+            if await c.get_attribute('id')==q.id or await c.get_attribute('name')==q.id:found.append(c)
+        if not found or q.kind!='radio' and len(found)!=1:raise Stop('El control cambió o es ambiguo.')
+        return found
+
+    async def fill(self):
+        page=await self.read();self.current=page
+        missing=[q for q in page.questions if self.request.answer(q) is None]
+        if missing:
+            self.result.questions=[q.__dict__ for q in missing];self.result.state='preguntas';return
+        for q in page.questions:
+            prior=self.filled_questions.get(key(q))
+            if prior and prior.id!=q.id:raise Stop('Una pregunta se repite en varios controles; requiere revisión.')
+            row=self.request.answer(q);value=row['answer'];controls=await self.controls(q)
+            if q.kind=='radio':
+                matches=[]
+                for c in controls:
+                    label=await c.evaluate("e=>e.getAttribute('aria-label')||[...(e.labels||[])].map(l=>l.textContent.trim()).join(' ')")
+                    if label==value:matches.append(c)
+                if len(matches)!=1:raise Stop('La opción no coincide con una única etiqueta.')
+                await matches[0].check()
+            elif q.kind=='checkbox':await controls[0].set_checked(value=='true')
+            elif q.kind=='select':await controls[0].select_option(label=value)
+            elif q.kind=='file':await controls[0].set_input_files(str(self.workspace/self.request.filename))
+            else:await controls[0].fill(value)
+            if q.text in self.result.fields and key(q) not in self.rows:raise Stop('La etiqueta cambió de significado entre pasos.')
+            self.filled_questions[key(q)]=q
+            self.rows[key(q)]={'text':q.text,'kind':q.kind,'options':q.options,'answer':value,'source':row['source']}
+            self.result.fields[q.text]=value
+        await self.verify();self.result.steps+=1
+
+    async def verify(self):
+        page=await self.read()
+        if self.current is None or [(q.id,key(q)) for q in page.questions]!=[(q.id,key(q)) for q in self.current.questions]:
+            raise Stop('El formulario cambió durante el llenado.')
+        for q in page.questions:
+            row=self.request.answer(q)
+            if not row:raise Stop('Hay respuestas sin fuente confirmada.')
+            if q.kind=='file':
+                await self.verify_file((await self.controls(q))[0])
+            else:
+                value='true' if q.prefilled is True else 'false' if q.prefilled is False else q.prefilled
+                if value!=row['answer']:raise Stop('El campo no coincide con la respuesta confirmada.')
+
+    async def verify_file(self,control):
+        # Check actual uploaded bytes, not just a model-controlled filename/size.
+        files=await control.evaluate("""async e=>Promise.all([...e.files].map(async f=>({name:f.name,size:f.size,
+            sha:[...new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer()))]
+                .map(n=>n.toString(16).padStart(2,'0')).join('')})))""")
+        if files!=[{'name':self.request.filename,'size':len(self.request.resume),'sha':self.request.resume_hash}]:
+            raise Stop('El currículum cargado no coincide con el archivo seleccionado.')
+
+    async def verify_all(self):
+        # Earlier wizard fields must remain in the form (possibly hidden); a removed field cannot be submitted.
+        for k,q in self.filled_questions.items():
+            controls=await self.controls(q);expected=self.rows[k]['answer']
+            if q.kind=='file':
+                await self.verify_file(controls[0])
+                continue
+            if q.kind=='radio':
+                chosen=[c for c in controls if await c.is_checked()]
+                if len(chosen)!=1:raise Stop('Cambió una respuesta anterior.')
+                actual=await chosen[0].evaluate("e=>e.getAttribute('aria-label')||[...(e.labels||[])].map(l=>l.textContent.trim()).join(' ')")
+            elif q.kind=='checkbox':actual='true' if await controls[0].is_checked() else 'false'
+            elif q.kind=='select':actual=await controls[0].evaluate('e=>e.selectedOptions[0]?.textContent.trim()')
+            else:actual=await controls[0].input_value()
+            if actual!=expected:raise Stop('Cambió una respuesta de un paso anterior.')
+
+    async def ready(self,selector='button[type="submit"]',confirmation='Application submitted'):
+        await self.verify();await self.verify_all()
+        if not any(r['kind']=='file' for r in self.rows.values()):raise Stop('No se verificó la carga del currículum.')
+        signature=review(self.request,self.rows);self.result.review=signature
+        if self.request.review and self.request.review!=signature:
+            self.result.state='lista_para_enviar';self.result.reason='El formulario cambió; necesita una nueva aprobación.';return
+        button=self.page.locator(self.selector).locator(selector)
+        if await button.count()!=1:raise Stop('No hay un único botón final de envío.')
+        # ASSUMED explicit submit wording; a Next/Continue button never counts as final submission.
+        label=(await button.inner_text() or await button.get_attribute('value') or '').strip()
+        if not re.fullmatch(r'(submit|send|enviar)( application| solicitud)?',label,re.I):raise Stop('El botón no identifica un envío final.')
+        if not self.request.approved:
+            self.result.state='lista_para_enviar';self.result.reason='La solicitud espera tu aprobación.';return
+        if self.request.expires_at and datetime.now(timezone.utc)>=self.request.expires_at:
+            raise Stop('La oferta o autorización de esta ejecución venció; no se envió.')
+        if not self.ledger.claim(self.request.application_id):raise Stop('Ya hubo un intento para esta postulación; no se repite.')
+        self.result.attempted=True;self.write=True
+        try:
+            await button.click()
+            # ASSUMED positive confirmation and disappearance of the form. A model's own claim is never evidence.
+            mark=self.page.get_by_text(confirmation,exact=True)
+            await mark.wait_for(state='visible',timeout=5000)
+            await self.guard()
+            if await mark.count()!=1 or await self.page.locator(self.selector).count():raise Stop('No se pudo confirmar el envío.')
+            self.result.confirmation=await mark.inner_text();self.result.confirmation_url=self.page.url
+            self.result.state='enviada'
+        finally:self.write=False
+
+    async def advance(self):
+        await self.verify()
+        # ASSUMED safe wizard transition: only type=button (never a form submission) with exact wording.
+        buttons=self.page.locator(self.selector).get_by_role('button',name=re.compile(r'^(Next|Continue|Siguiente|Continuar)$'))
+        if await buttons.count()!=1 or await buttons.get_attribute('type')!='button':raise Stop('No se reconoce un avance sin envío.')
+        before=await self.page.locator(self.selector).evaluate(SNAPSHOT)
+        await buttons.click()
+        await self.page.wait_for_function('(old)=>document.querySelector("form")?.outerHTML!==old',arg=before,timeout=3000)
+        await self.fill()
+
+
+@asynccontextmanager
+async def browser(request,ledger,workspace):
+    from playwright.async_api import async_playwright
+    profile=Path(workspace)/'profile';profile.mkdir()
+    async with async_playwright() as driver:
+        context=await driver.chromium.launch_persistent_context(str(profile),headless=True,service_workers='block',
+            accept_downloads=False,args=['--remote-debugging-port=0','--remote-debugging-address=127.0.0.1'])
+        try:
+            page=context.pages[0] if context.pages else await context.new_page()
+            session=Session(request,page,ledger,workspace)
+            # A private CDP endpoint belongs only to this fresh process; it is never supplied by the caller.
+            # Chromium writes the file a moment after the window opens; without it there is no endpoint and nothing runs.
+            marker=profile/'DevToolsActivePort'
+            for _ in range(50):
+                if marker.exists() and marker.read_text().strip():break
+                await asyncio.sleep(0.1)
+            else:raise RuntimeError('El navegador no publicó su puerto de depuración.')
+            port=marker.read_text().splitlines()[0]
+            session.cdp_url='http://127.0.0.1:'+port
+            await context.route('**/*',session.route)
+            await context.route_web_socket('**/*',lambda ws:ws.close())
+            await page.goto(request.apply_url,wait_until='domcontentloaded',timeout=30000)
+            await session.guard();session.sealed=True
+            yield session
+        finally:await context.close()
