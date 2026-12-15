@@ -137,7 +137,7 @@ class Application:
                 # OBSERVED résumé label; generic radios use their associated visible label.
                 selected=[]
                 for c in matches:
-                    label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && e.closest('[aria-label]')?.getAttribute('aria-label')) || ''")
+                    label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && (w=>w && (w.innerText.trim().replace(/[ \\n\\t]+/g,' ') || w.getAttribute('aria-label')))(e.closest('[role=radio],[role=checkbox],[aria-label]'))) || ''")
                     if label==value:selected.append(c)
                 if len(selected)!=1:raise Changed('La opción de radio no coincide con una única etiqueta.')
                 targets.append((selected[0],'radio',True));continue
@@ -145,7 +145,7 @@ class Application:
             c=matches[0];kind=types[0];tag=await c.evaluate('e=>e.tagName.toLowerCase()')
             if kind=='checkbox':
                 if type(value) is not bool:raise Changed('La casilla requiere un booleano.')
-                label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && e.closest('[aria-label]')?.getAttribute('aria-label')) || ''")
+                label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && (w=>w && (w.innerText.trim().replace(/[ \\n\\t]+/g,' ') || w.getAttribute('aria-label')))(e.closest('[role=radio],[role=checkbox],[aria-label]'))) || ''")
                 if value and re.search(r'\b(sigue|seguir|siguiendo|follow)\b',label,re.I):
                     raise Changed('No se permite seguir a la empresa al postular.')
             elif tag=='select':
@@ -166,8 +166,17 @@ class Application:
                     else:
                         wrapper=(await c.evaluate_handle("e=>e.closest('[role=radio],[role=checkbox]')")).as_element()
                         if wrapper is None:raise Changed('El control no es visible ni tiene un envoltorio reconocible.')
+                        # OBSERVED 2026-12-15: an employer's radio group re-renders on click and the old node is gone, so
+                        # the state is read again by id from the live page.
+                        # Ids may change with it, so a radio is found again by its group name and visible text, a
+                        # checkbox by its accessible name.
+                        name=await c.get_attribute('name');text=await wrapper.evaluate("w=>w.innerText.trim()||w.getAttribute('aria-label')||''")
                         await wrapper.click(timeout=TIMEOUT)
-                        await self.tab.wait_for_function('([e,v])=>e.checked===v',arg=[c,value],timeout=TIMEOUT)
+                        await self.tab.wait_for_function("""([name,kind,text,v])=>[...document.querySelectorAll('[role='+kind+']')].some(w=>{
+                            const i=w.querySelector('input[type='+kind+']');
+                            return i && (!name||i.name===name) && (w.innerText.trim()||w.getAttribute('aria-label')||'')===text && i.checked===v})""",
+                            arg=[name,kind,text,value],timeout=TIMEOUT)
+                        continue
                 if await c.is_checked()!=value:raise Changed('El control no quedó en el estado pedido.')
             elif kind=='select':await c.select_option(label=value,timeout=TIMEOUT)
             else:
@@ -210,7 +219,7 @@ class Application:
             raise Changed('La revisión cambió desde la última lectura; no se envió la solicitud.')
         follow=[]
         for c in await self.root.query_selector_all('input[type="checkbox"]'):
-            label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && e.closest('[aria-label]')?.getAttribute('aria-label')) || ''")
+            label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && (w=>w && (w.innerText.trim().replace(/[ \\n\\t]+/g,' ') || w.getAttribute('aria-label')))(e.closest('[role=radio],[role=checkbox],[aria-label]'))) || ''")
             if re.search(r'\b(sigue|seguir|siguiendo|follow)\b',label,re.I):follow.append(c)
         if len(follow)!=1 or await follow[0].is_checked():raise Changed('Debe estar desmarcada la única casilla de seguir a la empresa.')
         if await self.tab.get_by_text('Solicitud enviada',exact=True).count():

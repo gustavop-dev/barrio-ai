@@ -100,8 +100,10 @@ def read_form(html,screenshot=''):
         if parent:return parent.text()
         # Observed 2026-12-15: saved-résumé radios and the follow-company checkbox are unnamed inputs; the name is the
         # aria-label of their wrapper.
-        named=n.ancestor(lambda p:p.attrs.get('aria-label')) if n.attrs.get('type') in ('radio','checkbox') else None
-        if named:return named.attrs['aria-label'].strip()
+        # In an employer's yes/no question that aria-label repeats the QUESTION and the option is the wrapper's own text
+        # («Yes», «No»): the visible text wins, the aria-label names only wrappers without text (a résumé's file name).
+        named=n.ancestor(lambda p:p.attrs.get('role') in ('radio','checkbox') or p.attrs.get('aria-label')) if n.attrs.get('type') in ('radio','checkbox') else None
+        if named:return named.text() or named.attrs.get('aria-label','').strip()
         # Observed 2026-12-15: the city typeahead has no <label>; its question is the first paragraph of its field box.
         box=n.ancestor(lambda p:p.attrs.get('componentkey','').startswith('easyApplyFieldFocus'))
         named=next((c.text() for c in box.walk() if c.tag in ('p','legend','label') and c.text()),'') if box else ''
@@ -131,7 +133,9 @@ def read_form(html,screenshot=''):
             legend=next((c.text() for c in group.walk() if c.tag=='legend'),'') if group else ''
             text=(label(group) or legend) if group else text
             # Observed 2026-12-15: the saved résumés are an unnamed radiogroup under the page's section title («Resume*»).
-            text=text or section
+            # An employer's option wrapper repeats the question in its aria-label: a better name than the section's.
+            asked=n.ancestor(lambda p:p.attrs.get('role')=='radio' and p.attrs.get('aria-label') and p.text())
+            text=text or (asked.attrs['aria-label'].strip() if asked else '') or section
             if not text:raise ValueError('Grupo de opciones sin etiqueta.')
             options=[label(c) for c in siblings]
             prefilled=next((label(c) for c in siblings if 'checked' in c.attrs),None)

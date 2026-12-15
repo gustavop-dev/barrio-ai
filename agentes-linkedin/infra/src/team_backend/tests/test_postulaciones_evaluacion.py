@@ -44,6 +44,11 @@ class FormReaderTests(SimpleTestCase):
         self.assertEqual((saved.text,saved.kind,saved.options,saved.prefilled),('Resume*','radio',['cv-ejemplo.pdf','cv-otro.pdf'],'cv-ejemplo.pdf'))
         self.assertEqual(resume.questions[1].kind,'file')
 
+    def test_yes_no_options_come_from_the_visible_text_not_the_repeated_question(self):
+        page=read_form((FIXTURES/'empleador_observado.html').read_text())
+        self.assertEqual([(q.kind,q.options) for q in page.questions],[('radio',['Yes','No']),('text',[])])
+        self.assertIn('synthetic region',page.questions[0].text)
+
     def test_employer_page_uses_aria_group_name_and_legends(self):
         page=read_form((FIXTURES/'empleador.html').read_text())
         self.assertEqual([q.kind for q in page.questions],['number','radio','number','select','text'])
