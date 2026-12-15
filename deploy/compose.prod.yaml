@@ -27,8 +27,9 @@ x-app: &app
     DATABASE_URL: postgresql://knowledge:${POSTGRES_PASSWORD}@db:5432/knowledge
     SOURCE_ROOT: /workspace
     DJANGO_HTTPS: "true"
-    DJANGO_ALLOWED_HOSTS: ${BARRIO_DOMAIN},api,127.0.0.1,localhost
-    DJANGO_CSRF_TRUSTED_ORIGINS: https://${BARRIO_DOMAIN}
+    # EMPLEO_DOMAIN: the second public name (the «02» PWA). Unset, the placeholder matches no request.
+    DJANGO_ALLOWED_HOSTS: ${BARRIO_DOMAIN},${EMPLEO_DOMAIN:-empleo.apagado.internal},api,127.0.0.1,localhost
+    DJANGO_CSRF_TRUSTED_ORIGINS: https://${BARRIO_DOMAIN},https://${EMPLEO_DOMAIN:-empleo.apagado.internal}
     # Private files of the capture button and the Galería; the image creates it owned by app (uid 10001).
     MEDIA_ROOT: /app/media
   # Every app service shares the media volume: the autopilot's policy and worker-acciones read the post images
@@ -127,6 +128,8 @@ services:
       BARRIO_DOMAIN: ${BARRIO_DOMAIN:?Configurar .env}
       # The /conectar/ route of the Caddyfile (Conectar LinkedIn desde la app): off unless true.
       LINKEDIN_CONEXION_APP: ${LINKEDIN_CONEXION_APP:-false}
+      # The second site of the Caddyfile (the «02» PWA): off unless set.
+      EMPLEO_DOMAIN: ${EMPLEO_DOMAIN:-http://empleo.apagado.internal}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
@@ -134,6 +137,20 @@ services:
       - caddy-config:/config
     depends_on: {api: {condition: service_healthy}}
     mem_limit: 256m  # Caddy: TLS, static files and the reverse proxy (tens of MB)
+    restart: unless-stopped
+    logging: *logging
+  empleo:
+    # «02», the job-search PWA (empleo/): static files only, behind the `web` Caddy on EMPLEO_DOMAIN. OFF until the
+    # `empleo` profile is named: a plain `up -d` neither starts nor needs it. No port published.
+    profiles: ["empleo"]
+    image: ghcr.io/gustavop-dev/barrio-ai-empleo:${BARRIO_TAG:-latest}
+    build:
+      context: ..
+      dockerfile: empleo/Dockerfile
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - ./Caddyfile.empleo:/etc/caddy/Caddyfile:ro
+    mem_limit: 64m  # a static file server
     restart: unless-stopped
     logging: *logging
   navegador:
