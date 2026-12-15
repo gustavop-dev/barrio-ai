@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client", "vite-plugin-pwa/client", "@testing-library/jest-dom"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "exactOptionalPropertyTypes": false,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "skipLibCheck": true,
+    "noEmit": true,
+    // compartido/ (shared with the native app) has no node_modules: its one peer import resolves to this
+    // app's copy. Types only; at runtime Vite dedupes it (vite.config.ts). Same file the app gets today.
+    "paths": {
+      "@tanstack/react-query": ["./node_modules/@tanstack/react-query/build/modern/index.d.ts"]
+    }
+  },
+  "include": ["src"],
+  "exclude": ["src/sw.ts"]
+}

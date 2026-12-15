@@ -1,0 +1,33 @@
+/* Única fuente del acento. Vite y npm run icons leen esta variable. */
+:root {
+  --accent: #ff3d8b;
+  --on-accent: #1e1e2b;
+  --paper: #f7f6f0;
+  --surface: #fffef8;
+  --ink: #1e1e2b;
+  --muted: #565972;
+  --line: #dedfd4;
+  --error: #a13f32;
+  --soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --paper: #17171f;
+    --surface: #23232e;
+    --ink: #f7f6f0;
+    --muted: #c1c0cd;
+    --line: #444453;
+    --error: #ffb7aa;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --paper: #17171f;
+  --surface: #23232e;
+  --ink: #f7f6f0;
+  --muted: #c1c0cd;
+  --line: #444453;
+  --error: #ffb7aa;
+  color-scheme: dark;
+}
