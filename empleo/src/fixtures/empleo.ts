@@ -1,109 +1,151 @@
-import type { Curriculum, Entrevista, Oferta, Postulacion, Question } from '../api/empleo';
+import type { CurriculumWire, EntrevistaWire, OfertaWire, PostulacionWire, Question } from '../api/empleo';
 // Todas las personas y empresas son inventadas. Las fechas se mueven con la demo.
+// Con la forma exacta que envía el servidor (team_backend/empleo_views.py), para que la demo ejercite los adaptadores.
+const CUENTA = 'cuenta-demo';
 export function fixtures(now = Date.now()) {
   const date = (days: number) => new Date(now + days * 86_400_000).toISOString();
-  const curriculums: Curriculum[] = [
-    { id: 'cv-demo', nombre: 'Perfil de ejemplo.pdf', archivo: '/demo/curriculum.pdf', creado_el: date(-3) },
-  ];
-  const ofertas: Oferta[] = [
+  const curriculums: CurriculumWire[] = [
     {
+      id: 'cv-demo',
+      cuenta: CUENTA,
+      nombre: 'Perfil de ejemplo',
+      idioma: 'es',
+      cargos: [],
+      en_linkedin: true,
+      creado_en: date(-3),
+      archivo: '/demo/curriculum.pdf',
+    },
+  ];
+  const oferta = (o: Partial<OfertaWire> & Pick<OfertaWire, 'id' | 'titulo' | 'empresa'>): OfertaWire => ({
+    cuenta: CUENTA,
+    ubicacion: '',
+    enlace: 'https://www.linkedin.com/jobs/',
+    descripcion: '',
+    modalidad: '',
+    salario: '',
+    salario_minimo: null,
+    salario_maximo: null,
+    idioma: 'en',
+    elegibilidad: 'apta',
+    motivos: [],
+    estado: 'nueva',
+    canal: '',
+    enlace_postulacion: '',
+    plataforma: '',
+    vista_por_primera_vez: date(0),
+    publicada_en: null,
+    ...o,
+  });
+  const postulacion = (
+    p: Partial<PostulacionWire> & Pick<PostulacionWire, 'id' | 'oferta' | 'estado'>,
+  ): PostulacionWire => ({
+    cuenta: CUENTA,
+    canal: 'linkedin',
+    curriculum: null,
+    respuestas: [],
+    preguntas_pendientes: [],
+    motivo_parada: '',
+    creada_en: date(-1),
+    actualizada_en: date(0),
+    aprobada_en: null,
+    enviada_en: null,
+    intento_envio_en: null,
+    envio: {},
+    ...p,
+  });
+  const ofertas: OfertaWire[] = [
+    oferta({
       id: 'o-ideal',
       titulo: 'Diseñador de producto',
       empresa: 'Estudio Horizonte (ejemplo)',
-      lugar: 'Remoto · Colombia',
-      salario: 'COP 7–9 millones / mes',
+      ubicacion: 'Colombia (En remoto)',
+      salario: '30K USD/año - 60K USD/año',
       elegibilidad: 'apta',
-      motivos: ['Experiencia en producto alineada con el rol.', 'Trabajo remoto disponible en Colombia.'],
-      postulacion: 'linkedin',
-      plataforma: 'LinkedIn',
-      enlace: 'https://www.linkedin.com/jobs/',
-      visto_el: date(0),
-      estado: 'nueva',
-      nivel: 'ideal',
-    },
-    {
+      motivos: ['abierta_a_latinoamerica', 'salario_ideal'],
+      canal: 'linkedin',
+    }),
+    oferta({
       id: 'o-paso',
       titulo: 'Líder de diseño',
       empresa: 'Nube Clara (ejemplo)',
-      lugar: 'Bogotá · Híbrido',
-      salario: null,
+      ubicacion: 'Estados Unidos (En remoto)',
       elegibilidad: 'dudosa',
-      motivos: ['Piden liderazgo de equipo; falta confirmar tu experiencia.'],
-      postulacion: 'externa',
-      plataforma: 'LinkedIn',
-      enlace: 'https://www.linkedin.com/jobs/',
-      visto_el: date(0),
-      estado: 'nueva',
-      nivel: 'paso_arriba',
-    },
-    {
+      motivos: ['sin_senal'],
+      canal: 'externa',
+      enlace_postulacion: 'https://example.com/empleo/lider-de-diseno',
+      plataforma: 'greenhouse',
+    }),
+    oferta({
       id: 'o-extra',
       titulo: 'Diseño UX · medio tiempo',
       empresa: 'Taller Semilla (ejemplo)',
-      lugar: 'Remoto · Contrato',
-      salario: 'COP 3 millones / mes',
+      ubicacion: 'Latinoamérica (En remoto)',
+      salario: '25 USD/h',
       elegibilidad: 'apta',
-      motivos: ['Dedicación de 20 horas semanales.', 'Contrato de tres meses.'],
-      postulacion: 'externa',
-      plataforma: 'LinkedIn',
-      enlace: 'https://www.linkedin.com/jobs/',
-      visto_el: date(-1),
+      motivos: ['latinoamerica', 'por_horas_o_contrato'],
+      canal: 'externa',
+      vista_por_primera_vez: date(-1),
       estado: 'guardada',
-      nivel: 'complemento',
-    },
-    {
+    }),
+    oferta({
       id: 'o-no',
       titulo: 'Diseño presencial',
       empresa: 'Faro Norte (ejemplo)',
-      lugar: 'Madrid · Presencial',
-      salario: null,
+      ubicacion: 'Madrid',
       elegibilidad: 'no_apta',
-      motivos: ['Requiere permiso de trabajo que no consta en el perfil.'],
-      postulacion: '',
-      plataforma: 'LinkedIn',
-      enlace: 'https://www.linkedin.com/jobs/',
-      visto_el: date(-1),
-      estado: 'nueva',
-    },
+      motivos: ['no_remota', 'pide_ciudadania_o_permiso'],
+      vista_por_primera_vez: date(-1),
+    }),
+    oferta({
+      id: 'o-sin-leer',
+      titulo: 'Diseñador de servicios',
+      empresa: 'Puente Azul (ejemplo)',
+      ubicacion: 'Estados Unidos (En remoto)',
+      elegibilidad: 'sin_leer',
+    }),
   ];
-  const postulaciones: Postulacion[] = [
-    {
+  const postulaciones: PostulacionWire[] = [
+    postulacion({
       id: 'p-lista',
       oferta: ofertas[0]!,
       estado: 'lista',
-      canal: 'LinkedIn',
       curriculum: curriculums[0]!,
       respuestas: [
         {
-          pregunta: '¿Qué experiencia tienes en producto?',
-          respuesta: 'Tres años diseñando productos digitales.',
-          fuente: 'Perfil de ejemplo, confirmado por el miembro',
-          certeza: 'alta',
+          pregunta: 'experiencia-producto',
+          texto: '¿Cuántos años de experiencia tienes en producto?',
+          tipo: 'number',
+          respuesta: '3',
+          fuente: 'empleo.anios.producto',
+          certeza: 1,
+        },
+        {
+          pregunta: 'follow-company',
+          texto: 'Seguir a la empresa',
+          tipo: 'checkbox',
+          respuesta: 'false',
+          fuente: 'regla:no_seguir_empresa',
+          certeza: 1,
         },
       ],
-      preguntas_pendientes: [],
-      actualizado_el: date(0),
-    },
-    {
+    }),
+    postulacion({
       id: 'p-pregunta',
       oferta: ofertas[1]!,
       estado: 'esperando_miembro',
-      canal: 'Sitio de la empresa',
-      curriculum: null,
-      respuestas: [],
+      canal: 'externa',
       preguntas_pendientes: ['q-equipo'],
-      actualizado_el: date(0),
-    },
-    {
+      motivo_parada: 'Faltan tus respuestas.',
+    }),
+    postulacion({
       id: 'p-entrevista',
       oferta: ofertas[2]!,
       estado: 'entrevista',
-      canal: 'Sitio de la empresa',
+      canal: 'externa',
       curriculum: curriculums[0]!,
-      respuestas: [],
-      preguntas_pendientes: [],
-      actualizado_el: date(-1),
-    },
+      actualizada_en: date(-1),
+      enviada_en: date(-2),
+    }),
   ];
   const preguntas: Question[] = [
     {
@@ -130,7 +172,7 @@ export function fixtures(now = Date.now()) {
       created_at: date(0),
     },
   ];
-  const entrevistas: Entrevista[] = [
+  const entrevistas: EntrevistaWire[] = [
     {
       id: 'e-demo',
       postulacion: 'p-entrevista',
@@ -139,6 +181,7 @@ export function fixtures(now = Date.now()) {
       con_quien: 'Equipo de Taller Semilla',
       notas: 'Preparar dos ejemplos de proyectos.',
       resultado: '',
+      creada_en: date(-1),
     },
   ];
   return { ofertas, postulaciones, curriculums, preguntas, entrevistas };

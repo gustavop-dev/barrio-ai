@@ -4,17 +4,41 @@ import { Link } from 'react-router-dom';
 import { empleoApi, type EntrevistaInput } from '../api/empleo';
 import { empleoKeys, useEmpleoMutation } from '../api/hooks';
 import { Empty, ErrorNote, Page, QueryState } from '../components/ui';
-import { fecha } from '../logic/empleo';
+import { fecha, proximas } from '../logic/empleo';
 import { useNow } from '../logic/useNow';
-const blank: EntrevistaInput = { postulacion: '', cuando: '', etapa: '', con_quien: '', notas: '', resultado: '' };
+const blank: EntrevistaInput = {
+  postulacion: '',
+  cuando: '',
+  etapa: '',
+  con_quien: '',
+  notas: '',
+  resultado: '',
+};
 export function Entrevistas() {
   const now = useNow();
-  const query = useQuery({ queryKey: empleoKeys.entrevistas, queryFn: empleoApi.entrevistas });
-  const applications = useQuery({ queryKey: empleoKeys.postulaciones, queryFn: empleoApi.postulaciones });
+  const query = useQuery({
+    queryKey: empleoKeys.entrevistas,
+    queryFn: empleoApi.entrevistas,
+  });
+  const applications = useQuery({
+    queryKey: empleoKeys.postulaciones,
+    queryFn: empleoApi.postulaciones,
+  });
   const [draft, setDraft] = useState(blank);
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const mutation = useEmpleoMutation((input: EntrevistaInput) => empleoApi.crearEntrevista(input));
+  // Las próximas primero, de la más cercana a la más lejana; después las anteriores, de la más reciente a la más vieja.
+  const todas = query.data ?? [];
+  const lista = [
+    ...proximas(todas, now),
+    ...todas.filter((e) => Date.parse(e.cuando) < now).sort((a, b) => Date.parse(b.cuando) - Date.parse(a.cuando)),
+  ];
+  // El servidor solo acepta entrevistas de postulaciones que ya salieron.
+  const enviadas = (applications.data ?? []).filter((p) =>
+    ['enviada', 'respondieron', 'entrevista'].includes(p.estado),
+  );
+  const pasada = Boolean(draft.cuando) && Date.parse(draft.cuando) < now;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (mutation.isPending) return;
@@ -51,6 +75,11 @@ export function Entrevistas() {
         >
           <h2>Nueva entrevista</h2>
           <QueryState query={applications} />
+          {applications.data && !enviadas.length && (
+            <p className="small muted">
+              Aún no tienes postulaciones enviadas. Podrás anotar la entrevista cuando una salga.
+            </p>
+          )}
           <label>
             Postulación
             <select
@@ -59,7 +88,7 @@ export function Entrevistas() {
               onChange={(e) => setDraft({ ...draft, postulacion: e.target.value })}
             >
               <option value="">Elige una postulación</option>
-              {applications.data?.map((p) => (
+              {enviadas.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.oferta.titulo} · {p.oferta.empresa}
                 </option>
@@ -75,19 +104,22 @@ export function Entrevistas() {
               onChange={(e) => setDraft({ ...draft, cuando: e.target.value })}
             />
           </label>
-          <p className="small muted">Hora de tu dispositivo ({Intl.DateTimeFormat().resolvedOptions().timeZone}).</p>
+          <p className="small muted">
+            Hora de tu dispositivo ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+            {pasada ? ' Esa fecha ya pasó: se guardará como entrevista anterior.' : ''}
+          </p>
           <label>
             Etapa
             <input
               required
-              maxLength={200}
+              maxLength={120}
               placeholder="Primera conversación"
               value={draft.etapa}
               onChange={(e) => setDraft({ ...draft, etapa: e.target.value })}
             />
           </label>
           <label>
-            Con quién
+            Con quién (opcional)
             <input
               maxLength={200}
               value={draft.con_quien}
@@ -95,23 +127,15 @@ export function Entrevistas() {
             />
           </label>
           <label>
-            Notas
+            Notas (opcional)
             <textarea
               maxLength={4000}
               value={draft.notas}
               onChange={(e) => setDraft({ ...draft, notas: e.target.value })}
             />
           </label>
-          <label>
-            Resultado (opcional)
-            <textarea
-              maxLength={4000}
-              value={draft.resultado}
-              onChange={(e) => setDraft({ ...draft, resultado: e.target.value })}
-            />
-          </label>
           <ErrorNote error={mutation.error} />
-          <button className="primary" disabled={mutation.isPending || !applications.data?.length}>
+          <button className="primary" disabled={mutation.isPending || !enviadas.length}>
             {mutation.isPending ? 'Guardando…' : 'Guardar entrevista'}
           </button>
         </form>
@@ -119,21 +143,21 @@ export function Entrevistas() {
       <QueryState query={query} />
       {query.data?.length === 0 && <Empty>Aún no tienes entrevistas. Cuando llegue una, anótala aquí.</Empty>}
       <div className="stack section">
-        {query.data
-          ?.toSorted((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando))
-          .map((e) => (
-            <article className="card" key={e.id}>
-              <p className="eyebrow">{Date.parse(e.cuando) >= now ? 'Próxima entrevista' : 'Entrevista anterior'}</p>
-              <h2>{e.etapa}</h2>
-              <p>
-                <time dateTime={e.cuando}>{fecha(e.cuando)}</time>
-              </p>
-              <p>{e.con_quien || 'Participantes por confirmar'}</p>
-              {e.notas && <p className="preserve muted">{e.notas}</p>}
-              {e.resultado && <p className="preserve">Resultado: {e.resultado}</p>}
-              <Link to={`/postulaciones/${encodeURIComponent(e.postulacion)}`}>Ver postulación →</Link>
-            </article>
-          ))}
+        {lista.map((e) => (
+          <article className="card" key={e.id}>
+            <p className="eyebrow">{Date.parse(e.cuando) >= now ? 'Próxima entrevista' : 'Entrevista anterior'}</p>
+            <h2>{e.etapa || 'Entrevista'}</h2>
+            <p>
+              <time dateTime={e.cuando}>{fecha(e.cuando)}</time>
+            </p>
+            <p>{e.con_quien || 'Participantes por confirmar'}</p>
+            {e.notas && <p className="preserve muted">{e.notas}</p>}
+            {e.resultado && <p className="preserve">Resultado: {e.resultado}</p>}
+            <Link className="tap" to={`/postulaciones/${encodeURIComponent(e.postulacion)}`}>
+              Ver postulación →
+            </Link>
+          </article>
+        ))}
       </div>
     </Page>
   );

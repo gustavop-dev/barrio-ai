@@ -35,7 +35,11 @@ export function VoiceAnswer({ questionId, onClose }: { questionId: string; onClo
     if (!recorded.blob.size || recorded.blob.size > CAPTURE_LIMITS.audioBytes)
       throw new Error('El audio está vacío o supera 25 MB. Vuelve a grabarlo.');
     return createCaptura({
-      audio: { blob: recorded.blob, filename: audioFilename(recorded.mime), durationS: recorded.duration },
+      audio: {
+        blob: recorded.blob,
+        filename: audioFilename(recorded.mime),
+        durationS: recorded.duration,
+      },
       para: 'respuesta',
       contexto: { tipo: 'pregunta', id: questionId },
       publicUse: false,
@@ -86,6 +90,19 @@ export function VoiceAnswer({ questionId, onClose }: { questionId: string; onClo
             </>
           )}
           <ErrorNote error={recorder?.problem} />
+          {recorder?.problem && (
+            <>
+              {recorder.problem.problem === 'denied' && (
+                <p className="small muted">
+                  Para desbloquearlo, toca el candado junto a la dirección (o Ajustes del navegador → Permisos del
+                  sitio), permite el micrófono para 02 y vuelve a intentarlo.
+                </p>
+              )}
+              <button type="button" className="primary" onClick={() => setRecorder(Recorder.start())}>
+                Intentar de nuevo
+              </button>
+            </>
+          )}
           {recorded && (
             <>
               <Preview audio={recorded} />
@@ -96,7 +113,7 @@ export function VoiceAnswer({ questionId, onClose }: { questionId: string; onClo
           )}
           <ErrorNote error={mutation.error} />
           <button type="button" disabled={mutation.isPending} onClick={onClose}>
-            Cancelar audio
+            {recorder?.problem ? 'Responder con texto' : 'Cancelar audio'}
           </button>
         </>
       )}

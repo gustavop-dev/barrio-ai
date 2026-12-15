@@ -5,7 +5,10 @@ import { empleoKeys, useEmpleoMutation } from '../api/hooks';
 import { Empty, ErrorNote, Page, QueryState } from '../components/ui';
 import { enlaceSeguro, fecha } from '../logic/empleo';
 export function Curriculums() {
-  const query = useQuery({ queryKey: empleoKeys.curriculums, queryFn: empleoApi.curriculums });
+  const query = useQuery({
+    queryKey: empleoKeys.curriculums,
+    queryFn: empleoApi.curriculums,
+  });
   const [file, setFile] = useState<File | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const mutation = useEmpleoMutation(empleoApi.subirCurriculum);
@@ -53,7 +56,10 @@ export function Curriculums() {
             <article className="card row" key={cv.id}>
               <div>
                 <h2>{cv.nombre}</h2>
-                <p className="small muted">Subido {fecha(cv.creado_el)}</p>
+                <p className="small muted">
+                  Subido {fecha(cv.creado_el)}
+                  {cv.en_linkedin ? ' · también está en tu LinkedIn' : ''}
+                </p>
               </div>
               {href && (
                 <a className="button" href={href} target="_blank" rel="noopener noreferrer">

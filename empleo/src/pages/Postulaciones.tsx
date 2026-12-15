@@ -1,44 +1,76 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
-import { empleoApi, type DecisionPostulacion, type EstadoPostulacion } from '../api/empleo';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { ApiError } from '../api/client';
+import { empleoApi, type DecisionPostulacion } from '../api/empleo';
 import { empleoKeys, useEmpleoMutation } from '../api/hooks';
-import { Empty, ErrorNote, Page, QueryState } from '../components/ui';
-import { enlaceSeguro, estados, fecha, puedeAprobar } from '../logic/empleo';
+import { Confirm, Empty, ErrorNote, Page, QueryState } from '../components/ui';
+import {
+  aprobada,
+  canales,
+  certeza,
+  enlaceSeguro,
+  estadoDe,
+  estados,
+  fecha,
+  fuente,
+  ordenEstados,
+  puedeAprobar,
+  respuesta,
+} from '../logic/empleo';
 export function Postulaciones() {
-  const [estado, setEstado] = useState('');
-  const query = useQuery({ queryKey: empleoKeys.postulaciones, queryFn: empleoApi.postulaciones });
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get('estado') ?? '';
+  const estado = wanted in estados ? wanted : '';
+  const query = useQuery({
+    queryKey: empleoKeys.postulaciones,
+    queryFn: empleoApi.postulaciones,
+  });
   return (
     <Page title="Postulaciones" subtitle="Cada paso de tu búsqueda, en un solo lugar.">
       <label className="filter-single">
         Estado
-        <select value={estado} onChange={(e) => setEstado(e.target.value)}>
+        <select
+          value={estado}
+          onChange={(e) =>
+            setParams(e.target.value ? { estado: e.target.value } : {}, {
+              replace: true,
+            })
+          }
+        >
           <option value="">Todos los estados</option>
-          {Object.entries(estados).map(([key, label]) => (
+          {ordenEstados.map((key) => (
             <option value={key} key={key}>
-              {label}
+              {estados[key]}
             </option>
           ))}
         </select>
       </label>
       <QueryState query={query} />
       {query.data && !query.data.some((p) => !estado || p.estado === estado) && (
-        <Empty>No hay postulaciones en este estado.</Empty>
+        <Empty>
+          {estado
+            ? 'No hay postulaciones en este estado.'
+            : 'Aún no hay postulaciones. El equipo las prepara a partir de tus ofertas.'}
+        </Empty>
       )}
-      {Object.entries(estados)
-        .filter(([key]) => !estado || estado === key)
-        .map(([key, label]) => {
+      {ordenEstados
+        .filter((key) => !estado || estado === key)
+        .map((key) => {
           const items = query.data?.filter((p) => p.estado === key) ?? [];
           return items.length ? (
             <section className="section" key={key}>
               <div className="section-head">
-                <h2>{label}</h2>
+                <h2>{estados[key]}</h2>
                 <span className="count">{items.length}</span>
               </div>
               <div className="cards">
                 {items.map((p) => (
                   <Link className="card application" to={`/postulaciones/${encodeURIComponent(p.id)}`} key={p.id}>
-                    <span className="eyebrow">{p.canal || 'Canal por confirmar'}</span>
+                    <span className="eyebrow">
+                      {canales[p.canal] ?? p.canal}
+                      {aprobada(p) ? ' · ya aprobada' : ''}
+                    </span>
                     <h3>{p.oferta.titulo}</h3>
                     <p>{p.oferta.empresa}</p>
                     <p className="small muted">Actualizada {fecha(p.actualizado_el)}</p>
@@ -55,44 +87,58 @@ export function Postulaciones() {
 export function PostulacionDetalle() {
   const { id = '' } = useParams();
   const [message, setMessage] = useState('');
-  const query = useQuery({ queryKey: [...empleoKeys.postulaciones, id], queryFn: () => empleoApi.postulacion(id) });
+  const [asking, setAsking] = useState<DecisionPostulacion | null>(null);
+  const query = useQuery({
+    queryKey: [...empleoKeys.postulaciones, id],
+    queryFn: () => empleoApi.postulacion(id),
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+  });
   const mutation = useEmpleoMutation((decision: DecisionPostulacion) => empleoApi.decidirPostulacion(id, decision));
   const p = query.data;
   const cv = p?.curriculum;
   const href = cv && enlaceSeguro(cv.archivo, true);
+  const missing = query.error instanceof ApiError && query.error.status === 404;
   const decide = (decision: DecisionPostulacion) =>
     mutation.mutate(decision, {
-      onSuccess: () =>
+      onSuccess: () => {
+        setAsking(null);
         setMessage(
           decision === 'aprobar'
-            ? 'Aprobación registrada. El equipo continuará la postulación.'
+            ? 'Visto bueno registrado. El equipo enviará la postulación en tu nombre.'
             : 'Postulación descartada.',
-        ),
+        );
+      },
       onError: () => {
+        setAsking(null);
         void query.refetch();
       },
     });
+  const destino = p ? `${p.oferta.empresa} por ${canales[p.canal] ?? p.canal}` : '';
+  const pendientes = p?.preguntas_pendientes.length ?? 0;
   return (
     <Page
-      title={p?.oferta.titulo || 'Detalle de postulación'}
-      subtitle={p?.oferta.empresa || 'Revisa los datos antes de decidir.'}
+      title={p?.oferta.titulo || (missing ? 'Postulación no encontrada' : 'Detalle de postulación')}
+      subtitle={
+        p?.oferta.empresa ||
+        (missing ? 'Puede que ya no exista o que el enlace esté incompleto.' : 'Revisa los datos antes de decidir.')
+      }
     >
       <Link to="/postulaciones" className="back">
         ← Postulaciones
       </Link>
-      <QueryState query={query} />
+      {missing ? <Empty>No encontramos esta postulación.</Empty> : <QueryState query={query} />}
       {p && (
         <>
           <section className="card">
-            <div className="row">
-              <span className="badge">{estados[p.estado as EstadoPostulacion] || p.estado}</span>
-              <span>{p.canal}</span>
+            <div className="row badge-row">
+              <span className="badge">{estadoDe(p)}</span>
+              <span>{canales[p.canal] ?? p.canal}</span>
             </div>
-            <h2>Currículum enviado o preparado</h2>
+            <h2>Currículum</h2>
             {cv ? (
               <p>
                 {href ? (
-                  <a href={href} target="_blank" rel="noopener noreferrer">
+                  <a className="tap" href={href} target="_blank" rel="noopener noreferrer">
                     {cv.nombre} ↗
                   </a>
                 ) : (
@@ -102,7 +148,9 @@ export function PostulacionDetalle() {
             ) : (
               <p className="muted">Todavía no hay un currículum asociado.</p>
             )}
-            <p className="small muted">Última actualización: {fecha(p.actualizado_el)}</p>
+            <p className="small muted">
+              {p.enviada_el ? `Enviada ${fecha(p.enviada_el)}` : `Última actualización: ${fecha(p.actualizado_el)}`}
+            </p>
           </section>
           <section className="section">
             <h2>Respuestas de la postulación</h2>
@@ -110,12 +158,12 @@ export function PostulacionDetalle() {
               p.respuestas.map((r, i) => (
                 <article className="card" key={i}>
                   <h3>{r.pregunta}</h3>
-                  <p className="preserve">{r.respuesta}</p>
+                  <p className="preserve">{respuesta(r.respuesta)}</p>
                   <dl>
                     <dt>Fuente</dt>
-                    <dd>{r.fuente || 'Sin fuente indicada'}</dd>
+                    <dd>{fuente(r.fuente)}</dd>
                     <dt>Certeza</dt>
-                    <dd>{r.certeza === '' ? 'Sin indicar' : r.certeza}</dd>
+                    <dd>{certeza(r.certeza)}</dd>
                   </dl>
                 </article>
               ))
@@ -123,25 +171,69 @@ export function PostulacionDetalle() {
               <Empty>Aún no hay respuestas preparadas.</Empty>
             )}
           </section>
-          {p.preguntas_pendientes.length > 0 && (
+          {pendientes > 0 && (
             <section className="card attention">
               <h2>El equipo te necesita</h2>
-              <p>{p.preguntas_pendientes.length} pregunta(s) pendiente(s).</p>
-              <Link to="/preguntas">Responder preguntas →</Link>
+              <p>
+                {p.motivo_parada ? `${p.motivo_parada} ` : ''}
+                {pendientes === 1 ? 'Hay 1 pregunta pendiente.' : `Hay ${pendientes} preguntas pendientes.`}
+              </p>
+              <Link className="tap" to="/preguntas">
+                Responder preguntas →
+              </Link>
             </section>
           )}
-          {puedeAprobar(p.estado) && (
+          {puedeAprobar(p) && (
             <section className="card attention">
               <h2>Tu visto bueno</h2>
-              <p>Revisa las respuestas y el currículum. Al aprobar, autorizas al equipo a continuar.</p>
-              <div className="actions">
-                <button className="primary" disabled={mutation.isPending} onClick={() => decide('aprobar')}>
-                  Aprobar
-                </button>
-                <button disabled={mutation.isPending} onClick={() => decide('descartar')}>
+              {asking ? (
+                <Confirm
+                  label={asking === 'aprobar' ? 'Sí, aprobar el envío' : 'Sí, descartar'}
+                  busy={mutation.isPending}
+                  onConfirm={() => decide(asking)}
+                  onCancel={() => setAsking(null)}
+                >
+                  {asking === 'aprobar'
+                    ? `Vas a autorizar al equipo a enviar esta postulación en tu nombre a ${destino}${cv ? `, con el currículum «${cv.nombre}»` : ''}. Un envío no se puede retirar.`
+                    : `Vas a descartar tu postulación a ${p.oferta.empresa}. El equipo no la enviará.`}
+                </Confirm>
+              ) : (
+                <>
+                  <p>
+                    Revisa las respuestas y el currículum. Al aprobar, el equipo enviará esta postulación en tu nombre a{' '}
+                    {destino}.
+                  </p>
+                  <button className="primary block" onClick={() => setAsking('aprobar')}>
+                    Aprobar el envío
+                  </button>
+                  <button className="quiet block" onClick={() => setAsking('descartar')}>
+                    Descartar postulación
+                  </button>
+                </>
+              )}
+            </section>
+          )}
+          {aprobada(p) && (
+            <section className="card attention">
+              <h2>Ya diste tu visto bueno</h2>
+              <p>
+                Lo aprobaste {fecha(p.aprobada_el)}. El equipo la enviará en tu nombre a {destino}; aquí verás cuándo
+                sale.
+              </p>
+              {asking === 'descartar' ? (
+                <Confirm
+                  label="Sí, descartar"
+                  busy={mutation.isPending}
+                  onConfirm={() => decide('descartar')}
+                  onCancel={() => setAsking(null)}
+                >
+                  Vas a descartar tu postulación a {p.oferta.empresa}. Si todavía no salió, el equipo no la enviará.
+                </Confirm>
+              ) : (
+                <button className="quiet block" onClick={() => setAsking('descartar')}>
                   Descartar postulación
                 </button>
-              </div>
+              )}
             </section>
           )}
         </>

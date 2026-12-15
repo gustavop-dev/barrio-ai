@@ -50,28 +50,28 @@ El proxy de Vite conserva el Host (`changeOrigin: false`). Configurar en Django 
 
 `src/api/empleo.ts` concentra los tipos, rutas y cuerpos de empleo. Las listas admiten arrays o paginación `{results,next}`; se siguen las páginas del mismo origen. Las mutaciones no se reintentan automáticamente. El transporte simulado de `src/api/mock.ts` ejecuta esas mismas llamadas, incluidos errores 401/409 y multipart; `src/fixtures/empleo.ts` contiene los ejemplos.
 
-El contrato inicial deja algunos campos sin forma concreta. Estos son los supuestos explícitos que deben acordarse con la rama del backend:
+`src/api/empleo.ts` es la única frontera con el servidor: declara lo que envía (`*Wire`, igual a `team_backend/empleo_views.py` y a `docs/api-empleo.md`) y lo adapta a lo que usan las pantallas. La demo (`src/api/mock.ts`, `src/fixtures/empleo.ts`) responde con esa misma forma del servidor, así que ejercita los adaptadores; una prueba los compara con respuestas literales.
 
-| Dato | Forma provisional del cliente |
+| Dato | Cómo lo trata el cliente |
 | --- | --- |
-| Nivel de una oferta | Campo opcional `nivel: ideal \| paso_arriba \| complemento`. Sin él se muestra **Por clasificar**; no se infiere el nivel de la elegibilidad, título o salario. |
-| Estado de oferta para filtrar | `nueva`, `guardada`, `postulada`, `descartada`. Se conserva cualquier estado recibido. |
-| Salario | Texto formateado o `null`/cadena vacía. |
-| Resumen | `{ofertas_nuevas, postulaciones_activas, preguntas_pendientes, por_aprobar, entrevistas_proximas}`, todos números. Los contadores son los enviados por el servidor, sin fingir que corresponden al día actual. |
-| Currículum | `{id, nombre, archivo, creado_el}`; `archivo` es una URL del mismo origen que autoriza la sesión. Upload multipart con parte **`archivo`**. |
-| Currículum de postulación | Objeto anterior o `null`. Si el backend devuelve solo un ID, resolverlo dentro del módulo API. |
-| Respuestas | `fuente` texto, `certeza` texto o número; se muestran sin reinterpretarlas. |
-| Preguntas pendientes de postulación | Array de IDs. Preguntas muestra las preguntas pendientes de todo el equipo; la API actual no define un filtro específico de empleo. |
-| Entrevista | Campos del contrato más `id`; `postulacion` es un ID y `cuando` ISO con zona. |
-| Decisiones POST | No se depende de su cuerpo de respuesta: se invalidan las consultas y se vuelve a leer el estado del servidor. En demo, aprobar pasa a `preparando`; no simula un envío real. |
+| Listas | Vienen envueltas: `{ofertas}`, `{postulaciones}`, `{curriculums}`, `{entrevistas}`. |
+| Elegibilidad | `apta`, `dudosa`, `no_apta` y `sin_leer` (el equipo aún no leyó el detalle). Ofertas agrupa por ella; «No aptas» y sin leer quedan plegadas. |
+| Motivos | Códigos del servidor; `logic/empleo.ts` los pone en palabras y uno desconocido se muestra legible, nunca crudo. |
+| Resumen | Se calcula de los mapas del servidor; `por_aprobar` excluye lo que ya aprobaste. |
+| Aprobación | Aprobar deja la postulación en `lista` con `aprobada_en`: la pantalla muestra «Aprobada · por enviar» y ya no pide el visto bueno. |
+| Respuestas | Se muestra el texto de la pregunta (o su identificador si falta), la fuente en palabras y la certeza como Alta/Media/Baja. |
+| Currículum | Upload multipart con `archivo` y `nombre` (el del archivo, sin extensión); el servidor toma la cuenta si el miembro tiene una sola. |
+| Entrevista | Solo sobre una postulación ya enviada, como exige el servidor. |
+| Decisiones | Aprobar, descartar una postulación y «Ya me postulé por mi cuenta» piden un segundo toque que dice la consecuencia. No se depende del cuerpo de la respuesta: se vuelve a leer el estado del servidor. |
+| Preguntas | Las pendientes de «Tu turno» de todo el equipo; la API no tiene un filtro propio de empleo. |
 
 Cambiar los adaptadores/tipos de ese módulo cuando se confirme el contrato. No hay endpoints nuevos de preguntas: se importan `listPreguntas`/`answerPregunta` de `compartido`; la voz usa `createCaptura` y `getCaptura` con `para=respuesta`, `contexto_tipo=pregunta` y `contexto_id`.
 
 ## Marca y PWA
 
-`src/styles/tokens.css` contiene la única fuente del acento: `--accent: #FF3D8B`. Vite deriva de ella el `theme-color` HTML y el manifiesto (nombre y nombre corto **02**); `npm run icons` genera el SVG, favicon, iconos 192/512, maskable 512, apple-touch 180 y badge 96. Los scripts `prebuild` y `prebuild:mock` los regeneran automáticamente. Después de cambiar el acento, ejecutar también `npm run icons` antes de usar `dev`.
+`src/styles/tokens.css` contiene la única fuente del acento: `--accent: #f386a1`. Vite deriva de ella el `theme-color` HTML y el manifiesto (nombre y nombre corto **02**); `npm run icons` genera el SVG, favicon, iconos 192/512, maskable 512, apple-touch 180 y badge 96. Los scripts `prebuild` y `prebuild:mock` los regeneran automáticamente. Después de cambiar el acento, ejecutar también `npm run icons` antes de usar `dev`.
 
-El texto sobre ese acento es `#1e1e2b`, contraste **4,93:1**: pasa WCAG AA para texto normal. Una prueba comprueba que el contraste siga siendo ≥ 4,5 al cambiar el color. Tipografía Ubuntu con su licencia UFL y colores neutros de la familia de oficina. No se añadieron imágenes de arranque específicas de cada iPhone.
+El texto sobre ese acento es `#1e1e2b`, contraste **6,85:1**: pasa WCAG AA para texto normal. Una prueba comprueba que el contraste siga siendo ≥ 4,5 al cambiar el color. Tipografía Ubuntu con su licencia UFL y colores neutros de la familia de oficina. No se añadieron imágenes de arranque específicas de cada iPhone.
 
 El service worker precachea solo el shell y recursos estáticos. `/api`, `/admin`, `/static`, `/conectar` y `/health` quedan fuera del fallback de navegación y sus lecturas van a red. La actualización espera mientras hay texto en edición, formularios marcados sin guardar, envíos o grabaciones activos. El cierre de pestaña advierte si hay un borrador; cambiar de pantalla dentro de la app no conserva ese borrador.
 

@@ -5,7 +5,7 @@ import { empleoKeys, useEmpleoMutation } from '../api/hooks';
 import { Empty, ErrorNote, Page, QueryState } from '../components/ui';
 import { buildAnswer } from '../logic/question';
 import { VoiceAnswer } from '../capture/VoiceAnswer';
-function Pregunta({ question: q }: { question: Question }) {
+function Pregunta({ question: q, onSent }: { question: Question; onSent: () => void }) {
   const id = useId();
   const [text, setText] = useState('');
   const [value, setValue] = useState('');
@@ -17,7 +17,7 @@ function Pregunta({ question: q }: { question: Question }) {
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!mutation.isPending) mutation.mutate();
+    if (!mutation.isPending) mutation.mutate(undefined, { onSuccess: onSent });
   };
   return (
     <article className="card question">
@@ -87,14 +87,19 @@ function Pregunta({ question: q }: { question: Question }) {
   );
 }
 export function Preguntas() {
-  const query = useQuery({ queryKey: empleoKeys.preguntas, queryFn: empleoApi.preguntas });
+  const query = useQuery({
+    queryKey: empleoKeys.preguntas,
+    queryFn: empleoApi.preguntas,
+  });
+  const [sent, setSent] = useState(false);
   return (
     <Page title="Preguntas" subtitle="Tu turno: lo que el equipo necesita saber de ti.">
+      <p role="status">{sent ? 'Respuesta enviada al equipo.' : ''}</p>
       <QueryState query={query} />
       {query.data?.length === 0 && <Empty>Estás al día. No tienes preguntas pendientes.</Empty>}
       <div className="stack">
         {query.data?.map((q) => (
-          <Pregunta question={q} key={q.id} />
+          <Pregunta question={q} key={q.id} onSent={() => setSent(true)} />
         ))}
       </div>
     </Page>

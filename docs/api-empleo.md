@@ -84,7 +84,7 @@ Una postulación enviada o con un intento de envío conserva su historial y no a
 | Campo | Forma | Obligatorio |
 | --- | --- | --- |
 | `archivo` | PDF/DOC/DOCX, contenido verificado, estrictamente menos de 2 MiB | Sí |
-| `cuenta` | UUID de una cuenta propia habilitada | Sí |
+| `cuenta` | UUID de una cuenta propia habilitada | Solo si el miembro tiene más de una |
 | `nombre` | Nombre visible, hasta 200 caracteres | Sí |
 | `idioma` | Hasta 20 caracteres; por defecto `es` | No |
 | `cargos` | JSON string, por ejemplo `["Engineer","Developer"]`; hasta 20 strings de 120 caracteres | No |
@@ -123,12 +123,12 @@ Solo sobre una postulación `enviada|respondieron|entrevista`; pasa a `entrevist
 
 ```json
 {"ofertas":{"apta":3,"dudosa":1},"ofertas_por_estado":{"nueva":3,"guardada":1},
- "postulaciones":{"esperando_miembro":1,"enviada":2},"preguntas_pendientes":2,
+ "postulaciones":{"esperando_miembro":1,"enviada":2},"preguntas_pendientes":2,"por_aprobar":0,
  "curriculums":1,"entrevistas_proximas":1}
 ```
 
 Conteos de ofertas usan la misma vigencia que `/ofertas`. Los mapas solo contienen categorías con filas; una clave
-omitida equivale a cero. Preguntas se deduplican entre postulaciones; entrevistas próximas incluyen el instante actual.
+omitida equivale a cero. `por_aprobar` cuenta las `lista` que el miembro aún no aprobó. Preguntas se deduplican entre postulaciones; entrevistas próximas incluyen el instante actual.
 
 Errores: 400 validación, 401/403 autenticación o permisos, 404 recurso ajeno/inexistente/función apagada, 409 transición
 incompatible, 413 cuerpo de upload demasiado grande. Sigue el formato DRF existente (`detail` o mapa de campos).

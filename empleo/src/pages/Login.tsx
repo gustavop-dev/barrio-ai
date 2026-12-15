@@ -44,6 +44,9 @@ export function Login() {
     const timer = window.setTimeout(() => setLocked(false), 60_000);
     return () => clearTimeout(timer);
   }, [locked]);
+  useEffect(() => {
+    document.title = 'Entrar · 02';
+  }, []);
   if (session.isPending) return <Loading full label="Comprobando sesión…" />;
   if (session.data?.authenticated) return <Navigate to={safeNext(params.get('next'))} replace />;
   const submit = (e: FormEvent) => {
