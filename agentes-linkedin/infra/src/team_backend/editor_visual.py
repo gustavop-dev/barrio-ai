@@ -13,10 +13,11 @@ from .orquestacion_schemas import ARRAY, OBJECT, STRING, obj
 
 # gustavo_request (the stored name of the member's own request, keyed for her in the message), recent_layouts (what the
 # account's last images looked like, not to repeat one) and referent_visual (the visual resource of the referent post
-# behind the piece, a label only) are optional: requests snapshotted before them still validate when a cycle resumes.
+# behind the piece, a label only) and week_images (the formats of the week's other pieces) are optional: requests snapshotted before them still validate when a cycle resumes.
 REQUEST_SCHEMA = obj(('piece', 'text_sha256', 'context_sha256', 'post', 'brief', 'gallery', 'public_facts', 'sources'),
     piece=STRING, text_sha256=STRING, context_sha256=STRING, post=STRING, brief=OBJECT,
-    gallery=ARRAY, public_facts=ARRAY, sources=ARRAY, gustavo_request=ARRAY, recent_layouts=ARRAY, referent_visual=STRING)
+    gallery=ARRAY, public_facts=ARRAY, sources=ARRAY, gustavo_request=ARRAY, recent_layouts=ARRAY, referent_visual=STRING,
+    week_images=OBJECT)
 PROPOSAL_SCHEMA = obj(('text_sha256', 'context_sha256', 'choice', 'mode', 'reason'),
     text_sha256=STRING, context_sha256=STRING, choice=infografias.CHOICE_CONTRACT,
     mode={'type': 'string', 'enum': ['model', 'fallback']}, reason=STRING)
@@ -31,7 +32,17 @@ y comentarios): si pide un formato (carrusel, infografía, su foto), ese es el f
 leen en orden) cuando el post avanza por partes: pasos de un proceso, una lista de errores, lecciones o señales, antes
 y después, un marco con sus piezas o varias opciones comparadas. Infografia cuando lo protagoniza un dato o una frase;
 preguntas para la audiencia (o preguntas y respuestas rápidas que pida {nombre}) llevan infografia, con su plantilla
-preguntas. Galería vacía o sin foto pertinente: infografia o carrusel, según cómo avance el texto.
+preguntas.
+Las fotos reales de {nombre} van primero: si en gallery hay una foto suya que acompaña el post ({nombre} en su trabajo, el
+equipo, un lugar o un momento del que habla, o una foto suya que le pone cara a lo que cuenta), el formato es foto,
+aunque un dato o una frase también pudieran ir en infografia. No hace falta que la foto ilustre la tesis al pie de la
+letra; sí que no la contradiga ni invente una experiencia.
+Infografia, como máximo week_images.max por semana: week_images trae el formato de las otras piezas de esta semana e
+infographics cuántas son ya infografia. Si infographics ya llegó a max, no elijas infografia: foto si alguna de
+gallery sirve y, si no, carrusel. Solo hay dos excepciones: que {nombre} la pida en {alias}_request, o que no haya foto
+que sirva y el texto no dé para un carrusel; en ese caso dilo en reason.
+Galería vacía o sin foto que sirva: carrusel si el texto avanza por partes; si no, infografia mientras quepa en el
+máximo de la semana.
 La imagen amplía el post: aporta algo que el texto no dice ya (un dato con fuente, un caso real, una comparación, los
 pasos o preguntas que llevan la idea más lejos), siempre sobre su tesis; nunca relleno genérico.
 Para una infografia elige también layout, la plantilla de la imagen única según el contenido: numero (un dato
@@ -176,7 +187,7 @@ def request(piece, public, private):
         'context_sha256': context_hash(piece, public, private, photos), 'post': piece.final_text,
         'brief': piece.brief, 'gallery': photos, 'public_facts': public, 'sources': research.editorial_sources(piece),
         'gustavo_request': piece_request(piece.id), 'recent_layouts': recent_layouts(piece),
-        'referent_visual': referent_visual(piece)}
+        'referent_visual': referent_visual(piece), 'week_images': imagenes.week_images(piece)}
 
 
 RECENT = 5
@@ -252,6 +263,11 @@ plantilla le hace justicia al contenido (un esquema, un mapa, una composición p
 si no pasa, sale una plantilla. Úsalo con criterio, no por defecto.'''
 
 
+OVER_WEEK = ('Elegiste infografia y esta semana ya hay {n} (máximo {max}). Elige de nuevo: foto si alguna foto de '
+    'gallery sirve y, si no, carrusel. Repite infografia solo si la pidió en su request o si ninguna foto sirve y el '
+    'texto no da para un carrusel, y dilo en reason.')
+
+
 def system(member=None, canvas=None):
     """The selector's instructions for the piece's member, with the infographic rule (and the free canvas while
     INFOGRAFIA_LIENZO is on: `canvas` None reads the switch)."""
@@ -273,7 +289,17 @@ def propose(request):
     answer = providers.claude(system(ident, canvas), message,
         output_schema=infografias.choice_schema(canvas), max_tokens=2400,
         model=imagenes.connector.VISION_MODEL, effort='low', purpose='editorial-visual')
-    choice = settle_layout(infografias.check_choice(json.loads(answer['text'])), request.get('recent_layouts') or [], canvas)
+    choice = infografias.check_choice(json.loads(answer['text']))
+    week = request.get('week_images') or {}
+    if choice['kind'] == 'infografia' and week.get('infographics', 0) >= week.get('max', 0) and 'max' in week:
+        # The week already has its infographics: one second look, with the rule said again. What it answers stands
+        # (he asked for one, or no photo serves and the text is not a carousel): the piece never stays without image.
+        message.append({'type': 'text', 'text': OVER_WEEK.format(n=week['infographics'], max=week['max'])})
+        answer = providers.claude(system(ident, canvas), message,
+            output_schema=infografias.choice_schema(canvas), max_tokens=2400,
+            model=imagenes.connector.VISION_MODEL, effort='low', purpose='editorial-visual')
+        choice = infografias.check_choice(json.loads(answer['text']))
+    choice = settle_layout(choice, request.get('recent_layouts') or [], canvas)
     return {'text_sha256': request['text_sha256'], 'context_sha256': request['context_sha256'],
             'choice': choice, 'mode': 'model', 'reason': choice['reason']}
 

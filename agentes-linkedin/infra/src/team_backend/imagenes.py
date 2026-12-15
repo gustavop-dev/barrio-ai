@@ -24,6 +24,25 @@ def spent_today(now=None):
         return Decimal(c.execute("SELECT coalesce(sum(CASE WHEN status='complete' THEN actual_usd WHEN status IN ('reserved','uncertain') THEN reserved_usd ELSE 0 END),0) AS spent FROM usage_ledger WHERE purpose LIKE 'image-%%' AND created_at>=%s",(day,)).fetchone()['spent'])
 
 
+def infographic_cap():
+    """How many single-image infographics a week may carry (Gustavo, 14/12/2026: two; his real photos come first)."""
+    try:return max(0,int(os.environ.get('INFOGRAFIAS_POR_SEMANA','2')))
+    except ValueError:return 2
+
+
+def week_images(piece):
+    """The image formats of her other pieces of the piece's week (Monday to Sunday), prepared or published:
+    {infographics, max, days: [{date, kind}]}. The team reads it to keep infographics within the week's maximum."""
+    from datetime import timedelta
+    from .models import EditorialPiece
+    monday=piece.slot_date-timedelta(days=piece.slot_date.weekday())
+    rows=EditorialPiece.objects.filter(member=piece.member) if piece.member_id else EditorialPiece.objects.filter(account=piece.account)
+    rows=(rows.filter(slot_date__gte=monday,slot_date__lte=monday+timedelta(days=6),state=EditorialPiece.State.READY)
+          .exclude(pk=piece.pk).exclude(image_kind='').order_by('slot_date','scheduled_for'))
+    days=[{'date':p.slot_date.isoformat(),'kind':p.image_kind} for p in rows]
+    return {'infographics':sum(d['kind']=='infografia' for d in days),'max':infographic_cap(),'days':days}
+
+
 def candidates(ideas=(),member=None):
     """Her gallery photos a brief may offer: only `member`'s (organizaciones, phase 4: one member's photo never goes in
     another's piece). MiembroRequerido among several active members without one."""

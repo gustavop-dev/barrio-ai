@@ -194,6 +194,50 @@ class VisualTests(EditorialBase):
         with self.assertRaisesRegex(ValueError, 'otro texto'):
             editor_visual.accept(piece, proposal, public, private)
 
+    def week_piece(self, monday, offset, kind, state=EditorialPiece.State.READY):
+        piece = self.piece(kind='infografia')
+        when = timezone.now().replace(year=monday.year, month=monday.month, day=monday.day) + timezone.timedelta(days=offset)
+        EditorialPiece.objects.filter(pk=piece.pk).update(slot_date=when.date(), scheduled_for=when, image_kind=kind, state=state)
+        piece.refresh_from_db()
+        return piece
+
+    def test_the_week_keeps_at_most_two_infographics_and_asks_again_past_them(self):
+        # Gustavo, 14/12/2026: infographics twice a week at most; his real photos first.
+        from datetime import date
+        monday = date(2027, 3, 1)
+        self.week_piece(monday, 0, 'infografia'); self.week_piece(monday, 1, 'foto')
+        self.week_piece(monday, 2, 'infografia', state=EditorialPiece.State.BLOCKED)  # never went out: does not count
+        self.week_piece(monday, 7, 'infografia')  # next week
+        piece = self.week_piece(monday, 3, '')
+        self.assertEqual(imagenes.week_images(piece), {'infographics': 1, 'max': 2, 'days': [
+            {'date': '2027-03-01', 'kind': 'infografia'}, {'date': '2027-03-02', 'kind': 'foto'}]})
+        public, private = guardas.blocks()
+        info = {'kind': 'infografia', 'reason': 'Un dato protagonista', 'photos': []}
+        carousel = {'kind': 'carrusel', 'reason': 'La semana ya tiene sus infografías', 'photos': []}
+        with patch('team_backend.connectors_images.available', return_value=True), \
+                patch('knowledge.providers.claude', side_effect=[{'text': json.dumps(info)}]) as model:
+            proposal = editor_visual.propose(editor_visual.request(piece, public, private))  # the second of the week
+        self.assertEqual((proposal['choice']['kind'], model.call_count), ('infografia', 1))
+        self.assertIn('week_images', model.call_args.args[1][0]['text'])
+        self.week_piece(monday, 4, 'infografia')
+        with patch.dict(os.environ, {'INFOGRAFIAS_POR_SEMANA': 'x'}):
+            self.assertEqual(imagenes.week_images(piece)['max'], 2)
+        request = editor_visual.request(piece, public, private)
+        self.assertEqual(request['week_images']['infographics'], 2)
+        with patch('team_backend.connectors_images.available', return_value=True), \
+                patch('knowledge.providers.claude', side_effect=[{'text': json.dumps(info)}, {'text': json.dumps(carousel)}]) as model:
+            proposal = editor_visual.propose(request)
+        self.assertEqual((proposal['choice']['kind'], model.call_count), ('carrusel', 2))
+        self.assertIn('esta semana ya hay 2 (máximo 2)', model.call_args.args[1][-1]['text'])
+        with patch('team_backend.connectors_images.available', return_value=True), \
+                patch('knowledge.providers.claude', side_effect=[{'text': json.dumps(info)}] * 2) as model:
+            proposal = editor_visual.propose(request)  # he asked for it, or nothing else serves: it stands
+        self.assertEqual((proposal['choice']['kind'], model.call_count), ('infografia', 2))
+        old = {k: v for k, v in request.items() if k != 'week_images'}  # a request snapshotted before the field
+        with patch('team_backend.connectors_images.available', return_value=True), \
+                patch('knowledge.providers.claude', side_effect=[{'text': json.dumps(info)}]) as model:
+            self.assertEqual(editor_visual.propose(old)['choice']['kind'], 'infografia')
+
     def test_the_format_gustavo_asks_for_reaches_the_selector(self):
         # IMG-15: «hazlo carrusel» in the idea the piece uses (or in his comment on it) reaches editor_visual.
         from team_backend.models import Capture
