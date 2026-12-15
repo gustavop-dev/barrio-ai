@@ -1,0 +1,11 @@
+# Inside the `empleo` container: the built PWA and nothing else. No TLS and no public port; the `web` service's Caddy
+# is the only one that reaches it, and it sets the headers and the cache rules.
+{
+	auto_https off
+	admin off
+}
+:8080 {
+	root * /srv
+	try_files {path} /index.html
+	file_server
+}

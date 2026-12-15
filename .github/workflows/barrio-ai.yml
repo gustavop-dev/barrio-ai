@@ -232,7 +232,7 @@ jobs:
 
   images:
     if: github.event_name != 'pull_request'
-    needs: [backend, navegador, oficina]
+    needs: [backend, navegador, oficina, empleo]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -288,3 +288,15 @@ jobs:
             ghcr.io/${{ github.repository }}-web:${{ github.sha }}
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
+      - uses: docker/build-push-action@v6
+        with:
+          # «02», the job-search PWA: off in production until its compose profile is named (deploy/compose.prod.yaml).
+          context: .
+          file: empleo/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}-empleo:latest
+            ghcr.io/${{ github.repository }}-empleo:${{ github.sha }}
+          cache-from: type=gha,scope=empleo
+          cache-to: type=gha,mode=max,scope=empleo
