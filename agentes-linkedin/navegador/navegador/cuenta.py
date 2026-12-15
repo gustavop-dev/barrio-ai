@@ -387,7 +387,8 @@ class Account:
             await self.sleep(self.rand(*self.settings.pause))
             self._not_stopped()
             if self.clock()-arrived>self.settings.deadline:raise Refused(503,'Se agotó el plazo antes de operar la solicitud.')
-            async with asyncio.timeout(25):  # queue/pause + one fixed step + discard fit the transport deadline
+            # queue/pause + one fixed step + discard fit the backend's 75 s; opening loads the job page first, so it gets more
+            async with asyncio.timeout(45 if action in ('open','submit') else 25):
                 app=self.application
                 if action!='open':await app.guard()
                 if action=='submit':
@@ -415,8 +416,11 @@ class Account:
                 try:why=await self.page.trouble()
                 except Exception:why=''
                 if why:exc=pagina.Stop(why,session=pagina.lost_session(why))
+            # The cause, for whoever reads the log: the answer to the backend stays a fixed sentence unless the form changed.
+            log.warning('cuenta=%s op=%s se detuvo: %s %s',self.name,request.operation,type(exc).__name__,str(exc)[:300])
             discarded=await self._discard_application()
-            reason='El formulario cambió; se detuvo la solicitud.'
+            slow=isinstance(exc,TimeoutError) or type(exc).__name__=='TimeoutError'
+            reason='LinkedIn tardó demasiado en mostrar el formulario; se detuvo la solicitud.' if slow else 'El formulario cambió; se detuvo la solicitud.'
             if isinstance(exc,pagina.Stop):
                 await self._stop(str(exc),exc.session)
             elif not discarded:

@@ -132,6 +132,22 @@ class EmploymentApiTests(EmploymentBase):
         self.assertEqual((summary['curriculums'],summary['entrevistas_proximas'],summary['postulaciones']), (1,1,{'entrevista':1}))
         self.provider.assert_not_called()
 
+    def test_upload_without_naming_the_account_uses_the_only_one_and_the_summary_counts_what_awaits_approval(self):
+        data={'nombre':'CV de ejemplo','archivo':pdf()}
+        response=self.human.post('/api/v1/empleo/curriculums',data,format='multipart')
+        self.assertEqual(response.status_code,201,response.content)
+        self.assertEqual(response.json()['cuenta'],str(self.account.pk))
+        second=ConnectorAccount.objects.create(member=self.member,provider='fake',external_account_id='segunda',label='Segunda')
+        with patch.dict(os.environ,{'POSTULACIONES_CUENTAS':f'{self.account.pk},{second.pk}'}):
+            response=self.human.post('/api/v1/empleo/curriculums',{'nombre':'Otro','archivo':pdf()},format='multipart')
+            self.assertEqual(response.status_code,400,response.content);self.assertIn('cuenta',response.json())
+        self.assertEqual(Resume.objects.count(),1)
+        waiting=JobApplication.objects.create(account=self.account,offer=self.offer,state='lista')
+        JobApplication.objects.create(account=self.account,offer=self.new_offer('106'),state='lista',approved_at=NOW)
+        summary=self.human.get('/api/v1/empleo/resumen').json()
+        self.assertEqual((summary['por_aprobar'],summary['postulaciones']),(1,{'lista':2}))
+        self.assertEqual(waiting.approved_at,None)
+
     def test_cross_member_rows_and_body_ids_never_expose_or_modify_foreign_data(self):
         offer=self.new_offer('200',account=self.foreign)
         resume=Resume.objects.create(account=self.foreign,member=self.other,file='private.pdf',name='Secreto')

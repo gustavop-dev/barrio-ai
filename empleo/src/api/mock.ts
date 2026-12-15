@@ -1,11 +1,15 @@
 // Transporte en memoria, explícito y sin red: ejercita las mismas llamadas que producción.
 import { setTransport, type Transport, type TransportRequest } from '../../../compartido/src/api/client';
 import { fixtures } from '../fixtures/empleo';
-import { activa, proximas } from '../logic/empleo';
 import type { CaptureOutput } from './capturas';
 import type { EntrevistaInput } from './empleo';
+const count = (values: string[]) =>
+  values.reduce<Record<string, number>>((all, v) => ({ ...all, [v]: (all[v] ?? 0) + 1 }), {});
 const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
 export function createMockTransport({ authenticated = true, now = Date.now() } = {}) {
   const data = fixtures(now);
   let signedIn = authenticated;
@@ -35,34 +39,72 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
       }
       if (!signedIn) return json({ detail: 'Tu sesión ha caducado.' }, 401);
       if (route === '/api/v1/empleo/ofertas')
-        return json(
-          data.ofertas.filter(
+        return json({
+          ofertas: data.ofertas.filter(
             (o) =>
               (!url.searchParams.get('elegibilidad') || o.elegibilidad === url.searchParams.get('elegibilidad')) &&
               (!url.searchParams.get('estado') || o.estado === url.searchParams.get('estado')),
           ),
-        );
+        });
       const offer = route.match(/^\/api\/v1\/empleo\/ofertas\/([^/]+)\/decision$/);
       if (offer && request.method === 'POST') {
         const oferta = data.ofertas.find((o) => o.id === decodeURIComponent(offer[1]!));
         if (!oferta) return json({ detail: 'Oferta no encontrada.' }, 404);
-        const state = { guardar: 'guardada', descartar: 'descartada', postulada: 'postulada' }[body.decision ?? ''];
+        const state = {
+          guardar: 'guardada',
+          descartar: 'descartada',
+          postulada: 'postulada',
+        }[body.decision ?? ''];
         if (!state) return json({ detail: 'Decisión no válida.' }, 400);
+        const sent = data.postulaciones.find((p) => p.oferta.id === oferta.id && p.enviada_en);
+        if (body.decision !== 'postulada' && (oferta.estado === 'postulada' || sent))
+          return json({ detail: 'La oferta ya tiene una postulación enviada.' }, 409);
         oferta.estado = state;
-        return json(oferta);
+        let postulacion = data.postulaciones.find((p) => p.oferta.id === oferta.id) ?? null;
+        const stamp = new Date(now).toISOString();
+        if (body.decision === 'postulada') {
+          // Como el servidor: registra un envío hecho a mano, una sola postulación por oferta.
+          if (!postulacion) {
+            postulacion = {
+              id: `p-${++sequence}`,
+              cuenta: oferta.cuenta,
+              oferta,
+              estado: 'enviada',
+              canal: oferta.canal || 'linkedin',
+              curriculum: null,
+              respuestas: [],
+              preguntas_pendientes: [],
+              motivo_parada: '',
+              creada_en: stamp,
+              actualizada_en: stamp,
+              aprobada_en: null,
+              enviada_en: stamp,
+              intento_envio_en: null,
+              envio: {},
+            };
+            data.postulaciones.push(postulacion);
+          } else if (!postulacion.enviada_en)
+            Object.assign(postulacion, {
+              estado: 'enviada',
+              enviada_en: stamp,
+            });
+        } else if (body.decision === 'descartar' && postulacion) postulacion.estado = 'descartada';
+        return json({ oferta, postulacion });
       }
-      if (route === '/api/v1/empleo/postulaciones') return json(data.postulaciones);
+      if (route === '/api/v1/empleo/postulaciones') return json({ postulaciones: data.postulaciones });
       const application = route.match(/^\/api\/v1\/empleo\/postulaciones\/([^/]+)(\/decision)?$/);
       if (application) {
         const item = data.postulaciones.find((p) => p.id === decodeURIComponent(application[1]!));
         if (!item) return json({ detail: 'Postulación no encontrada.' }, 404);
         if (request.method === 'POST') {
-          if (item.estado !== 'lista')
-            return json({ detail: 'La postulación ya cambió. Actualiza para revisarla.' }, 409);
           if (!['aprobar', 'descartar'].includes(body.decision ?? ''))
             return json({ detail: 'Decisión no válida.' }, 400);
-          // Aprobar autoriza; la demo no simula un envío real al empleador.
-          item.estado = body.decision === 'aprobar' ? 'preparando' : 'descartada';
+          if (item.enviada_en || item.intento_envio_en || (body.decision === 'aprobar' && item.estado !== 'lista'))
+            return json({ detail: 'La postulación ya cambió. Actualiza para revisarla.' }, 409);
+          // Como el servidor: aprobar deja la postulación en «lista» y anota cuándo; la demo no simula un envío.
+          if (body.decision === 'aprobar') item.aprobada_en = new Date(now).toISOString();
+          else item.estado = 'descartada';
+          item.actualizada_en = new Date(now).toISOString();
         }
         return json(item);
       }
@@ -70,35 +112,51 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
         if (request.method === 'POST') {
           const file = request.body instanceof FormData ? request.body.get('archivo') : null;
           if (!(file instanceof File)) return json({ detail: 'Falta el archivo.' }, 400);
+          const nombre = request.body instanceof FormData ? request.body.get('nombre') : null;
+          if (typeof nombre !== 'string' || !nombre.trim()) return json({ nombre: ['Este campo es requerido.'] }, 400);
           const cv = {
             id: `cv-${++sequence}`,
-            nombre: file.name,
+            cuenta: 'cuenta-demo',
+            nombre,
+            idioma: 'es',
+            cargos: [],
+            en_linkedin: false,
+            creado_en: new Date(now).toISOString(),
             archivo: '/demo/curriculum.pdf',
-            creado_el: new Date(now).toISOString(),
           };
-          data.curriculums.push(cv);
+          data.curriculums.unshift(cv);
           return json(cv, 201);
         }
-        return json(data.curriculums);
+        return json({ curriculums: data.curriculums });
       }
       if (route === '/api/v1/empleo/entrevistas') {
         if (request.method === 'POST') {
           const input = body as unknown as EntrevistaInput;
-          if (!data.postulaciones.some((p) => p.id === input.postulacion) || !Number.isFinite(Date.parse(input.cuando)))
+          const application = data.postulaciones.find((p) => p.id === input.postulacion);
+          if (!application || !Number.isFinite(Date.parse(input.cuando)))
             return json({ detail: 'Revisa la postulación y la fecha.' }, 400);
-          const interview = { ...input, id: `e-${++sequence}` };
+          if (!['enviada', 'respondieron', 'entrevista'].includes(application.estado))
+            return json(['Registra primero una postulación enviada.'], 400);
+          application.estado = 'entrevista';
+          const interview = {
+            ...input,
+            id: `e-${++sequence}`,
+            creada_en: new Date(now).toISOString(),
+          };
           data.entrevistas.push(interview);
           return json(interview, 201);
         }
-        return json(data.entrevistas);
+        return json({ entrevistas: data.entrevistas });
       }
       if (route === '/api/v1/empleo/resumen')
         return json({
-          ofertas_nuevas: data.ofertas.filter((o) => o.estado === 'nueva').length,
-          postulaciones_activas: data.postulaciones.filter((p) => activa(p.estado)).length,
+          ofertas: count(data.ofertas.map((o) => o.elegibilidad)),
+          ofertas_por_estado: count(data.ofertas.map((o) => o.estado)),
+          postulaciones: count(data.postulaciones.map((p) => p.estado)),
+          por_aprobar: data.postulaciones.filter((p) => p.estado === 'lista' && !p.aprobada_en).length,
           preguntas_pendientes: data.preguntas.filter((q) => q.pending).length,
-          por_aprobar: data.postulaciones.filter((p) => p.estado === 'lista').length,
-          entrevistas_proximas: proximas(data.entrevistas, now).length,
+          curriculums: data.curriculums.length,
+          entrevistas_proximas: data.entrevistas.filter((e) => Date.parse(e.cuando) >= now).length,
         });
       if (route === '/api/v1/preguntas') return json(data.preguntas.filter((q) => q.state === 'open'));
       const answer = route.match(/^\/api\/v1\/preguntas\/([^/]+)\/responder$/);
@@ -121,7 +179,11 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
           purpose: 'respuesta',
           purpose_label: 'Respuesta',
           team_decided: null,
-          context: { tipo: 'pregunta', id: question.id, label: question.question },
+          context: {
+            tipo: 'pregunta',
+            id: question.id,
+            label: question.question,
+          },
           has_audio: true,
           audio_duration_s: Number(form.get('audio_duration_s')),
           audio_mime: 'audio/webm',

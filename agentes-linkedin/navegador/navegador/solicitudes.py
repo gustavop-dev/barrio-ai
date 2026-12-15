@@ -8,6 +8,9 @@ import re
 from . import pagina
 
 TIMEOUT=5000
+# OBSERVED 2026-12-15 on the production server (1 vCPU): the job page hydrates and the form opens slower than the
+# 5 s that are enough on a laptop. Opening and the confirmation after the click wait longer; a step still fits its budget.
+SLOW=15000
 PROGRESS='[componentkey="sduiA11y_screenStart"]'
 COLUMN='[data-testid="lazy-column"]'
 # Locate the smallest common container; never return the job page or similar-job cards.
@@ -111,13 +114,15 @@ class Application:
         await self.guard()
         # OBSERVED: similar-job cards carry the same text; exclude only those cards.
         candidates=self.tab.locator('button').filter(has_text=re.compile(r'^\s*Solicitud sencilla\s*$'))
+        try:await candidates.first.wait_for(state='visible',timeout=SLOW)  # the button arrives after the page hydrates
+        except Exception:pass  # counted below: none, or only those of similar-job cards, is a changed page
         found=[]
         for candidate in await candidates.all():
             if await candidate.is_visible() and not await candidate.evaluate('(e)=>!!e.closest(\'[componentkey^="job-card-component-ref"]\')'):
                 found.append(candidate)
         if len(found)!=1:raise Changed('No hay exactamente un botón «Solicitud sencilla» de esta oferta.')
         await found[0].click(timeout=TIMEOUT)
-        await self.tab.locator(PROGRESS).wait_for(state='visible',timeout=TIMEOUT)
+        await self.tab.locator(PROGRESS).wait_for(state='visible',timeout=SLOW)
         result=await self.read()
         if self.number!=1:raise Changed('La solicitud no empezó en la primera página; puede haber un borrador.')
         return result
@@ -230,7 +235,7 @@ class Application:
         await button.click(timeout=TIMEOUT)
         # ASSUMED positive wording, NOT a claim about real markup. Absence is uncertain, never success.
         confirmation=self.tab.get_by_text('Solicitud enviada',exact=True)
-        await confirmation.first.wait_for(state='visible',timeout=TIMEOUT)
+        await confirmation.first.wait_for(state='visible',timeout=SLOW)
         await self.guard()
         await one(confirmation,'confirmación de envío')
         if await confirmation.evaluate('(e)=>!!e.closest(\'[componentkey^="job-card-component-ref"]\')'):

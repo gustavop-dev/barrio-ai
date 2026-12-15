@@ -11,7 +11,7 @@ import {
   useSession,
   sessionUnconfirmed,
 } from './auth/session';
-import { ErrorNote } from './components/ui';
+import { ErrorNote, Page } from './components/ui';
 import { Inicio } from './pages/Inicio';
 import { Ofertas } from './pages/Ofertas';
 import { Postulaciones, PostulacionDetalle } from './pages/Postulaciones';
@@ -52,7 +52,9 @@ function Shell({ demo }: { demo: boolean }) {
     onSuccess: async () => {
       await client.cancelQueries();
       forgetOpenSession();
-      client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.session[0] });
+      client.removeQueries({
+        predicate: (query) => query.queryKey[0] !== keys.session[0],
+      });
       client.setQueryData(keys.session, SIGNED_OUT);
     },
     networkMode: 'always',
@@ -162,10 +164,11 @@ export function App({ queryClient, demo = false }: { queryClient: QueryClient; d
             <Route
               path="*"
               element={
-                <section className="card">
-                  <h1>Página no encontrada</h1>
-                  <Link to="/">Volver al inicio</Link>
-                </section>
+                <Page title="Página no encontrada" subtitle="Esa dirección no existe en 02.">
+                  <Link className="tap" to="/">
+                    Volver al inicio
+                  </Link>
+                </Page>
               }
             />
           </Route>

@@ -5,8 +5,8 @@ import type { Paginated, Question } from './types';
 export { answerPregunta } from './endpoints';
 export { createCaptura, getCaptura, isProcessing } from './capturas';
 export type { Question, QuestionAnswer } from './types';
-export type Elegibilidad = 'apta' | 'dudosa' | 'no_apta';
-export type Nivel = 'ideal' | 'paso_arriba' | 'complemento';
+export type Elegibilidad = 'apta' | 'dudosa' | 'no_apta' | 'sin_leer';
+export type Canal = 'linkedin' | 'externa' | '';
 export type EstadoPostulacion =
   | 'preparando'
   | 'esperando_miembro'
@@ -17,37 +17,120 @@ export type EstadoPostulacion =
   | 'oferta'
   | 'rechazada'
   | 'descartada';
+
+// --- Lo que envía el servidor (docs/api-empleo.md; team_backend/empleo_views.py). Solo este módulo lo conoce. ---
+export interface OfertaWire {
+  id: string;
+  cuenta: string;
+  titulo: string;
+  empresa: string;
+  ubicacion: string;
+  enlace: string;
+  descripcion: string;
+  modalidad: string;
+  salario: string;
+  salario_minimo: number | null;
+  salario_maximo: number | null;
+  idioma: string;
+  elegibilidad: Elegibilidad;
+  motivos: string[];
+  estado: string;
+  canal: Canal;
+  enlace_postulacion: string;
+  plataforma: string;
+  vista_por_primera_vez: string;
+  publicada_en: string | null;
+}
+export interface CurriculumWire {
+  id: string;
+  cuenta: string;
+  nombre: string;
+  idioma: string;
+  cargos: string[];
+  en_linkedin: boolean;
+  creado_en: string;
+  archivo: string;
+}
+export interface PostulacionWire {
+  id: string;
+  cuenta: string;
+  oferta: OfertaWire;
+  estado: EstadoPostulacion;
+  canal: Canal;
+  curriculum: CurriculumWire | null;
+  respuestas: {
+    pregunta: string;
+    texto: string;
+    tipo: string;
+    respuesta: string;
+    fuente: string;
+    certeza: number;
+  }[];
+  preguntas_pendientes: string[];
+  motivo_parada: string;
+  creada_en: string;
+  actualizada_en: string;
+  aprobada_en: string | null;
+  enviada_en: string | null;
+  intento_envio_en: string | null;
+  envio: Record<string, unknown>;
+}
+export interface EntrevistaWire extends EntrevistaInput {
+  id: string;
+  creada_en: string;
+}
+export interface ResumenWire {
+  ofertas: Partial<Record<Elegibilidad, number>>;
+  ofertas_por_estado: Record<string, number>;
+  postulaciones: Partial<Record<EstadoPostulacion, number>>;
+  preguntas_pendientes: number;
+  por_aprobar?: number;
+  curriculums: number;
+  entrevistas_proximas: number;
+}
+
+// --- Lo que usan las pantallas. ---
 export interface Oferta {
   id: string;
   titulo: string;
   empresa: string;
   lugar: string;
-  salario: string | null;
+  salario: string;
   elegibilidad: Elegibilidad;
+  /** Códigos del servidor; logic/empleo.ts los pone en palabras. */
   motivos: string[];
-  postulacion: 'linkedin' | 'externa' | '';
+  postulacion: Canal;
   plataforma: string;
   enlace: string;
+  enlace_postulacion: string;
   visto_el: string | null;
   estado: string;
-  /** Extensión opcional; sin ella mostramos «Por clasificar», sin inventar el nivel. */
-  nivel?: Nivel;
 }
 export interface Curriculum {
   id: string;
   nombre: string;
   archivo: string;
   creado_el: string;
+  en_linkedin: boolean;
+}
+export interface Respuesta {
+  pregunta: string;
+  respuesta: string;
+  fuente: string;
+  certeza: number | null;
 }
 export interface Postulacion {
   id: string;
   oferta: Oferta;
   estado: EstadoPostulacion;
-  canal: string;
+  canal: Canal;
   curriculum: Curriculum | null;
-  respuestas: { pregunta: string; respuesta: string; fuente: string; certeza: string | number }[];
+  respuestas: Respuesta[];
   preguntas_pendientes: string[];
+  motivo_parada: string;
   actualizado_el: string;
+  aprobada_el: string | null;
+  enviada_el: string | null;
 }
 export interface Resumen {
   ofertas_nuevas: number;
@@ -67,6 +150,56 @@ export interface EntrevistaInput {
 export interface Entrevista extends EntrevistaInput {
   id: string;
 }
+export const oferta = (o: OfertaWire): Oferta => ({
+  id: o.id,
+  titulo: o.titulo,
+  empresa: o.empresa,
+  lugar: o.ubicacion ?? '',
+  salario: o.salario ?? '',
+  elegibilidad: o.elegibilidad,
+  motivos: o.motivos ?? [],
+  postulacion: o.canal ?? '',
+  plataforma: o.plataforma ?? '',
+  enlace: o.enlace ?? '',
+  enlace_postulacion: o.enlace_postulacion ?? '',
+  visto_el: o.vista_por_primera_vez ?? null,
+  estado: o.estado,
+});
+export const curriculum = (c: CurriculumWire): Curriculum => ({
+  id: c.id,
+  nombre: c.nombre,
+  archivo: c.archivo,
+  creado_el: c.creado_en,
+  en_linkedin: Boolean(c.en_linkedin),
+});
+export const postulacion = (p: PostulacionWire): Postulacion => ({
+  id: p.id,
+  oferta: oferta(p.oferta),
+  estado: p.estado,
+  canal: p.canal ?? '',
+  curriculum: p.curriculum ? curriculum(p.curriculum) : null,
+  respuestas: (p.respuestas ?? []).map((r) => ({
+    pregunta: r.texto || r.pregunta,
+    respuesta: r.respuesta,
+    fuente: r.fuente ?? '',
+    certeza: typeof r.certeza === 'number' ? r.certeza : null,
+  })),
+  preguntas_pendientes: p.preguntas_pendientes ?? [],
+  motivo_parada: p.motivo_parada ?? '',
+  actualizado_el: p.actualizada_en,
+  aprobada_el: p.aprobada_en ?? null,
+  enviada_el: p.enviada_en ?? null,
+});
+const sum = (counts: Record<string, number | undefined>, skip: string[] = []) =>
+  Object.entries(counts ?? {}).reduce((total, [key, n]) => total + (skip.includes(key) ? 0 : (n ?? 0)), 0);
+export const resumen = (r: ResumenWire): Resumen => ({
+  ofertas_nuevas: r.ofertas_por_estado?.nueva ?? 0,
+  postulaciones_activas: sum(r.postulaciones, ['rechazada', 'descartada']),
+  preguntas_pendientes: r.preguntas_pendientes ?? 0,
+  // Un servidor anterior a `por_aprobar` cuenta también las ya aprobadas que esperan envío.
+  por_aprobar: r.por_aprobar ?? r.postulaciones?.lista ?? 0,
+  entrevistas_proximas: r.entrevistas_proximas ?? 0,
+});
 export interface FiltrosOfertas {
   elegibilidad?: Elegibilidad | '';
   estado?: string;
@@ -91,29 +224,38 @@ async function allPages<T>(first: T[] | Paginated<T>): Promise<T[]> {
   }
   return result;
 }
-const list = async <T>(path: string) => allPages(await api.get<T[] | Paginated<T>>(path));
 export const empleoApi = {
-  ofertas: (filters: FiltrosOfertas = {}) => {
+  ofertas: async (filters: FiltrosOfertas = {}) => {
     const query = new URLSearchParams();
     if (filters.elegibilidad) query.set('elegibilidad', filters.elegibilidad);
     if (filters.estado) query.set('estado', filters.estado);
-    return list<Oferta>(`${BASE}/ofertas${query.size ? `?${query}` : ''}`);
+    const data = await api.get<{ ofertas: OfertaWire[] }>(`${BASE}/ofertas${query.size ? `?${query}` : ''}`);
+    return data.ofertas.map(oferta);
   },
-  decidirOferta: (oferta: string, decision: DecisionOferta) =>
-    api.post<unknown>(`${BASE}/ofertas/${id(oferta)}/decision`, { decision }),
-  postulaciones: () => list<Postulacion>(`${BASE}/postulaciones`),
-  postulacion: (postulacion: string) => api.get<Postulacion>(`${BASE}/postulaciones/${id(postulacion)}`),
-  decidirPostulacion: (postulacion: string, decision: DecisionPostulacion) =>
-    api.post<unknown>(`${BASE}/postulaciones/${id(postulacion)}/decision`, { decision }),
-  curriculums: () => list<Curriculum>(`${BASE}/curriculums`),
+  decidirOferta: (ofertaId: string, decision: DecisionOferta) =>
+    api.post<unknown>(`${BASE}/ofertas/${id(ofertaId)}/decision`, { decision }),
+  postulaciones: async () =>
+    (await api.get<{ postulaciones: PostulacionWire[] }>(`${BASE}/postulaciones`)).postulaciones.map(postulacion),
+  postulacion: async (postulacionId: string) =>
+    postulacion(await api.get<PostulacionWire>(`${BASE}/postulaciones/${id(postulacionId)}`)),
+  decidirPostulacion: (postulacionId: string, decision: DecisionPostulacion) =>
+    api.post<unknown>(`${BASE}/postulaciones/${id(postulacionId)}/decision`, {
+      decision,
+    }),
+  curriculums: async () =>
+    (await api.get<{ curriculums: CurriculumWire[] }>(`${BASE}/curriculums`)).curriculums.map(curriculum),
+  // El servidor toma la cuenta del miembro cuando tiene una sola. El nombre es el del archivo completo, con su
+  // extensión: así lo lista LinkedIn entre los currículums guardados y por ese nombre exacto lo elige el envío.
   subirCurriculum: async (archivo: File) => {
     validarCurriculum(archivo);
     const form = new FormData();
     form.append('archivo', archivo, archivo.name);
-    return api.postForm<Curriculum>(`${BASE}/curriculums`, form);
+    form.append('nombre', archivo.name.slice(0, 200));
+    return curriculum(await api.postForm<CurriculumWire>(`${BASE}/curriculums`, form));
   },
-  resumen: () => api.get<Resumen>(`${BASE}/resumen`),
-  entrevistas: () => list<Entrevista>(`${BASE}/entrevistas`),
+  resumen: async () => resumen(await api.get<ResumenWire>(`${BASE}/resumen`)),
+  entrevistas: async (): Promise<Entrevista[]> =>
+    (await api.get<{ entrevistas: EntrevistaWire[] }>(`${BASE}/entrevistas`)).entrevistas,
   crearEntrevista: (entrevista: EntrevistaInput) => api.post<Entrevista>(`${BASE}/entrevistas`, entrevista),
   preguntas: async (): Promise<Question[]> =>
     (await allPages(await listPreguntas('open'))).filter((q) => q.pending && !q.expired),

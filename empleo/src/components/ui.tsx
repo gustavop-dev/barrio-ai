@@ -31,7 +31,6 @@ export function Page({ title, subtitle, children }: { title: string; subtitle: s
   return (
     <>
       <header className="page-head">
-        <p className="eyebrow">Tu búsqueda, paso a paso</p>
         <h1>{title}</h1>
         <p className="muted">{subtitle}</p>
       </header>
@@ -45,7 +44,12 @@ export function Empty({ children }: { children: ReactNode }) {
 export function QueryState({
   query,
 }: {
-  query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
+  query: {
+    isPending: boolean;
+    isError: boolean;
+    error: unknown;
+    refetch: () => unknown;
+  };
 }) {
   if (query.isPending) return <Loading />;
   return query.isError ? (
@@ -56,4 +60,32 @@ export function QueryState({
       }}
     />
   ) : null;
+}
+/** Paso de confirmación en línea para decisiones que no se deshacen: dice la consecuencia antes del segundo toque. */
+export function Confirm({
+  children,
+  label,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  children: ReactNode;
+  label: string;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="confirm" role="group" aria-label="Confirmar">
+      <p>{children}</p>
+      <div className="actions">
+        <button className="primary" disabled={busy} onClick={onConfirm}>
+          {label}
+        </button>
+        <button disabled={busy} onClick={onCancel}>
+          Volver
+        </button>
+      </div>
+    </div>
+  );
 }

@@ -213,6 +213,37 @@ services:
     stop_grace_period: 60s  # a call in flight finishes and the browser closes its profile cleanly
     restart: unless-stopped
     logging: *logging
+  externo:
+    # Postulaciones en el sitio de la empresa (docs/postulaciones-externas.md): a Chromium of its own, WITHOUT any
+    # LinkedIn session or profile, that fills an employer's form with the answers the member approved. OFF until the
+    # `externo` profile is named. Internal network only: no host port and nothing in the Caddyfile; the backend reaches
+    # it at http://externo:8791 with EXTERNO_TOKEN. One run at a time.
+    profiles: ["externo"]
+    image: ghcr.io/gustavop-dev/barrio-ai-externo:${BARRIO_TAG:-latest}
+    build:
+      context: ../agentes-linkedin/externo
+      additional_contexts:
+        formulario: ../agentes-linkedin/infra/src/team_backend
+    init: true
+    environment:
+      EXTERNO_TOKEN: ${EXTERNO_TOKEN:-}
+      # The generic engine (browser-use) calls the model itself; fixed adapters do not need it.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes: ["externo-datos:/datos"]  # the record of attempts: what keeps an offer from being sent twice
+    shm_size: 512mb
+    # One Chromium with one tab (~0.6–0.9 GiB while a form is open) and nothing when idle. Capped HERE so a heavy page
+    # is killed in this container, never the database; the OOM killer prefers it even over the LinkedIn browser.
+    mem_limit: 1200m
+    pids_limit: 512
+    oom_score_adj: 400
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8791), 5).close()"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+    stop_grace_period: 30s
+    restart: unless-stopped
+    logging: *logging
   rodaje:
     # Phase 4's soak run (docs/plan-linkedin-directo.md «Fase 4», navegador README «Rodaje»): ONE test account doing a
     # production day through the running navegador service, day after day. OFF until the `rodaje` profile is named, and
@@ -249,3 +280,4 @@ volumes:
   caddy-data:
   caddy-config:
   navegador-datos:
+  externo-datos:

@@ -63,7 +63,12 @@ class EmploymentView(APIView):
         if row is None:raise NotFound()
         return row
 
-    def account(self,pk):
+    def account(self,pk=None):
+        """The named account of the member; unnamed, their only one (a member with several must say which)."""
+        if pk is None:
+            rows=list(self.accounts[:2])
+            if len(rows)!=1:raise ValidationError({'cuenta':'Indica la cuenta.'})
+            return rows[0]
         row=self.accounts.filter(pk=pk).first()
         if row is None:raise NotFound()
         return row
@@ -116,7 +121,7 @@ class ApplicationDecision(EmploymentView):
 
 
 class ResumeInput(serializers.Serializer):
-    cuenta=serializers.UUIDField()
+    cuenta=serializers.UUIDField(required=False)  # a member with a single account need not name it
     nombre=serializers.CharField(max_length=200)
     idioma=serializers.CharField(max_length=20,default='es')
     cargos=serializers.JSONField(default=list)
@@ -134,7 +139,7 @@ class Resumes(EmploymentView):
         _limit_body(request,postulaciones.MAX_RESUME_BYTES+65536)
         data=valid(ResumeInput,request);upload=request.FILES.get('archivo')
         if upload is None:raise ValidationError({'archivo':'Falta el archivo del currículum.'})
-        try:row=postulaciones.add_resume(self.account(data['cuenta']),upload,data['nombre'],data['idioma'],data['cargos'],data['en_linkedin'])
+        try:row=postulaciones.add_resume(self.account(data.get('cuenta')),upload,data['nombre'],data['idioma'],data['cargos'],data['en_linkedin'])
         except ValueError as exc:raise ValidationError({'archivo':str(exc)}) from None
         audit(request.user,'employment.resume_added',row.pk)
         return Response(resume_payload(row),status=201)
@@ -177,5 +182,6 @@ class Summary(EmploymentView):
         return Response({'ofertas':dict(Counter(offers.values_list('eligibility',flat=True))),
                          'ofertas_por_estado':dict(Counter(offers.values_list('status',flat=True))),
                          'postulaciones':dict(Counter(apps.values_list('state',flat=True))),
-                         'preguntas_pendientes':len(questions),'curriculums':self.rows(Resume).count(),
+                         'preguntas_pendientes':len(questions),
+                         'por_aprobar':apps.filter(state='lista',approved_at__isnull=True).count(),'curriculums':self.rows(Resume).count(),
                          'entrevistas_proximas':self.rows(Interview).filter(when__gte=timezone.now()).count()})

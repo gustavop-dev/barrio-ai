@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '../../../compartido/src/api/client';
 import { webTransport, onUnauthorized } from './client';
-import { empleoApi, answerPregunta, createCaptura, MAX_CV_BYTES, validarCurriculum } from './empleo';
+import {
+  empleoApi,
+  answerPregunta,
+  createCaptura,
+  MAX_CV_BYTES,
+  validarCurriculum,
+  oferta,
+  postulacion,
+  curriculum,
+  resumen,
+} from './empleo';
 import { createMockTransport } from './mock';
 let mock: ReturnType<typeof createMockTransport>;
 beforeEach(() => {
@@ -31,12 +41,129 @@ describe('contrato de empleo', () => {
     await expect(empleoApi.decidirOferta('a/b ?', 'guardar')).rejects.toMatchObject({ status: 404 });
     expect(mock.calls[0]?.path).toBe('/api/v1/empleo/ofertas/a%2Fb%20%3F/decision');
   });
-  it('lista, detalla, aprueba e invalida una segunda decisión obsoleta', async () => {
+  it('lista, detalla y aprueba: la postulación sigue lista con su fecha de aprobación', async () => {
     expect(await empleoApi.postulaciones()).toHaveLength(3);
-    expect((await empleoApi.postulacion('p-lista')).respuestas[0]?.fuente).toMatch(/ejemplo/);
+    const antes = await empleoApi.postulacion('p-lista');
+    expect(antes.respuestas[0]).toEqual({
+      pregunta: '¿Cuántos años de experiencia tienes en producto?',
+      respuesta: '3',
+      fuente: 'empleo.anios.producto',
+      certeza: 1,
+    });
+    expect(antes.aprobada_el).toBeNull();
+    expect((await empleoApi.resumen()).por_aprobar).toBe(1);
     await empleoApi.decidirPostulacion('p-lista', 'aprobar');
-    await expect(empleoApi.decidirPostulacion('p-lista', 'aprobar')).rejects.toMatchObject({ status: 409 });
+    const despues = await empleoApi.postulacion('p-lista');
+    expect(despues.estado).toBe('lista');
+    expect(despues.aprobada_el).not.toBeNull();
     expect((await empleoApi.resumen()).por_aprobar).toBe(0);
+  });
+  it('una postulación ya enviada no admite decisiones', async () => {
+    await expect(empleoApi.decidirPostulacion('p-entrevista', 'descartar')).rejects.toMatchObject({ status: 409 });
+  });
+  it('lee exactamente lo que envía el servidor (team_backend/empleo_views.py)', () => {
+    const o = {
+      id: 'o1',
+      cuenta: 'c1',
+      titulo: 'AI Engineer',
+      empresa: 'Empresa',
+      ubicacion: 'Estados Unidos (En remoto)',
+      enlace: 'https://www.linkedin.com/jobs/view/1/',
+      descripcion: 'Texto',
+      modalidad: '',
+      salario: '162K USD/año',
+      salario_minimo: 54000000,
+      salario_maximo: 54000000,
+      idioma: 'en',
+      elegibilidad: 'apta' as const,
+      motivos: ['abierta_a_latinoamerica'],
+      estado: 'nueva',
+      canal: 'externa' as const,
+      enlace_postulacion: 'https://jobs.example.com/1',
+      plataforma: 'ashby',
+      vista_por_primera_vez: '2026-12-15T07:00:00Z',
+      publicada_en: null,
+    };
+    expect(oferta(o)).toEqual({
+      id: 'o1',
+      titulo: 'AI Engineer',
+      empresa: 'Empresa',
+      lugar: 'Estados Unidos (En remoto)',
+      salario: '162K USD/año',
+      elegibilidad: 'apta',
+      motivos: ['abierta_a_latinoamerica'],
+      postulacion: 'externa',
+      plataforma: 'ashby',
+      enlace: 'https://www.linkedin.com/jobs/view/1/',
+      enlace_postulacion: 'https://jobs.example.com/1',
+      visto_el: '2026-12-15T07:00:00Z',
+      estado: 'nueva',
+    });
+    const cv = {
+      id: 'r1',
+      cuenta: 'c1',
+      nombre: 'CV',
+      idioma: 'en',
+      cargos: ['AI Engineer'],
+      en_linkedin: true,
+      creado_en: '2026-12-15T08:00:00Z',
+      archivo: '/api/v1/empleo/curriculums/r1/archivo',
+    };
+    expect(curriculum(cv)).toEqual({
+      id: 'r1',
+      nombre: 'CV',
+      archivo: '/api/v1/empleo/curriculums/r1/archivo',
+      creado_el: '2026-12-15T08:00:00Z',
+      en_linkedin: true,
+    });
+    const p = postulacion({
+      id: 'a1',
+      cuenta: 'c1',
+      oferta: o,
+      estado: 'lista',
+      canal: 'linkedin',
+      curriculum: cv,
+      respuestas: [
+        { pregunta: 'years', texto: '', tipo: '', respuesta: 'preguntar', fuente: '', certeza: 0 },
+        { pregunta: 'q2', texto: 'Years of Python?', tipo: 'number', respuesta: '4', fuente: 'empleo.anios.python', certeza: 1 },
+      ],
+      preguntas_pendientes: ['q-1'],
+      motivo_parada: 'Faltan tus respuestas.',
+      creada_en: '2026-12-15T12:00:00Z',
+      actualizada_en: '2026-12-15T12:05:00Z',
+      aprobada_en: '2026-12-15T12:10:00Z',
+      enviada_en: null,
+      intento_envio_en: null,
+      envio: {},
+    });
+    expect(p).toMatchObject({
+      estado: 'lista',
+      canal: 'linkedin',
+      motivo_parada: 'Faltan tus respuestas.',
+      actualizado_el: '2026-12-15T12:05:00Z',
+      aprobada_el: '2026-12-15T12:10:00Z',
+      enviada_el: null,
+      preguntas_pendientes: ['q-1'],
+    });
+    // Sin el texto de la pregunta se muestra su identificador; con él, el texto.
+    expect(p.respuestas.map((r) => r.pregunta)).toEqual(['years', 'Years of Python?']);
+    expect(
+      resumen({
+        ofertas: { apta: 18, sin_leer: 131 },
+        ofertas_por_estado: { nueva: 160, guardada: 2 },
+        postulaciones: { lista: 2, enviada: 1, descartada: 4, rechazada: 1 },
+        preguntas_pendientes: 3,
+        por_aprobar: 1,
+        curriculums: 1,
+        entrevistas_proximas: 0,
+      }),
+    ).toEqual({
+      ofertas_nuevas: 160,
+      postulaciones_activas: 3,
+      preguntas_pendientes: 3,
+      por_aprobar: 1,
+      entrevistas_proximas: 0,
+    });
   });
   it('permite descartar una postulación lista', async () => {
     await empleoApi.decidirPostulacion('p-lista', 'descartar');
@@ -53,6 +180,7 @@ describe('contrato de empleo', () => {
       type: file.type,
     });
     expect(request.headers['Content-Type']).toBeUndefined();
+    expect((request.body as FormData).get('nombre')).toBe('perfil.pdf');
     expect(created.nombre).toBe('perfil.pdf');
     expect(await empleoApi.curriculums()).toHaveLength(2);
   });
@@ -72,7 +200,7 @@ describe('contrato de empleo', () => {
   });
   it('crea entrevistas conservando fecha, zona y resultado', async () => {
     const input = {
-      postulacion: 'p-lista',
+      postulacion: 'p-entrevista',
       cuando: '2027-01-12T14:30:00-05:00',
       etapa: 'Técnica',
       con_quien: 'Equipo ficticio',
@@ -81,6 +209,8 @@ describe('contrato de empleo', () => {
     };
     expect(await empleoApi.crearEntrevista(input)).toMatchObject(input);
     expect(await empleoApi.entrevistas()).toHaveLength(2);
+    // Como el servidor: una entrevista solo se anota sobre una postulación que ya salió.
+    await expect(empleoApi.crearEntrevista({ ...input, postulacion: 'p-lista' })).rejects.toMatchObject({ status: 400 });
   });
   it('reutiliza preguntas y respuestas de Tu turno', async () => {
     expect(await empleoApi.preguntas()).toHaveLength(1);

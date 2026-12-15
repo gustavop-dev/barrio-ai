@@ -151,7 +151,7 @@ p {
   color: var(--muted);
 }
 .eyebrow {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 1.4px;
   text-transform: uppercase;
 }
@@ -218,6 +218,9 @@ p {
 .section-head > a {
   font-size: 13px;
 }
+.section.first {
+  margin-top: 0;
+}
 .count {
   border: 1px solid var(--line);
   border-radius: 99px;
@@ -270,9 +273,14 @@ p {
   padding: 24px 0;
   color: var(--muted);
 }
+.back,
+.tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .back {
-  display: inline-block;
-  margin-bottom: 20px;
+  margin-bottom: 8px;
 }
 .filters {
   display: grid;
@@ -293,9 +301,13 @@ p {
   border: 1px solid var(--muted);
   background: none;
 }
-.badge.dudosa {
+.badge.dudosa,
+.badge.sin_leer {
   border: 1px dashed var(--muted);
   background: none;
+}
+.badge.apta {
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--ink));
 }
 .offer {
   display: flex;
@@ -307,15 +319,6 @@ p {
 .salary {
   font-weight: 700;
   margin-top: 12px !important;
-}
-.reasons {
-  font-size: 13px;
-  color: var(--muted);
-  padding-left: 18px;
-  margin: 16px 0;
-}
-.reasons li + li {
-  margin-top: 6px;
 }
 .offer .external {
   font-size: 14px;
@@ -344,6 +347,65 @@ p {
 }
 .attention {
   background: var(--soft);
+}
+section.card.attention {
+  margin-top: 20px;
+}
+.badge-row {
+  margin-bottom: 14px;
+}
+.block {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+}
+button.quiet {
+  border-color: transparent;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  font-weight: 400;
+}
+.confirm > p {
+  font-weight: 700;
+}
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+  font-size: 14px;
+}
+.notice:empty {
+  display: none;
+}
+.fold > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  margin-bottom: 14px;
+}
+.fold > summary h2 {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.offer.no_apta,
+.offer.sin_leer {
+  background: none;
+}
+.offer .links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 18px;
+  margin-top: 6px;
+}
+.offer .reasons {
+  margin-top: 8px;
 }
 .question h2 {
   font-size: 20px;
@@ -383,7 +445,8 @@ p {
 }
 .push-settings summary {
   cursor: pointer;
-  min-height: 24px;
+  min-height: 44px;
+  align-content: center;
   font-weight: 700;
 }
 .push-settings[open] p {
@@ -397,6 +460,7 @@ p {
   border-radius: 16px;
   background: #1e1e2b;
   color: #f7f6f0;
+  border: 1px solid var(--line);
 }
 .hero > .eyebrow {
   color: var(--accent);
@@ -450,7 +514,7 @@ p {
   letter-spacing: -1px;
 }
 .stats span {
-  font-size: 11px;
+  font-size: 12px;
   margin-top: 8px;
   color: var(--muted);
   line-height: 1.4;
@@ -485,13 +549,12 @@ p {
   margin-bottom: 10px;
 }
 .topbar {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 20;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
-  min-height: 72px;
-  padding: 12px 16px;
+  min-height: 60px;
+  padding: 8px 16px;
   padding-top: max(12px, env(safe-area-inset-top));
   display: flex;
   align-items: center;
@@ -523,8 +586,8 @@ p {
   font-size: 13px;
 }
 .navigation {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  justify-content: space-between;
   position: fixed;
   bottom: 0;
   left: 0;
@@ -532,16 +595,20 @@ p {
   z-index: 20;
   background: var(--surface);
   border-top: 1px solid var(--line);
-  padding: 6px 10px max(6px, env(safe-area-inset-bottom));
-  gap: 2px;
+  padding: 4px 4px max(4px, env(safe-area-inset-bottom));
+  gap: 0;
 }
 .navigation > a {
   display: flex;
-  gap: 5px;
+  flex-direction: column;
+  gap: 3px;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  font-size: 11px;
+  flex: 1 1 auto;
+  min-height: 52px;
+  padding: 0 3px;
+  font-size: 10.5px;
+  letter-spacing: -0.2px;
   text-decoration: none;
   border-radius: 8px;
 }
@@ -562,10 +629,10 @@ p {
 main {
   max-width: 1000px;
   margin: auto;
-  padding: 0 18px calc(124px + env(safe-area-inset-bottom));
+  padding: 0 18px calc(84px + env(safe-area-inset-bottom));
 }
 .demo-label {
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.3px;
   text-align: center;
   color: var(--muted);
@@ -652,6 +719,9 @@ main {
     padding-left: 222px;
   }
   .topbar {
+    position: sticky;
+    top: 0;
+    min-height: 72px;
     margin-left: -222px;
     padding-left: 26px;
     padding-right: 30px;
@@ -669,6 +739,10 @@ main {
     gap: 8px;
   }
   .navigation > a {
+    flex: none;
+    flex-direction: row;
+    min-height: 44px;
+    letter-spacing: 0;
     justify-content: flex-start;
     gap: 14px;
     font-size: 14px;
@@ -718,4 +792,9 @@ form.card {
 }
 .card.row {
   display: flex;
+}
+@media (max-width: 899px) {
+  .shell:has(main :is(textarea, input:not([type='file']), select):focus) .navigation {
+    display: none;
+  }
 }

@@ -1,20 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import { fixtures } from '../fixtures/empleo';
-import { activa, estados, nivelOferta, puedeAprobar, proximas, enlaceSeguro } from './empleo';
+import {
+  activa,
+  aprobada,
+  certeza,
+  enlaceSeguro,
+  estadoDe,
+  estados,
+  fecha,
+  fuente,
+  motivo,
+  proximas,
+  puedeAprobar,
+  respuesta,
+} from './empleo';
 import { buildAnswer } from './question';
 const data = fixtures(Date.parse('2026-12-15T10:00:00Z'));
-describe('niveles y estados', () => {
-  it('mantiene los tres niveles separados de la elegibilidad', () => {
-    expect(data.ofertas.map(nivelOferta)).toEqual(['ideal', 'paso_arriba', 'complemento', 'sin_clasificar']);
-    expect(nivelOferta({ ...data.ofertas[0]!, elegibilidad: 'no_apta' })).toBe('ideal');
-    expect(nivelOferta({ ...data.ofertas[0]!, nivel: undefined })).toBe('sin_clasificar');
-  });
-  it('solo permite aprobar lista y excluye estados cerrados de activas', () => {
+describe('estados y etiquetas', () => {
+  it('solo pide el visto bueno de una lista que aún no aprobaste', () => {
     for (const estado of Object.keys(estados) as (keyof typeof estados)[])
-      expect(puedeAprobar(estado)).toBe(estado === 'lista');
+      expect(puedeAprobar({ estado, aprobada_el: null })).toBe(estado === 'lista');
+    const ya = { estado: 'lista', aprobada_el: '2026-12-15T10:00:00Z' } as const;
+    expect(puedeAprobar(ya)).toBe(false);
+    expect(aprobada(ya)).toBe(true);
+    expect(estadoDe(ya)).toBe('Aprobada · por enviar');
+    expect(estadoDe({ estado: 'lista', aprobada_el: null })).toBe('Por aprobar');
     expect(activa('rechazada')).toBe(false);
     expect(activa('descartada')).toBe(false);
     expect(activa('enviada')).toBe(true);
+  });
+  it('pone en palabras los códigos del servidor y nunca muestra uno crudo', () => {
+    expect(motivo('pide_ciudadania_o_permiso')).toBe('Pide ciudadanía o permiso de trabajo');
+    expect(motivo('codigo_nuevo_del_servidor')).toBe('Codigo nuevo del servidor');
+    expect(fuente('empleo.anios.python')).toBe('Dato que confirmaste');
+    expect(fuente('curriculum:1234')).toBe('Tu currículum');
+    expect(fuente('regla:no_seguir_empresa')).toBe('Regla fija del equipo');
+    expect(fuente('')).toBe('Sin fuente indicada');
+    expect([certeza(1), certeza(0.6), certeza(0), certeza(null)]).toEqual(['Alta', 'Media', 'Baja', 'Sin indicar']);
+    expect([respuesta('true'), respuesta('false'), respuesta('3')]).toEqual(['Sí', 'No', '3']);
+  });
+  it('escribe las fechas sin año y con la hora en minúsculas', () => {
+    // Sin depender de la zona horaria de quien corre la prueba.
+    expect(fecha('2026-12-16T21:11:00Z')).toMatch(/^[a-záé]{3}, 1[67] (de )?dic,? \d{1,2}:11 [ap]\. m\.$/);
+    expect(fecha('no es fecha')).toBe('Sin fecha');
   });
   it('ordena entrevistas próximas sin mutar la respuesta original', () => {
     const template = data.entrevistas[0]!;
