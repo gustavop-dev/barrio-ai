@@ -80,6 +80,23 @@
 		max_size 40MB
 	}
 
+	# The remote view of an assisted application (a site with a human check: the service fills the form, the member
+	# passes the check and sends). Only a browser holding the member's own session passes, and only while one of their
+	# applications has its view open: the backend's answer brings the key the service checks, which Caddy adds to the
+	# request it passes on. The browser never sees that key; a header it sends under that name is dropped.
+	@verificar path /verificar/*
+	handle @verificar {
+		route {
+			request_header -X-Pantalla-Clave
+			forward_auth api:8787 {
+				uri /api/v1/empleo/pantalla/permitir
+				copy_headers X-Pantalla-Clave
+			}
+			uri strip_prefix /verificar
+			reverse_proxy externo:8792
+		}
+	}
+
 	# Only the API: the admin and its static files stay on the office's domain.
 	@backend path /api/* /health
 	handle @backend {

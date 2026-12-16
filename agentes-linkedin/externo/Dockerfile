@@ -7,7 +7,8 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONPATH=/app \
 COPY pyproject.toml uv.lock ./
 # The exact browser-use pin is intentional; the lock pins everything under it.
 # libatomic1: Playwright's bundled Node needs it and the slim image does not bring it (the build fails without it).
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+# xvfb, x11vnc and novnc: the screen and remote view of an assisted application (externo/vista.py), up only meanwhile.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 xvfb x11vnc novnc \
  && pip install --no-cache-dir uv && uv sync --no-dev --frozen \
  && playwright install --with-deps chromium \
  && rm -rf /var/lib/apt/lists/* \

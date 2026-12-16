@@ -216,8 +216,9 @@ services:
   externo:
     # Postulaciones en el sitio de la empresa (docs/postulaciones-externas.md): a Chromium of its own, WITHOUT any
     # LinkedIn session or profile, that fills an employer's form with the answers the member approved. OFF until the
-    # `externo` profile is named. Internal network only: no host port and nothing in the Caddyfile; the backend reaches
-    # it at http://externo:8791 with EXTERNO_TOKEN. One run at a time.
+    # `externo` profile is named. Internal network only, no host port: the backend reaches it at http://externo:8791
+    # with EXTERNO_TOKEN, and Caddy reaches the remote view of an assisted application at externo:8792 (site 02,
+    # /verificar/*, behind the backend's forward_auth; it answers 403 without the per-application key). One run at a time.
     profiles: ["externo"]
     image: ghcr.io/gustavop-dev/barrio-ai-externo:${BARRIO_TAG:-latest}
     build:

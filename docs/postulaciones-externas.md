@@ -222,3 +222,18 @@ Un ensayo sin enviar, con respuestas ficticias, sobre tres ofertas aptas de la p
 Consecuencia: un captcha nunca se esquiva, así que en Lever y Ashby el servicio prepara las respuestas y se detiene
 para que el miembro envíe a mano. Los adaptadores fijos todavía no han llenado ningún formulario real de punta a
 punta, y el motor genérico no se ha corrido con un modelo real.
+
+## Verificación asistida (sitios con captcha)
+
+Una verificación humana (reCAPTCHA, hCaptcha, Turnstile) nunca se resuelve ni se esquiva. El servicio lee y llena el formulario igual, y el envío lo hace el miembro:
+
+1. Corrida de preparación: el resultado trae `captcha: true`; el backend lo guarda (`external_captcha`) y la postulación queda lista para el visto bueno.
+2. Tras aprobar, el backend pide una corrida `assisted`: el servicio llena el formulario en una ventana real sobre una pantalla virtual propia (Xvfb), responde `verificacion` y lo deja abierto 15 minutos. No hace clic en nada más.
+3. El miembro recibe el aviso en 02, abre «Abrir el formulario» (noVNC en `/verificar/`), pasa la verificación y presiona el botón de enviar del sitio.
+4. El servicio da por enviada la postulación solo con la confirmación del sitio. Un envío que salió sin confirmación queda como intento y no se repite. Si nadie envía (tiempo agotado o «Cerrar sin enviar»), no hay intento y el formulario se puede preparar otra vez.
+
+Mientras una verificación está abierta el servicio no corre nada más (`busy`).
+
+Acceso a la vista: Caddy (sitio 02) pregunta a `GET /api/v1/empleo/pantalla/permitir` con la sesión del miembro; solo pasa si una postulación suya tiene la vista abierta, y la respuesta trae la clave por postulación (`X-Pantalla-Clave`, HMAC de `EXTERNO_TOKEN`) que el servicio exige en `externo:8792`. El navegador del miembro nunca la tiene. En una corrida asistida el navegador del servicio puede hablar con los dominios de la verificación (recaptcha.net, gstatic.com, google.com/recaptcha, hcaptcha.com, challenges.cloudflare.com) además de los del empleador.
+
+Límites conocidos: solo los adaptadores fijos (Greenhouse, Lever) llegan a la verificación asistida; el motor genérico no. El texto de confirmación de cada plataforma sigue siendo supuesto hasta observar un envío real. Un sitio puede puntuar bajo a un navegador automatizado aunque la verificación la pase una persona.
