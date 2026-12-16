@@ -21,7 +21,7 @@ class Session:
     def __init__(self,request,page,ledger,workspace):
         self.request,self.page,self.ledger,self.workspace=request,page,ledger,Path(workspace)
         self.result=Result();self.rows={};self.selector='form';self.write=False;self.blocked='';self.current=None
-        self.cdp_url='';self.generic=False;self.sealed=False;self.terminal=False;self.filled_questions={}
+        self.dropped=0;self.cdp_url='';self.generic=False;self.sealed=False;self.terminal=False;self.filled_questions={}
 
     async def route(self,route):
         r=route.request
@@ -38,7 +38,11 @@ class Session:
             # Freeze ALL requests after the initial read, including GET/image-based submits. Only a verified,
             # approved native submit opens the gate. Network-dependent wizard steps fail closed.
             if not self.write and (self.sealed or self.generic or r.method not in ('GET','HEAD','OPTIONS')):
-                raise Stop('Se bloqueó un envío fuera del paso autorizado.')
+                # OBSERVED 2026-12-15 (production, a public form with no wall): the page itself posts telemetry while it
+                # loads, and that ended the run before the form was read. A request the page makes on its own is
+                # dropped, so nothing leaves; only a navigation of the page (what a form's submit is) stops the run.
+                if r.is_navigation_request():raise Stop('Se bloqueó un envío fuera del paso autorizado.')
+                self.dropped+=1;await route.abort();return
         except Stop as exc:
             self.blocked=str(exc);await route.abort();return
         await route.continue_()

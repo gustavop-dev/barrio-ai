@@ -340,6 +340,11 @@ def _send_stop(app,reason,state=None):
     app.stop_reason=reason
     if state:app.state=state
     app.save()
+    if state=='lista' and not app.approved_at:  # her turn: tell 02 (push only; the application itself is the record)
+        from .notificaciones import empujar
+        member=miembros.member_for_account(app.account);title=f'{app.offer.title} · {app.offer.company}'[:200];pk=app.pk
+        transaction.on_commit(lambda:empujar('job_application_ready','Postulación lista: falta tu visto bueno',title,
+                                             f'/postulaciones/{pk}',f'0ff1ce-job_application_ready',member=member,app='empleo'))
     return app.state
 
 
@@ -373,6 +378,23 @@ def _send_guard(app):
 def _phone(q):
     import re
     return q.native_type=='tel' or q.kind=='text' and bool(re.search(r'phone|tel[eé]fono|celular|m[oó]vil',q.text,re.I))
+
+
+def _country_code(q):
+    import re
+    return q.kind=='select' and bool(re.search(r'c[oó]digo del pa[ií]s|country code',q.text,re.I))
+
+
+def _split_phone(phone,options):
+    """OBSERVED 2026-12-15: LinkedIn asks the telephone in two controls, a list «País (+NN)» and the national number.
+    The confirmed telephone «+57 315 237 1666» answers both: (national digits, the one option of its code). Without an
+    international prefix, or without exactly one option for it, the telephone stays whole and the list is asked."""
+    import re
+    m=re.fullmatch(r'\+(\d{1,3})[ .-]+(.+)',phone.strip())
+    if not m:return phone,None
+    matches=[o for o in options if re.search(rf'\(\+{m.group(1)}\)\s*$',o)]
+    national=re.sub(r'\D','',m.group(2))
+    return (national,matches[0]) if len(matches)==1 and len(national)>=6 else (phone,None)
 
 
 def _ask_send(app,page,rows,member):
@@ -482,13 +504,18 @@ def send(application,user=None,connector=None,externo_client=None):
             candidates=[dict(stored[answers.question_key(q)],question=q.id) if answers.question_key(q) in stored else row
                         for q,row in zip(page.questions,proposed)]
             rows=answers.verify(page,candidates,facts,offer)
+            code=next((x for x in page.questions if _country_code(x)),None)
             for q,row in zip(page.questions,rows):
                 key=answers.question_key(q)
                 if key in seen:return _send_stop(app,'Una pregunta se repite en varias páginas; requiere revisión.')
                 seen.add(key)
                 if _phone(q):
                     phone_seen=True;phone=answers.raw_answer(facts.get('empleo.telefono',''))
+                    if code is not None:phone=_split_phone(phone,code.options)[0]
                     row.update(answer=phone,source='empleo.telefono',certainty=1) if re.fullmatch(r'[+\d(). -]{6,30}',phone) and len(re.sub(r'\D','',phone))>=6 else row.update(answers.ask_answer(q))
+                elif q is code:
+                    option=_split_phone(answers.raw_answer(facts.get('empleo.telefono','')),q.options)[1]
+                    if option:row.update(answer=option,source='empleo.telefono',certainty=1)
                 elif q.kind=='radio' and re_resume(q.text):
                     if q.options.count(app.resume.name)!=1:return _send_stop(app,'El currículum «'+app.resume.name+'» no está entre los guardados en LinkedIn; cargarlo está fuera de esta fase.')
                     resume_seen=True;row.update(answer=app.resume.name,source=f'curriculum:{app.resume.pk}',certainty=1)
