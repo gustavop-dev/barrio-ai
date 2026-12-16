@@ -50,8 +50,26 @@ class Client:
             response=client.post(self.url+'/v1/postulaciones',json=payload,headers={'Authorization':'Bearer '+self.token})
             response.raise_for_status()
             data=response.json()
-        if not isinstance(data,dict) or data.get('state') not in ('enviada','lista_para_enviar','preguntas','detenida'):
+        return self._checked(data)
+    @staticmethod
+    def _checked(data):
+        if not isinstance(data,dict) or data.get('state') not in ('enviada','lista_para_enviar','preguntas','detenida','verificacion'):
             raise ValueError('El servicio devolvió un estado inválido.')
         if type(data.get('attempted')) is not bool:raise ValueError('El servicio no confirmó si hubo intento.')
         if not isinstance(data.get('fields'),dict) or not isinstance(data.get('questions'),list):raise ValueError('Resultado externo inválido.')
         return data
+    def status(self,application_id):
+        """Where an assisted run is (the member passes the site's human check and sends); None when the service knows none."""
+        with httpx.Client(timeout=15,follow_redirects=False,trust_env=False) as client:
+            response=client.get(f'{self.url}/v1/verificaciones/{application_id}',headers={'Authorization':'Bearer '+self.token})
+            if response.status_code==404:return None
+            response.raise_for_status()
+            return self._checked(response.json())
+    def cancel(self,application_id):
+        with httpx.Client(timeout=15,follow_redirects=False,trust_env=False) as client:
+            client.post(f'{self.url}/v1/verificaciones/{application_id}/cancelar',headers={'Authorization':'Bearer '+self.token}).raise_for_status()
+    def view_key(self,application_id):
+        """What the service's remote view asks of every request (X-Pantalla-Clave); only the proxy ever carries it."""
+        import hashlib
+        import hmac
+        return hmac.new(self.token.encode(),f'pantalla:{application_id}'.encode(),hashlib.sha256).hexdigest()

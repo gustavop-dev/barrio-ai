@@ -7,7 +7,7 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from . import alcance, ofertas, postulaciones
+from . import alcance, ofertas, postulaciones, postulaciones_externas
 from .capturas_views import AnyAccept, _limit_body, serve
 from .jobs import audit
 from .models import Interview, JobApplication, JobOffer, Resume
@@ -36,8 +36,15 @@ def application_payload(a):
             'preguntas_pendientes':a.pending_questions,'motivo_parada':a.stop_reason,'creada_en':a.created_at,
             'actualizada_en':a.updated_at,'aprobada_en':a.approved_at,'enviada_en':a.sent_at,
             'intento_envio_en':a.submit_attempted_at,
+            # A site with a human check: the form is filled and left open for the member to verify and send.
+            'pide_verificacion':bool(a.form.get('external_captcha')),
+            'verificacion':{'hasta':postulaciones_externas.view(a),'enlace':VIEW_PAGE} if postulaciones_externas.view(a) else None,
             'envio':{k:v for k,v in a.sent_snapshot.items() if k!='curriculum'} | (
                 {'curriculum':{k:v for k,v in a.sent_snapshot['curriculum'].items() if k!='archivo'}} if a.sent_snapshot.get('curriculum') else {})}
+
+
+# The remote view (noVNC) of the external service, behind the proxy's forward_auth (ViewAllowed below).
+VIEW_PAGE='/verificar/vnc.html?autoconnect=1&resize=scale&reconnect=1&path=verificar/websockify'
 
 
 def interview_payload(i):
@@ -106,10 +113,32 @@ class Applications(EmploymentView):
         if state:
             if state not in JobApplication.State.values:raise ValidationError({'estado':'Filtro inválido.'})
             rows=rows.filter(state=state)
-        return Response({'postulaciones':[application_payload(a) for a in rows]})
+        return Response({'postulaciones':[application_payload(postulaciones_externas.refresh(a,request.user)) for a in rows]})
 
 class ApplicationDetail(EmploymentView):
-    def get(self,request,aid):return Response(application_payload(self.one(JobApplication,aid)))
+    def get(self,request,aid):
+        return Response(application_payload(postulaciones_externas.refresh(self.one(JobApplication,aid),request.user)))
+
+class ViewInput(serializers.Serializer):
+    accion=serializers.ChoiceField(choices=['abrir','cancelar'])
+
+class ApplicationView(EmploymentView):
+    def post(self,request,aid):
+        data=valid(ViewInput,request)
+        return Response(application_payload(postulaciones_externas.view_action(request.user,self.one(JobApplication,aid),data['accion'])))
+
+class ViewAllowed(EmploymentView):
+    """The proxy asks before passing anything to the remote view: only the member's own session, and only while one of
+    their applications has its view open. The answer carries the key the service checks; the browser never sees it."""
+    def get(self,request):
+        from . import externo_client
+        now=timezone.now()
+        app=next((a for a in self.rows(JobApplication).filter(state='lista',form__has_key='external_view')
+                  if (postulaciones_externas.view(a) or now)>now),None)
+        if app is None:raise NotFound()
+        response=Response(status=200);response['X-Pantalla-Clave']=externo_client.Client().view_key(str(app.pk))
+        response['Cache-Control']='no-store'
+        return response
 
 class ApplicationInput(serializers.Serializer):
     decision=serializers.ChoiceField(choices=['aprobar','descartar'])

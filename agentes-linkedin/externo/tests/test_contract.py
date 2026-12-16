@@ -37,9 +37,21 @@ class ContractTests(unittest.TestCase):
             data=payload();data['resume']['name']=name
             with self.assertRaises(Stop):Request(data)
     def test_restricted_walls_stop(self):
-        for text in ('Create an account','Sign in','CAPTCHA','Assessment','Credit card','Bank account','Government ID'):
+        for text in ('Create an account','Sign in','Assessment','Credit card','Bank account','Government ID'):
             with self.subTest(text=text),self.assertRaises(Stop):politica.check('<h1>'+text+'</h1>')
         with self.assertRaises(Stop):politica.check((FIXTURES/'account.html').read_text())
+        # A human check is not a wall: it is reported, and only the member passes it (assisted run).
+        self.assertFalse(politica.check('<h1>Apply</h1>'))
+        for html in ('<h1>CAPTCHA</h1>','<iframe title="reCAPTCHA" src="https://www.recaptcha.net/recaptcha/enterprise/anchor"></iframe>',
+                     '<iframe src="https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f"></iframe>'):
+            self.assertTrue(politica.check(html),html)
+    def test_only_the_human_checks_hosts_are_reached_in_an_assisted_run(self):
+        from externo.navegacion import captcha_host
+        for url in ('https://www.recaptcha.net/recaptcha/enterprise.js','https://www.google.com/recaptcha/api.js','https://www.gstatic.com/recaptcha/x.js',
+                    'https://newassets.hcaptcha.com/c/x.js','https://challenges.cloudflare.com/turnstile/v0/api.js'):
+            self.assertTrue(captcha_host(url),url)
+        for url in ('https://www.google.com/search?q=x','http://www.recaptcha.net/x','https://recaptcha.net.example.test/x','https://analytics.example.test/collect'):
+            self.assertFalse(captcha_host(url),url)
     def test_persistent_marker_and_review_binding(self):
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp)/'attempts.sqlite3';ledger=Ledger(path)

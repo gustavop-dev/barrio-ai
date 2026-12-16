@@ -10,6 +10,7 @@ import {
   canales,
   certeza,
   enlaceSeguro,
+  esperaVerificacion,
   estadoDe,
   estados,
   fecha,
@@ -92,7 +93,10 @@ export function PostulacionDetalle() {
     queryKey: [...empleoKeys.postulaciones, id],
     queryFn: () => empleoApi.postulacion(id),
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 2,
+    // Mientras el equipo llena el formulario o este espera tu verificación, la pantalla se pone al día sola.
+    refetchInterval: (q) => (q.state.data && esperaVerificacion(q.state.data) ? 5000 : false),
   });
+  const vista = useEmpleoMutation((accion: 'abrir' | 'cancelar') => empleoApi.verificacion(id, accion));
   const mutation = useEmpleoMutation((decision: DecisionPostulacion) => empleoApi.decidirPostulacion(id, decision));
   const p = query.data;
   const cv = p?.curriculum;
@@ -213,13 +217,41 @@ export function PostulacionDetalle() {
               )}
             </section>
           )}
-          {aprobada(p) && (
+          {aprobada(p) && p.verificacion && (
+            <section className="card attention">
+              <h2>Falta tu verificación</h2>
+              <p>
+                El formulario de {p.oferta.empresa} ya está lleno. Ábrelo, pasa la verificación del sitio y presiona su
+                botón de enviar. Queda abierto hasta {fecha(p.verificacion.hasta)}.
+              </p>
+              <a className="primary block tap" href={enlaceSeguro(p.verificacion.enlace, true) ?? '#'} target="_blank" rel="noopener">
+                Abrir el formulario
+              </a>
+              <button className="quiet block" disabled={vista.isPending} onClick={() => vista.mutate('cancelar')}>
+                Cerrar sin enviar
+              </button>
+            </section>
+          )}
+          {aprobada(p) && !p.verificacion && (
             <section className="card attention">
               <h2>Ya diste tu visto bueno</h2>
-              <p>
-                Lo aprobaste {fecha(p.aprobada_el)}. El equipo la enviará en tu nombre a {destino}; aquí verás cuándo
-                sale.
-              </p>
+              {p.pide_verificacion && !p.intento_el ? (
+                <>
+                  <p>
+                    Este sitio pide una verificación humana. El equipo llena el formulario y lo deja abierto para que tú
+                    la pases y envíes; te avisamos cuando esté listo.
+                    {p.motivo_parada ? ` ${p.motivo_parada}` : ''}
+                  </p>
+                  <button className="primary block" disabled={vista.isPending} onClick={() => vista.mutate('abrir')}>
+                    Preparar el formulario otra vez
+                  </button>
+                </>
+              ) : (
+                <p>
+                  Lo aprobaste {fecha(p.aprobada_el)}. El equipo la enviará en tu nombre a {destino}; aquí verás cuándo
+                  sale.
+                </p>
+              )}
               {asking === 'descartar' ? (
                 <Confirm
                   label="Sí, descartar"
@@ -239,6 +271,7 @@ export function PostulacionDetalle() {
         </>
       )}
       <ErrorNote error={mutation.error} />
+      <ErrorNote error={vista.error} />
       <p role="status">{mutation.isPending ? 'Guardando decisión…' : message}</p>
     </Page>
   );

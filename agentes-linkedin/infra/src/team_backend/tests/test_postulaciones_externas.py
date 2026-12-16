@@ -11,7 +11,15 @@ from team_backend.models import Job, JobApplication, Resume, TeamQuestion
 from team_backend.tests.test_postulaciones import EmploymentBase, NOW, PDF
 
 class FakeClient:
-    def __init__(self):self.calls=[];self.questions=[];self.redirects=['jobs.lever.co'];self.error=None;self.changed=False
+    def __init__(self):
+        self.calls=[];self.questions=[];self.redirects=['jobs.lever.co'];self.error=None;self.changed=False
+        self.captcha=False;self.outcome=None;self.cancelled=[]
+    def status(self,application_id):return self.outcome
+    def cancel(self,application_id):self.cancelled.append(application_id)
+    def view_key(self,application_id):return 'clave-'+application_id
+    def result(self,**changes):
+        return {'state':'detenida','questions':[],'fields':{'Resume':'cv.pdf'},'confirmation':'','confirmation_url':'','reason':'',
+                'steps':1,'attempted':False,'engine':'greenhouse','review':'a'*64,'captcha':True,**changes}
     def domains(self,url):return list(self.redirects)
     def run(self,data):
         self.calls.append(deepcopy(data))
@@ -19,6 +27,9 @@ class FakeClient:
         result={'state':'lista_para_enviar','questions':[],'fields':{'Resume':'cv.pdf'},'confirmation':'','confirmation_url':'',
                 'reason':'Espera tu aprobación.','steps':3,'cost':0.02,'usage':{'input':100,'output':50},
                 'attempted':False,'engine':'browser-use','review':'a'*64}
+        if self.captcha:
+            if data['approved'] and data.get('assisted'):return self.result(state='verificacion',seconds_left=900)
+            return self.result(state='lista_para_enviar',reason='Espera tu aprobación.')
         missing=[q for q in self.questions if respuestas_empleo.question_key(q) not in data['answers']]
         if missing:result.update(state='preguntas',questions=[q.__dict__ for q in missing])
         elif data['approved'] and not self.changed:
@@ -67,6 +78,44 @@ class ExternalSendTests(EmploymentBase):
         self.assertEqual(self.app.sent_snapshot['confirmacion'],'Application submitted')
         count=len(self.client.calls);self.send();self.assertEqual(len(self.client.calls),count)
         self.assertEqual(self.fake.state.get('application_calls',[]),[])
+    def test_a_site_with_a_human_check_is_filled_and_left_open_and_the_member_sends_it(self):
+        self.client.captcha=True
+        self.assertEqual(self.send(),'lista');self.assertTrue(self.app.form['external_captcha'])
+        self.approve();self.assertEqual(self.send(),'lista')
+        self.assertTrue(self.client.calls[-1]['assisted']);self.assertIsNone(self.app.submit_attempted_at)
+        self.assertIn('verificación',self.app.stop_reason);self.assertTrue(self.app.approved_at)
+        self.client.outcome=self.client.result(state='verificacion')
+        with patch('team_backend.externo_client.Client',return_value=self.client):
+            body=self.human.get(f'/api/v1/empleo/postulaciones/{self.app.pk}').json()
+            self.assertTrue(body['verificacion']['enlace'].startswith('/verificar/'));self.assertTrue(body['pide_verificacion'])
+            allowed=self.human.get('/api/v1/empleo/pantalla/permitir')
+            self.assertEqual(allowed.status_code,200,allowed.content);self.assertEqual(allowed['X-Pantalla-Clave'],f'clave-{self.app.pk}')
+            count=len(self.client.calls);self.send();self.assertEqual(len(self.client.calls),count)  # one open view, never two
+            self.assertEqual(self.human.get(f'/api/v1/empleo/postulaciones/{self.app.pk}').json()['estado'],'lista')
+            self.client.outcome=self.client.result(state='enviada',attempted=True,confirmation='Application submitted',
+                                                   confirmation_url='https://jobs.lever.co/example/role/thanks')
+            body=self.human.get(f'/api/v1/empleo/postulaciones/{self.app.pk}').json()
+            self.assertEqual((body['estado'],body['verificacion']),('enviada',None))
+            self.assertEqual(self.human.get('/api/v1/empleo/pantalla/permitir').status_code,404)
+        self.app.refresh_from_db();self.assertEqual(self.app.sent_snapshot['confirmacion'],'Application submitted')
+        self.offer.refresh_from_db();self.assertEqual(self.offer.status,'postulada')
+
+    def test_a_verification_nobody_finishes_can_be_opened_again_and_an_uncertain_one_never(self):
+        self.client.captcha=True;self.send();self.approve();self.send();self.grant(self.gustavo,'approve_actions')
+        self.client.outcome=self.client.result(state='verificacion')
+        with patch('team_backend.externo_client.Client',return_value=self.client):
+            post=lambda action:self.human.post(f'/api/v1/empleo/postulaciones/{self.app.pk}/verificacion',{'accion':action},format='json')
+            r=post('cancelar');self.assertEqual(r.status_code,200,r.content);self.assertEqual(self.client.cancelled,[str(self.app.pk)])
+            self.client.outcome=self.client.result(reason='Se acabó el tiempo de la verificación; no se envió.')
+            body=post('abrir').json();self.assertIsNone(body['verificacion']);self.assertIn('tiempo',body['motivo_parada'])
+            self.app.refresh_from_db();self.assertTrue(self.app.approved_at);self.assertIsNone(self.app.submit_attempted_at)
+            self.assertEqual(self.send(),'lista');self.assertTrue(self.app.form.get('external_view'))
+            self.client.outcome=self.client.result(attempted=True,reason='El envío pudo haber salido.')
+            body=self.human.get(f'/api/v1/empleo/postulaciones/{self.app.pk}').json()
+            self.assertIn('pudo haber salido',body['motivo_parada']);self.assertTrue(body['intento_envio_en'])
+            self.assertEqual(post('abrir').status_code,409)
+        other=self.human.get('/api/v1/empleo/pantalla/permitir');self.assertEqual(other.status_code,404)
+
     def test_hard_rules_stop_before_service_and_cap_is_shared(self):
         for change in ({'first_seen_at':NOW-timedelta(days=3,seconds=1)},{'eligibility':'no_apta'},{'status':'postulada'}):
             old={k:getattr(self.offer,k) for k in change}

@@ -1,11 +1,13 @@
 """Fresh local Chromium, exact hosts, bounded forms, native fills and durable submission evidence."""
 import asyncio
+import os
 import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from . import politica
+from . import politica, vista
 from .contrato import Result, Stop, key, read_form, review
 
 # ASSUMED native HTML/accessibility conventions; unsupported controls stop instead of approximating an answer.
@@ -17,15 +19,32 @@ SNAPSHOT="""e => {const c=e.cloneNode(true), a=[...e.querySelectorAll('input,sel
  c.querySelectorAll('script,style').forEach(n=>n.remove());return c.outerHTML;}"""
 
 
+# Hosts of the human checks (reCAPTCHA, hCaptcha, Turnstile). Reached only in an assisted run, by the member's own check.
+CAPTCHA_HOSTS=('recaptcha.net','gstatic.com','hcaptcha.com','challenges.cloudflare.com')
+
+
+def captcha_host(url):
+    u=urlsplit(url);name=(u.hostname or '').lower()
+    if u.scheme!='https':return False
+    if name in ('www.google.com','google.com'):return u.path.startswith('/recaptcha/')
+    return any(name==h or name.endswith('.'+h) for h in CAPTCHA_HOSTS)
+
+
 class Session:
     def __init__(self,request,page,ledger,workspace):
         self.request,self.page,self.ledger,self.workspace=request,page,ledger,Path(workspace)
         self.result=Result();self.rows={};self.selector='form';self.write=False;self.blocked='';self.current=None
-        self.dropped=0;self.cdp_url='';self.generic=False;self.sealed=False;self.terminal=False;self.filled_questions={}
+        self.dropped=0;self.captcha=False;self.cdp_url='';self.generic=False;self.sealed=False;self.terminal=False;self.filled_questions={}
 
     async def route(self,route):
         r=route.request
         try:
+            if self.request.assisted and captcha_host(r.url):await route.continue_();return  # the member's human check
+            if self.request.assisted and self.write and r.method not in ('GET','HEAD','OPTIONS') and self.request.allows(r.url):
+                # The member is sending (or the page saves on the way): from here it counts as an attempt, for good.
+                if not self.result.attempted and not self.ledger.claim(self.request.application_id):
+                    raise Stop('Ya hubo un intento para esta postulación; no se repite.')
+                self.result.attempted=True
             if not self.request.allows(r.url):
                 # OBSERVED 2026-12-15 (Greenhouse, Ashby, Lever): the public form loads its scripts, styles and fonts
                 # from other hosts. Those static GETs pass; anything else off-domain (analytics, frames, posts) is dropped
@@ -52,7 +71,7 @@ class Session:
         if self.blocked:raise Stop(self.blocked)
         if not self.request.allows(self.page.url):raise Stop('La página salió del dominio permitido.')
         if len(self.page.context.pages)!=1:raise Stop('La página abrió otra ventana; requiere revisión.')
-        politica.check(await self.page.content())
+        self.captcha=politica.check(await self.page.content()) or self.captcha;self.result.captcha=self.captcha
 
     async def read(self):
         await self.guard()
@@ -152,6 +171,11 @@ class Session:
             self.result.state='lista_para_enviar';self.result.reason='La solicitud espera tu aprobación.';return
         if self.request.expires_at and datetime.now(timezone.utc)>=self.request.expires_at:
             raise Stop('La oferta o autorización de esta ejecución venció; no se envió.')
+        if self.captcha:
+            if not (self.request.assisted and self.request.hold):
+                self.result.state='lista_para_enviar'
+                self.result.reason='El sitio pide una verificación humana; falta que la completes y envíes tú.';return
+            return await self.hold(confirmation)
         if not self.ledger.claim(self.request.application_id):raise Stop('Ya hubo un intento para esta postulación; no se repite.')
         self.result.attempted=True;self.write=True
         try:
@@ -163,6 +187,25 @@ class Session:
             if await mark.count()!=1 or await self.page.locator(self.selector).count():raise Stop('No se pudo confirmar el envío.')
             self.result.confirmation=await mark.inner_text();self.result.confirmation_url=self.page.url
             self.result.state='enviada'
+        finally:self.write=False
+
+    async def hold(self,confirmation):
+        """The filled form stays open for the member, who passes the human check and presses the site's own button in
+        the remote view. Nothing is clicked here. Sent only on the site's confirmation; a send that left without one
+        is an attempt that nobody repeats."""
+        hold=self.request.hold;self.result.state='verificacion';self.write=True;hold.ready.set()
+        mark=self.page.get_by_text(confirmation,exact=True)
+        try:
+            while hold.left()>0 and not hold.cancel.is_set():
+                if self.blocked:raise Stop(self.blocked)
+                if not self.page.context.pages or self.page.is_closed():raise Stop('La ventana de la verificación se cerró.')
+                if await mark.count()==1 and await mark.is_visible():
+                    self.result.confirmation=await mark.inner_text();self.result.confirmation_url=self.page.url
+                    self.result.attempted=True;self.result.state='enviada';return
+                await asyncio.sleep(0.5)
+            raise Stop('El envío pudo haber salido; revisa el sitio del empleador. No se repetirá.' if self.result.attempted else
+                       'Cancelaste la verificación; no se envió.' if hold.cancel.is_set() else
+                       'Se acabó el tiempo de la verificación; no se envió.')
         finally:self.write=False
 
     async def advance(self):
@@ -181,8 +224,12 @@ async def browser(request,ledger,workspace):
     from playwright.async_api import async_playwright
     profile=Path(workspace)/'profile';profile.mkdir()
     async with async_playwright() as driver:
-        context=await driver.chromium.launch_persistent_context(str(profile),headless=True,service_workers='block',
-            accept_downloads=False,args=['--remote-debugging-port=0','--remote-debugging-address=127.0.0.1'])
+        # Assisted with a screen: a real window there, for the remote view. Otherwise headless, as always.
+        shown=bool(request.assisted and request.screen)
+        context=await driver.chromium.launch_persistent_context(str(profile),headless=not shown,service_workers='block',
+            accept_downloads=False,no_viewport=shown,env={**os.environ,'DISPLAY':request.screen} if shown else None,
+            args=['--remote-debugging-port=0','--remote-debugging-address=127.0.0.1']
+                 +(['--window-position=0,0','--window-size='+vista.SIZE.replace('x',',')] if shown else []))
         try:
             page=context.pages[0] if context.pages else await context.new_page()
             session=Session(request,page,ledger,workspace)

@@ -65,6 +65,14 @@ const motivos: Record<string, string> = {
   no_en_ingles: 'No está en inglés',
 };
 /** Un motivo en palabras; uno que la app aún no conoce se muestra legible, nunca como código. */
+/** Aprobada en un sitio con verificación humana y aún sin intento: el formulario se está llenando o ya espera. */
+export const esperaVerificacion = (p: {
+  estado: string;
+  aprobada_el: string | null;
+  intento_el: string | null;
+  pide_verificacion: boolean;
+}) => p.estado === 'lista' && !!p.aprobada_el && !p.intento_el && p.pide_verificacion;
+
 export function motivo(code: string) {
   const text = motivos[code] ?? code.replaceAll('_', ' ');
   return text.charAt(0).toUpperCase() + text.slice(1);

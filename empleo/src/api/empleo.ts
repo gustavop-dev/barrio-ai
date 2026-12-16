@@ -74,6 +74,13 @@ export interface PostulacionWire {
   enviada_en: string | null;
   intento_envio_en: string | null;
   envio: Record<string, unknown>;
+  pide_verificacion?: boolean;
+  verificacion?: Verificacion | null;
+}
+/** El formulario del sitio, ya lleno y abierto en el servidor, espera a que el miembro verifique y envíe. */
+export interface Verificacion {
+  hasta: string;
+  enlace: string;
 }
 export interface EntrevistaWire extends EntrevistaInput {
   id: string;
@@ -131,6 +138,10 @@ export interface Postulacion {
   actualizado_el: string;
   aprobada_el: string | null;
   enviada_el: string | null;
+  intento_el: string | null;
+  /** El sitio pide una verificación humana: el equipo llena el formulario y el miembro verifica y envía. */
+  pide_verificacion: boolean;
+  verificacion: Verificacion | null;
 }
 export interface Resumen {
   ofertas_nuevas: number;
@@ -189,6 +200,9 @@ export const postulacion = (p: PostulacionWire): Postulacion => ({
   actualizado_el: p.actualizada_en,
   aprobada_el: p.aprobada_en ?? null,
   enviada_el: p.enviada_en ?? null,
+  intento_el: p.intento_envio_en ?? null,
+  pide_verificacion: p.pide_verificacion ?? false,
+  verificacion: p.verificacion?.enlace ? { hasta: p.verificacion.hasta, enlace: p.verificacion.enlace } : null,
 });
 const sum = (counts: Record<string, number | undefined>, skip: string[] = []) =>
   Object.entries(counts ?? {}).reduce((total, [key, n]) => total + (skip.includes(key) ? 0 : (n ?? 0)), 0);
@@ -242,6 +256,8 @@ export const empleoApi = {
     api.post<unknown>(`${BASE}/postulaciones/${id(postulacionId)}/decision`, {
       decision,
     }),
+  verificacion: async (postulacionId: string, accion: 'abrir' | 'cancelar') =>
+    postulacion(await api.post<PostulacionWire>(`${BASE}/postulaciones/${id(postulacionId)}/verificacion`, { accion })),
   curriculums: async () =>
     (await api.get<{ curriculums: CurriculumWire[] }>(`${BASE}/curriculums`)).curriculums.map(curriculum),
   // El servidor toma la cuenta del miembro cuando tiene una sola. El nombre es el del archivo completo, con su

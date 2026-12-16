@@ -1,3 +1,4 @@
+import { esperaVerificacion } from '../logic/empleo';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTransport } from '../../../compartido/src/api/client';
 import { webTransport, onUnauthorized } from './client';
@@ -135,7 +136,14 @@ describe('contrato de empleo', () => {
       enviada_en: null,
       intento_envio_en: null,
       envio: {},
+      pide_verificacion: true,
+      verificacion: { hasta: '2026-12-15T12:25:00Z', enlace: '/verificar/vnc.html?autoconnect=1' },
     });
+    // Un sitio con verificación humana: el formulario lleno espera al miembro, y eso es lo que la pantalla sigue.
+    expect(p.verificacion).toEqual({ hasta: '2026-12-15T12:25:00Z', enlace: '/verificar/vnc.html?autoconnect=1' });
+    expect(esperaVerificacion(p)).toBe(true);
+    expect(esperaVerificacion({ ...p, intento_el: '2026-12-15T12:20:00Z' })).toBe(false);
+    expect(esperaVerificacion({ ...p, pide_verificacion: false })).toBe(false);
     expect(p).toMatchObject({
       estado: 'lista',
       canal: 'linkedin',
