@@ -459,7 +459,7 @@ y el sha del documento de una propuesta de perfil) y los ids aleatorios de la se
 - Un usuario que no es miembro (una credencial de servicio, el robot del autopiloto) actúa por el único miembro activo,
   como antes; con varios activos recibe 400 en las rutas del miembro. Un token de dispositivo actúa como su usuario.
 
-Actualización de empleo (15/12/2026): el registro vigente tiene 161 rutas de API: 131 del miembro, 18 de la
+Actualización de empleo (15/12/2026): el registro vigente tiene 163 rutas de API (con la verificación asistida de las postulaciones externas): 133 del miembro, 18 de la
 organización, 6 del administrador y 7 de servicio (una ruta tiene dos clases según el método). Incluye las nueve rutas
 privadas de `empleo/`; el desglose siguiente conserva los hitos de las fases anteriores.
 

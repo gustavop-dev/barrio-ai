@@ -47,6 +47,8 @@ RUTAS = {
     'empleo/postulaciones': (MIEMBRO, 'Sus postulaciones privadas.'),
     'empleo/postulaciones/<uuid:aid>': (MIEMBRO, 'Una postulación de su cuenta.'),
     'empleo/postulaciones/<uuid:aid>/decision': (MIEMBRO, 'Una postulación de su cuenta.'),
+    'empleo/postulaciones/<uuid:aid>/verificacion': (MIEMBRO, 'Una postulación de su cuenta.'),
+    'empleo/pantalla/permitir': (MIEMBRO, 'La vista remota de una postulación de su cuenta.'),
     'empleo/curriculums': (MIEMBRO, 'Sus currículums privados.'),
     'empleo/curriculums/<uuid:rid>/archivo': (MIEMBRO, 'Archivo privado de su cuenta.'),
     'empleo/resumen': (MIEMBRO, 'Conteos de sus ofertas y postulaciones.'),
