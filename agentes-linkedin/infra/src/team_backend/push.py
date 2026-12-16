@@ -45,8 +45,17 @@ def send(subscription,title,body,url='/maquina',tag='barrio'):
     PushSubscription.objects.filter(pk=subscription.pk).update(failures=0,last_success_at=timezone.now())
     return True
 
-def broadcast(title,body,url='/maquina',tag='barrio',users=None):
+def split():
+    """Whether the employment PWA (02) is on: only then are its questions and notices kept apart from the office's."""
+    return bool(os.environ.get('EMPLEO_DOMAIN','').strip())
+
+def app_of(request):
+    """The PWA that made the request: 02 answers on EMPLEO_DOMAIN, every other host is the office."""
+    domain=os.environ.get('EMPLEO_DOMAIN','').strip().lower()
+    return 'empleo' if domain and request.get_host().split(':')[0].lower()==domain else 'oficina'
+
+def broadcast(title,body,url='/maquina',tag='barrio',users=None,app='oficina'):
     if not configured():return 0
-    subscriptions=PushSubscription.objects.filter(failures__lt=MAX_FAILURES,user__is_active=True)
+    subscriptions=PushSubscription.objects.filter(failures__lt=MAX_FAILURES,user__is_active=True,app=app)
     if users is not None:subscriptions=subscriptions.filter(user__in=users)
     return sum(send(s,title,body,url,tag) for s in subscriptions)

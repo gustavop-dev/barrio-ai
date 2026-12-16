@@ -340,6 +340,11 @@ def _send_stop(app,reason,state=None):
     app.stop_reason=reason
     if state:app.state=state
     app.save()
+    if state=='lista' and not app.approved_at:  # her turn: tell 02 (push only; the application itself is the record)
+        from .notificaciones import empujar
+        member=miembros.member_for_account(app.account);title=f'{app.offer.title} · {app.offer.company}'[:200];pk=app.pk
+        transaction.on_commit(lambda:empujar('job_application_ready','Postulación lista: falta tu visto bueno',title,
+                                             f'/postulaciones/{pk}',f'0ff1ce-job_application_ready',member=member,app='empleo'))
     return app.state
 
 

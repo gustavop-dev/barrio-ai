@@ -71,7 +71,7 @@ def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answe
     except IntegrityError:return None
     audit(None,'team.question_asked',item.id,agent=agent,key=key)
     from .notificaciones import avisar
-    avisar('question',f'{agent_label(agent)} te pregunta',question[:200],member=member)  # hers
+    avisar('question',f'{agent_label(agent)} te pregunta',question[:200],member=member,app='empleo' if agent in EMPLEO_AGENTS else None)  # hers
     return item
 
 
@@ -128,6 +128,15 @@ def ask_profile(proposal):
         for missing in row.get('missing',[]):
             ask('perfil',missing['question'],f'{row["title"]}: {missing["purpose"]}',missing['key'],
                 origin=f'perfil:{proposal.id}',suggested_public=True,member=miembros.member_for(proposal.owner))
+
+# Agents of the employment PWA (02). With that PWA on, their questions live there and the office does not list them.
+EMPLEO_AGENTS=('postulaciones',)
+
+def for_app(qs,app):
+    """The questions of one PWA: 02 answers the employment agents', the office everyone else's. Without 02, all of them."""
+    from . import push
+    if not push.split():return qs
+    return qs.filter(agent__in=EMPLEO_AGENTS) if app=='empleo' else qs.exclude(agent__in=EMPLEO_AGENTS)
 
 def agent_label(agent):
     return {'director_editorial':'Director editorial','posicionamiento':'Posicionamiento','perfil':'Perfil',

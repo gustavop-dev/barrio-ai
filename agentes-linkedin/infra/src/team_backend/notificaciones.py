@@ -34,9 +34,13 @@ INBOX_KINDS={
     'question':('cuando_puedas',True,'Pregunta nueva del equipo'),
     'profile_task':('cuando_puedas',True,'Tarea de perfil nueva'),
 }
+# Kinds of the employment PWA (02): pushed to its devices, opening its screens, when that PWA is on (push.split).
+EMPLEO_KINDS=('job_application_sent','job_application_ready')
+EMPLEO_URLS={'question':'/preguntas','job_application_sent':'/postulaciones','job_application_ready':'/postulaciones'}
 # Notificaciones kinds: (calendar layer, push by default, label in Ajustes).
 FEED_KINDS={
     'job_application_sent':('tuyo',True,'Postulación enviada'),
+    'job_application_ready':('tuyo',True,'Postulación lista para tu visto bueno'),
     'profile_reviewed':('tuyo',False,'Revisión de perfil sin cambios'),
     'referents_review':('conversaciones',True,'Revisión mensual y experimentos de referentes'),
     'capture_scheduled':('publicaciones',True,'Fecha de una idea tuya'),
@@ -104,12 +108,14 @@ def _ref(ref,member):
     if not ref:return None
     return ref[:160] if miembros.is_first(member) or str(member.pk) in ref else f'{ref[:120]}@{member.pk}'
 
-def avisar(kind,title,detail='',link='',ref=None,*,member):
+def avisar(kind,title,detail='',link='',ref=None,*,member,app=None):
     """Record (Notificaciones) and push an event according to the table, for `member` (a Member, or ORGANIZACION for the
-    whole organization; None only without members). Never breaks the work that calls it."""
-    from . import miembros
+    whole organization; None only without members). Never breaks the work that calls it. With the employment PWA on,
+    `app='empleo'` (or an employment kind) pushes to 02's devices and opens 02's own screens."""
+    from . import miembros,push
     from .alerts import notify
     try:
+        app='empleo' if push.split() and (app=='empleo' or kind in EMPLEO_KINDS) else 'oficina'
         recipients=_recipients(member)
         if recipients is None:
             logger.warning('notice_without_member kind=%s',kind);return None
@@ -126,7 +132,8 @@ def avisar(kind,title,detail='',link='',ref=None,*,member):
             if target is not None and not (target.active and target.user.is_active):continue  # recorded; no push
             user=target.user if target is not None else None
             if push_enabled(kind,user):
-                notify(title[:120],detail[:200] or title[:200],url='/tu-turno' if kind in INBOX_KINDS else (link or '/notificaciones'),tag=f'0ff1ce-{kind}',
+                url=(link or EMPLEO_URLS.get(kind,'/')) if app=='empleo' else '/tu-turno' if kind in INBOX_KINDS else (link or '/notificaciones')
+                notify(title[:120],detail[:200] or title[:200],url=url,tag=f'0ff1ce-{kind}',app=app,
                        urgent=INBOX_KINDS.get(kind,('',))[0]=='urgente' or kind in URGENT_FEED_KINDS,
                        users=None if user is None else [user],webhook=miembros.is_first(target))
         return created
@@ -134,11 +141,12 @@ def avisar(kind,title,detail='',link='',ref=None,*,member):
         logger.warning('notice_failed kind=%s',kind,exc_info=True)
         return None
 
-def empujar(kind,title,detail,url,tag,*,member):
+def empujar(kind,title,detail,url,tag,*,member,app=None):
     """Push only (the row was recorded by its own transaction, like the referents' notices): to `member`'s devices with
     her switches, as avisar does. Returns whether anything was sent."""
-    from . import miembros
+    from . import miembros,push
     from .alerts import notify
+    app='empleo' if push.split() and (app=='empleo' or kind in EMPLEO_KINDS) else 'oficina'
     recipients=_recipients(member)
     if recipients is None:
         logger.warning('push_without_member kind=%s',kind);return False
@@ -147,7 +155,7 @@ def empujar(kind,title,detail,url,tag,*,member):
         if target is not None and not (target.active and target.user.is_active):continue
         user=target.user if target is not None else None
         if push_enabled(kind,user):
-            sent=notify(title,detail,url=url,tag=tag,users=None if user is None else [user],webhook=miembros.is_first(target)) or sent
+            sent=notify(title,detail,url=url,tag=tag,users=None if user is None else [user],webhook=miembros.is_first(target),app=app) or sent
     return sent
 
 def de_cuenta(account):

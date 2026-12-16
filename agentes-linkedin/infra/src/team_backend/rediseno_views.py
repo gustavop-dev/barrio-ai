@@ -331,7 +331,7 @@ class TuTurno(APIView):
         now=timezone.now();warnings=alerts(now,member)
         from .orquestacion import attention_cards
         warnings+=attention_cards(request.user,_card)
-        open_questions=list(alcance.de(TeamQuestion.objects.filter(state='open'),member).order_by('deadline','created_at'))
+        open_questions=list(preguntas.for_app(alcance.de(TeamQuestion.objects.filter(state='open'),member),'oficina').order_by('deadline','created_at'))
         pending=[q for q in open_questions if preguntas.is_pending(q,now)]
         later_q=[q for q in open_questions if not preguntas.is_pending(q,now)]
         from . import conversaciones
@@ -497,7 +497,9 @@ class Questions(ListAPIView):
     def get_queryset(self):
         require(self.request.user,'operate_linkedin')
         # Her questions (organizaciones, phase 4): the ones the team asked her, never another member's.
-        qs=alcance.de(TeamQuestion.objects.all(),alcance.miembro(self.request));state=self.request.query_params.get('state')
+        from . import push
+        qs=preguntas.for_app(alcance.de(TeamQuestion.objects.all(),alcance.miembro(self.request)),push.app_of(self.request))
+        state=self.request.query_params.get('state')
         return qs.filter(state=state) if state else qs
 
 def _question_action(func):
@@ -746,7 +748,7 @@ class Calendar(APIView):
         for day,people in expected.items():
             add(day,'red','invite_expected',f'{len(people)} invitaciones previstas',important=False,estimate=True,people=people,ref='expected')
         # Tuyo: question deadlines, opportunity next actions, LinkedIn expiry, what Gustavo resolved
-        for q in alcance.de(TeamQuestion.objects.all(),member).filter(state='open',deadline__gte=lo,deadline__lt=hi):
+        for q in preguntas.for_app(alcance.de(TeamQuestion.objects.all(),member),'oficina').filter(state='open',deadline__gte=lo,deadline__lt=hi):
             add(local_day(q.deadline),'tuyo','deadline',f'Responde: {q.question}',at=q.deadline,link='/tu-turno',ref=str(q.id),agent=q.agent)
         for o in opportunities.select_related('contact').filter(next_action_at__gte=lo,next_action_at__lt=hi).exclude(stage__in=oportunidades.CLOSED):
             name=o.contact.display_name if o.contact else o.person_name
