@@ -42,7 +42,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(Stop):politica.check((FIXTURES/'account.html').read_text())
         # A human check is not a wall: it is reported, and only the member passes it (assisted run).
         self.assertFalse(politica.check('<h1>Apply</h1>'))
-        for html in ('<h1>CAPTCHA</h1>','<iframe title="reCAPTCHA" src="https://www.recaptcha.net/recaptcha/enterprise/anchor"></iframe>',
+        for html in ('<h1>CAPTCHA</h1>','<script src="https://www.recaptcha.net/recaptcha/enterprise.js?render=x"></script>','<iframe title="reCAPTCHA" src="https://www.recaptcha.net/recaptcha/enterprise/anchor"></iframe>',
                      '<iframe src="https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f"></iframe>'):
             self.assertTrue(politica.check(html),html)
     def test_only_the_human_checks_hosts_are_reached_in_an_assisted_run(self):

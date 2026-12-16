@@ -19,7 +19,10 @@ def check(html):
     """Stops on a wall; returns whether the page carries a human check."""
     tree=Tree();tree.feed(html);captcha=False
     for node in tree.root.walk():
-        if node.tag in ('script','style'):continue
+        if node.tag in ('script','style'):
+            # OBSERVED 2026-12-15 (Greenhouse): reCAPTCHA Enterprise is a script, with no frame until it runs.
+            captcha=captcha or node.tag=='script' and bool(CAPTCHA.search(node.attrs.get('src','')))
+            continue
         if node.attrs.get('type')=='password':raise Stop('La página pide iniciar sesión o crear una cuenta.')
         visible=node.text() if node.tag in ('label','legend','h1','h2','h3','button','p','iframe') else ''
         value=' '.join([visible,node.attrs.get('aria-label',''),node.attrs.get('title',''),node.attrs.get('src','')])
