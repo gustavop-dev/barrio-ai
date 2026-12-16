@@ -220,6 +220,20 @@ def platform(url):
     return next((name for name, hosts in PLATFORMS if any(host == h or host.endswith('.' + h) for h in hosts)), '')
 
 
+def vetoed(company, apply_url=''):
+    """OFERTAS_VETADAS='empresa inventada,sitio.example': employers and application sites the member does not want. An
+    entry with a dot is a site (the host of the external link, or a subdomain of it); any other is part of the
+    employer's name. Such an offer is no_apta (`vetada`) and nobody reads it further."""
+    host = (urlsplit(apply_url or '').hostname or '').lower()
+    name = ' '.join((company or '').lower().split())
+    for entry in filter(None, (' '.join(x.lower().split()) for x in os.environ.get('OFERTAS_VETADAS', '').split(','))):
+        if '.' in entry and (host == entry or host.endswith('.' + entry)):
+            return True
+        if '.' not in entry and entry in name:
+            return True
+    return False
+
+
 def screen(title, description, location='', workplace='', salary='', employment=''):
     """(eligibility, reasons, language) of an offer, by fixed rules. Not remote, not in English, or paying under the
     member's floor at the top of its range: no_apta. A rule against and none for: no_apta. One for and none against:
@@ -304,7 +318,9 @@ def _store_detail(offer, job):
     offer.eligibility, offer.reasons, offer.language = screen(offer.title, offer.description, offer.location, offer.workplace, offer.salary,
                                                              job.get('employment') or '')
     offer.rule = RULE
-    reviewed = review(offer)
+    if vetoed(offer.company, offer.apply_url):
+        offer.eligibility, offer.reasons = JobOffer.Eligibility.UNFIT, ['vetada']
+    reviewed = None if offer.reasons == ['vetada'] else review(offer)
     if reviewed:
         offer.eligibility, offer.reasons, offer.rule = reviewed[0], reviewed[1], RULE + '+revisor'
     offer.detail_read_at = timezone.now()
@@ -376,7 +392,7 @@ def daily_due(account, now=None):
 
 
 SLACK_ROWS = 10
-REASONS = {**REVIEW_REASONS, 'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
+REASONS = {**REVIEW_REASONS, 'vetada': 'empresa o sitio que descartaste', 'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
            'solo_residentes': 'pide residir en un país', 'permiso_de_trabajo': 'pide permiso de trabajo',
            'sin_patrocinio': 'no patrocina visa', 'autorizacion_de_seguridad': 'pide autorización de seguridad',
            'sin_senal': 'no dice quién puede postular', 'remoto_sin_confirmar': 'no confirma que sea remota',

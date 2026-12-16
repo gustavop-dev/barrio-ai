@@ -33,6 +33,16 @@ class ScreenTests(SimpleTestCase):
     def test_anywhere_is_fit(self):
         self.assertEqual(ofertas.screen('Engineer', ANYWHERE, 'United States', 'remote'), ('apta', ['cualquier_pais'], 'en'))
 
+    def test_vetoed_employers_and_sites(self):
+        with patch.dict(os.environ, {'OFERTAS_VETADAS': ' Empresa  Inventada , sitio.example'}):
+            self.assertTrue(ofertas.vetoed('EMPRESA inventada S.A.S.'))
+            self.assertTrue(ofertas.vetoed('Otra', 'https://postula.sitio.example/r/1'))
+            self.assertTrue(ofertas.vetoed('Otra', 'https://sitio.example/r/1'))
+            self.assertFalse(ofertas.vetoed('Otra', 'https://nositio.example/r/1'))
+            self.assertFalse(ofertas.vetoed('Otra empresa'))
+        with patch.dict(os.environ, {'OFERTAS_VETADAS': ''}):
+            self.assertFalse(ofertas.vetoed('Empresa inventada', 'https://sitio.example/r/1'))
+
     def test_work_authorization_is_unfit(self):
         eligibility, reasons, _ = ofertas.screen('Engineer', US_ONLY, 'United States', 'remote')
         self.assertEqual((eligibility, reasons), ('no_apta', ['permiso_de_trabajo', 'sin_patrocinio']))
@@ -218,6 +228,13 @@ class RunTests(TestCase):
         self.assertEqual(by_id['103'].rule, ofertas.RULE)
         self.search.refresh_from_db()
         self.assertEqual(self.search.last_found, 3)
+
+    def test_a_round_rules_out_a_vetoed_site_whatever_the_offer_says(self):
+        with patch.dict(os.environ, {'OFERTAS_VETADAS': 'greenhouse.io'}):
+            ofertas.run(self.account)
+        offer = JobOffer.objects.get(external_id='103')
+        self.assertEqual((offer.eligibility, offer.reasons), ('no_apta', ['vetada']))
+        self.assertEqual(JobOffer.objects.get(external_id='101').eligibility, 'apta')
 
     def test_a_second_round_reads_no_offer_twice(self):
         ofertas.run(self.account)

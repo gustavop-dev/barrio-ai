@@ -47,6 +47,7 @@ const motivos: Record<string, string> = {
   no_patrocina_y_lo_exige: 'Exige un permiso que no patrocina',
   pide_autorizacion_de_seguridad: 'Pide autorización de seguridad',
   pide_presencia: 'Pide ir a una oficina o viajar con frecuencia',
+  vetada: 'Empresa o sitio que descartaste',
   abierta_a_latinoamerica: 'Abierta a Latinoamérica',
   abierta_a_cualquier_pais: 'Abierta a cualquier país',
   contrata_contratistas_fuera: 'Contrata contratistas fuera del país',
