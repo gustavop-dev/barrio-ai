@@ -290,7 +290,7 @@ class PushSubscriptions(APIView):
     def post(self,request):
         human_session(request);data=valid(SubscriptionInput,request)
         subscription,created=PushSubscription.objects.update_or_create(endpoint=data['endpoint'],defaults={
-            'user':request.user,'p256dh':data['keys']['p256dh'],'auth':data['keys']['auth'],'failures':0,
+            'user':request.user,'p256dh':data['keys']['p256dh'],'auth':data['keys']['auth'],'failures':0,'app':push.app_of(request),
             'user_agent':request.META.get('HTTP_USER_AGENT','')[:300]})
         return Response({'id':subscription.id},status=201 if created else 200)
 

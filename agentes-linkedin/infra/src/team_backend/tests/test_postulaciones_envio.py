@@ -42,6 +42,17 @@ class ApplicationProtocolTests(SimpleTestCase):
                      '<dl><dt>Mobile phone number</dt><dd>5550199</dd><dt>Question</dt><dd>Yes</dd></dl>'):
             self.assertFalse(postulaciones._review_matches(html,bank))
 
+    def test_the_confirmed_telephone_answers_the_country_list_and_the_national_number(self):
+        options=['Chile (+56)','Colombia (+57)','Ecuador (+593)','País 5 (+5)']
+        self.assertEqual(postulaciones._split_phone('+57 315 555 0199',options),('3155550199','Colombia (+57)'))
+        self.assertEqual(postulaciones._split_phone('+5 315 555 0199',options),('3155550199','País 5 (+5)'))
+        # No prefix, an unknown code, or two options for the same code: the telephone stays whole and the list is asked.
+        for phone,choices in (('3155550199',options),('+58 315 555 0199',options),('+57 315 555 0199',options+['Otra (+57)'])):
+            self.assertEqual(postulaciones._split_phone(phone,choices),(phone,None))
+        from team_backend.formularios_empleo import Question
+        self.assertTrue(postulaciones._country_code(Question('c','Código del país*','select',options=options)))
+        self.assertFalse(postulaciones._country_code(Question('c','Country','text')))
+
     def test_default_off_even_with_preparation_enabled(self):
         with patch.dict(os.environ,{'POSTULACIONES_ENABLED':'true','POSTULACIONES_ENVIO_ENABLED':'false'}):
             self.assertFalse(postulaciones.sending_enabled())

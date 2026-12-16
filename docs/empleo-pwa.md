@@ -144,3 +144,13 @@ Esta app está preparada para **un origen propio**, por ejemplo `empleo.example.
 5. **Verificación antes de habilitarlo:** acordar los campos provisionales, probar con el backend de la otra rama, comprobar aislamiento entre miembros, sesiones/CSRF, cargas/descargas, decisiones, procesamiento de audio y push real. Revisar 360 px y escritorio en claro/oscuro, instalación Android/iOS, navegación desde notificaciones y actualización/offline en dispositivos reales. Añadir la imagen al pipeline y el servicio al despliegue únicamente cuando se autorice ese trabajo.
 
 No se han tocado producción, `deploy/`, la configuración de oficina ni su imagen. No se implementan búsqueda de ofertas, envío a empleadores, transcripción ni generación de recordatorios: pertenecen al backend. La API real en desarrollo y los flujos de dispositivo todavía requieren validación conjunta. La navegación visual con Chromium no pudo ejecutarse en este entorno por `setsockopt: Operation not permitted`.
+
+## Preguntas y avisos: cada PWA los suyos
+
+Con `EMPLEO_DOMAIN` puesto, el servidor separa lo de empleo de lo de la oficina:
+
+- Cada instalación con notificaciones queda marcada con la PWA desde la que se activó (por el dominio de la petición). Los avisos de empleo (pregunta de una postulación, postulación lista para el visto bueno, postulación enviada) llegan solo a los dispositivos de 02 y abren sus pantallas (`/preguntas`, `/postulaciones/<id>`). Los demás llegan solo a la oficina y a la app nativa.
+- `GET /api/v1/preguntas` responde en 02 solo las preguntas de las postulaciones, y en la oficina (Tu turno, calendario) todas menos esas.
+- Sin `EMPLEO_DOMAIN` nada se separa: las preguntas de empleo siguen en la oficina.
+
+Una instalación de 02 hecha antes de este cambio se corrige sola la próxima vez que se abre la app con la sesión iniciada.

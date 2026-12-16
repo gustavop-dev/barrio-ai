@@ -996,6 +996,8 @@ class PushSubscription(models.Model):
     p256dh=models.CharField(max_length=200)
     auth=models.CharField(max_length=100)
     user_agent=models.CharField(max_length=300,blank=True)
+    # Which PWA installed it: 'oficina' or 'empleo' (02). Each one only gets its own notices (push.app_of).
+    app=models.CharField(max_length=12,default='oficina',db_index=True)
     created_at=models.DateTimeField(default=timezone.now)
     last_success_at=models.DateTimeField(null=True,blank=True)
     failures=models.PositiveIntegerField(default=0)
