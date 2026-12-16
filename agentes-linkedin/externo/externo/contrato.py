@@ -13,7 +13,7 @@ from team_backend.formularios_empleo import FormPage, Question, read_form
 
 ATS={'boards.greenhouse.io':'greenhouse','job-boards.greenhouse.io':'greenhouse',
      'jobs.lever.co':'lever','jobs.ashbyhq.com':'ashby'}
-STATES={'enviada','lista_para_enviar','preguntas','detenida'}
+STATES={'enviada','lista_para_enviar','preguntas','detenida','verificacion'}
 
 class Stop(ValueError):pass
 
@@ -55,6 +55,9 @@ class Result:
     attempted:bool=False
     review:str=''
     engine:str=''
+    captcha:bool=False  # the page carries a human check: only the member sends it, in the remote view
+    busy:bool=False     # another member's verification holds the one browser: nothing ran, ask again later
+    seconds_left:int=0  # of a verification in course
     def payload(self):return asdict(self)
 
 
@@ -69,6 +72,10 @@ class Request:
             if not isinstance(domain,str) or host('https://'+domain,local)!=domain:raise Stop('Dominio inválido.')
         if type(data.get('approved')) is not bool:raise Stop('Falta la decisión de aprobación.')
         self.approved=data['approved'];self.review=data.get('review','')
+        # Assisted: the form is filled and left open on a screen of its own for the member to pass the site's human
+        # check and send. Only for an approved application.
+        self.assisted=data.get('assisted',False);self.screen='';self.hold=None
+        if type(self.assisted) is not bool or self.assisted and not self.approved:raise Stop('Verificación asistida sin aprobación.')
         self.expires_at=None
         if data.get('expires_at'):
             try:self.expires_at=datetime.fromisoformat(data['expires_at'])
