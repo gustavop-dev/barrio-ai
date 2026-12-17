@@ -351,7 +351,13 @@ def run(account, connector=None, now=None):
     read = []
     try:
         for search in JobSearch.objects.filter(account=account, active=True).order_by('created_at'):  # the first added, first
-            _read(account, 'search')
+            try:
+                _read(account, 'search')
+            except ReadCapReached as exc:
+                # OBSERVED 2026-12-17: a second round on the same day ran out of searches and read no offer at all.
+                # The searches left wait for tomorrow; what is already found is still read.
+                result.update(estado='tope', error=str(exc))
+                break
             cards = connector.search_jobs(search.keywords, location=search.location_id or None)
             found = _store_cards(account, search, cards)
             JobSearch.objects.filter(pk=search.pk).update(last_run_at=now or timezone.now(), last_found=len(cards))

@@ -301,6 +301,13 @@ class RunTests(TestCase):
         self.assertEqual((result['estado'], result['busquedas']), ('tope', 0))
         self.assertNotIn('job_search_calls', self.fake.state)
 
+    def test_out_of_searches_the_offers_already_found_are_still_read(self):
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'detail=0'}):
+            ofertas.run(self.account)
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=1,detail=40'}):
+            result = ofertas.run(self.account)
+        self.assertEqual((result['estado'], result['busquedas'], result['leidas']), ('tope', 0, 3))
+
     def test_reads_are_counted_apart_from_the_network(self):
         ofertas.run(self.account)
         self.assertEqual(ofertas.reads_today(self.account, 'search'), 1)
