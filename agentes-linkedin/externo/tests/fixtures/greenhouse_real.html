@@ -1,0 +1,89 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Synthetic board</title>
+<!-- Synthetic page shaped like the real Greenhouse job board observed on 2026-12-15/16: react-select lists with their
+     helper inputs, intl-tel-input, a file field that uploads on choice, reCAPTCHA Enterprise as a script, and a send by
+     fetch. Every name, question and option here is invented. -->
+<style>.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.iti__hide{display:none}
+.select__menu{border:1px solid #999;max-height:200px;overflow:auto}.select__option{padding:4px;cursor:pointer}</style>
+<script src="/recaptcha/enterprise.js?render=synthetic"></script></head><body>
+<h1>Apply for Synthetic Engineer</h1>
+<form id="application-form">
+<div class="field-wrapper"><label id="first_name-label" for="first_name" class="label">First Name<span aria-hidden="true">*</span></label>
+<input id="first_name" class="input" aria-label="First Name" aria-required="true" type="text" maxlength="255"></div>
+<fieldset><legend>Phone</legend>
+<div class="select__container"><label id="country-label" for="country" class="label select__label">Country</label>
+<div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select...</div>
+<div class="select__input-container"><input class="select__input" id="country" type="text" role="combobox" aria-labelledby="country-label" aria-required="false" data-count="150" data-word="Country"></div></div></div></div></div>
+<div class="phone-input__phone"><label id="phone-label" for="phone" class="label">Phone</label><div class="iti">
+<div class="iti__dropdown-content iti__hide" role="dialog"><input id="iti-0__search-input" type="search" class="iti__search-input" role="combobox" aria-label="Search"></div>
+<input id="phone" class="input" type="tel" aria-label="Phone"></div></div></fieldset>
+<div role="group" aria-labelledby="upload-label-resume" aria-required="true" class="file-upload">
+<div id="upload-label-resume" class="label upload-label">Resume/CV<span class="required">*</span></div>
+<div class="file-upload__wrapper"><button type="button" class="btn">Attach</button><label class="visually-hidden" for="resume">Attach</label>
+<input id="resume" class="visually-hidden" type="file" accept=".pdf,.doc,.docx"><button type="button" class="btn">Enter manually</button></div></div>
+<div class="select__container"><label id="school--0-label" for="school--0" class="label select__label">School</label>
+<div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select...</div>
+<div class="select__input-container"><input class="select__input" id="school--0" type="text" role="combobox" aria-labelledby="school--0-label" aria-required="false" data-count="150" data-word="School"></div></div></div></div></div>
+<div class="select__container"><label id="question_1-label" for="question_1" class="label select__label">English level<span aria-hidden="true">*</span></label>
+<div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select...</div>
+<div class="select__input-container"><input class="select__input" id="question_1" type="text" role="combobox" aria-labelledby="question_1-label" aria-required="true" data-options='["B1","B2","C1"]'></div></div></div>
+<input required tabindex="-1" aria-hidden="true" class="requiredInput" value=""></div></div>
+<div class="select__container"><label id="question_2[]-label" for="question_2[]" class="label select__label">Please indicate your nationality:<span aria-hidden="true">*</span></label>
+<div class="select-shell"><div class="select__control"><div class="select__value-container"><div class="select__placeholder">Select...</div>
+<div class="select__input-container"><input class="select__input" id="question_2[]" type="text" role="combobox" aria-labelledby="question_2[]-label" aria-required="true" data-count="150" data-word="Nationality" data-multi="1"></div></div></div>
+<input required tabindex="-1" aria-hidden="true" class="requiredInput" value=""></div></div>
+<div class="field-wrapper"><label id="question_3-label" for="question_3" class="label">Why this role?<span aria-hidden="true">*</span></label>
+<textarea id="question_3" class="input" aria-label="Why this role?" aria-required="true" rows="4"></textarea></div>
+<div class="field-wrapper"><input id="question_4" type="checkbox"><label for="question_4">I agree to the synthetic notice<span aria-hidden="true">*</span></label></div>
+<p id="error" role="alert"></p>
+<button type="submit" class="btn btn--rectangle" aria-disabled="false">Submit application</button>
+</form>
+<script>
+(function(){
+  const form=document.getElementById('application-form');
+  const list=i=>i.dataset.options?JSON.parse(i.dataset.options):Array.from({length:+i.dataset.count},(_,n)=>i.dataset.word+' '+(n+1));
+  const close=()=>document.querySelectorAll('.select__menu').forEach(m=>m.remove());
+  function open(input){
+    close();const shell=input.closest('.select-shell');
+    const chosen=[...shell.querySelectorAll('.select__multi-value__label')].map(e=>e.textContent);
+    const menu=document.createElement('div');menu.className='select__menu';
+    const box=document.createElement('div');box.setAttribute('role','listbox');box.id='react-select-'+input.id+'-listbox';menu.appendChild(box);
+    list(input).filter(o=>o.toLowerCase().includes(input.value.toLowerCase())&&!chosen.includes(o)).forEach((o,n)=>{
+      const d=document.createElement('div');d.className='select__option';d.setAttribute('role','option');d.id='react-select-'+input.id+'-option-'+n;d.textContent=o;
+      d.addEventListener('click',()=>choose(input,o));box.appendChild(d)});
+    shell.appendChild(menu);input.setAttribute('aria-expanded','true');
+  }
+  function choose(input,value){
+    const shell=input.closest('.select-shell'),holder=shell.querySelector('.select__value-container');
+    shell.querySelectorAll('.select__placeholder,.select__single-value').forEach(e=>e.remove());
+    const shown=document.createElement('div');
+    if(input.dataset.multi){const chip=document.createElement('div');chip.className='select__multi-value';shown.className='select__multi-value__label';chip.appendChild(shown);holder.prepend(chip)}
+    else{shown.className='select__single-value';holder.prepend(shown)}
+    shown.textContent=value;const twin=shell.querySelector('.requiredInput');if(twin)twin.value=value;
+    input.dataset.value=value;input.value='';input.setAttribute('aria-expanded','false');close();
+  }
+  form.querySelectorAll('input.select__input').forEach(input=>{
+    input.addEventListener('click',()=>open(input));input.addEventListener('input',()=>open(input));
+    input.addEventListener('keydown',e=>{if(e.key==='Escape'){input.value='';close()}});
+  });
+  // intl-tel-input rewrites the number as it is typed.
+  document.getElementById('phone').addEventListener('input',e=>{const d=e.target.value.replace(/\s+/g,'');e.target.value=d.length>3?d.slice(0,3)+' '+d.slice(3):d});
+  // The file leaves for the upload bucket the moment it is chosen, and its input is replaced by the file's name.
+  document.getElementById('resume').addEventListener('change',async e=>{
+    const file=e.target.files[0],data=new FormData();data.append('file',file);
+    const response=await fetch('/s3',{method:'POST',body:data});if(!response.ok)return;
+    form.dataset.resume=file.name;
+    form.querySelector('.file-upload__wrapper').innerHTML='<div class="file-upload__filename"><p class="body">'+file.name+'</p><button type="button" aria-label="Remove file">x</button></div>';
+  });
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();
+    const twins=[...form.querySelectorAll('.requiredInput')].every(t=>t.value);
+    if(!twins||!form.dataset.resume||!document.getElementById('question_4').checked||!document.getElementById('first_name').value){document.getElementById('error').textContent='Complete the required fields';return}
+    const data=new FormData();
+    data.append('first_name',document.getElementById('first_name').value);data.append('phone',document.getElementById('phone').value);
+    data.append('resume',form.dataset.resume);data.append('question_3',document.getElementById('question_3').value);
+    form.querySelectorAll('input.select__input').forEach(i=>data.append(i.id,i.dataset.value||''));
+    const response=await fetch('/submitted',{method:'POST',body:data});
+    if(response.ok)document.body.innerHTML='<main><h1>Thank you for applying.</h1><p>Your application has been received.</p></main>';
+  });
+})();
+</script></body></html>

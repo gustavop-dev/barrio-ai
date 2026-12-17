@@ -1,6 +1,7 @@
 """ASSUMED public ATS contracts. Every selector and success string needs observation before rollout."""
 from dataclasses import dataclass
 from urllib.parse import urlsplit
+from . import greenhouse
 from .contrato import ATS
 
 @dataclass(frozen=True)
@@ -26,10 +27,14 @@ def choose(url):return ADAPTERS.get(ATS.get(urlsplit(url).hostname,''))
 async def run(session,adapter):
     session.result.engine=adapter.name
     if await session.page.locator(adapter.form).count()!=1:return False
-    session.selector=adapter.form
+    session.selector=adapter.form;confirmation=adapter.confirmation
+    if adapter.name=='greenhouse' and await greenhouse.Greenhouse.matches(session):
+        # The real board: its lists, file field and telephone are not native controls (greenhouse.py).
+        session.dialect=greenhouse.Greenhouse();confirmation=session.dialect.confirmation
+        await session.dialect.prepare(session)
     await session.fill()
     if session.result.state=='preguntas':return True
     # Stable public adapters handle one page only; a multi-step page belongs to the generic engine.
     if await session.page.locator(adapter.form).locator(adapter.submit).count()!=1:return False
-    await session.ready(adapter.submit,adapter.confirmation)
+    await session.ready(adapter.submit,confirmation)
     return True

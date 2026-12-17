@@ -236,4 +236,18 @@ Mientras una verificación está abierta el servicio no corre nada más (`busy`)
 
 Acceso a la vista: Caddy (sitio 02) pregunta a `GET /api/v1/empleo/pantalla/permitir` con la sesión del miembro; solo pasa si una postulación suya tiene la vista abierta, y la respuesta trae la clave por postulación (`X-Pantalla-Clave`, HMAC de `EXTERNO_TOKEN`) que el servicio exige en `externo:8792`. El navegador del miembro nunca la tiene. En una corrida asistida el navegador del servicio puede hablar con los dominios de la verificación (recaptcha.net, gstatic.com, google.com/recaptcha, hcaptcha.com, challenges.cloudflare.com) además de los del empleador.
 
-Límites conocidos: solo los adaptadores fijos (Greenhouse, Lever) llegan a la verificación asistida; el motor genérico no. El texto de confirmación de cada plataforma sigue siendo supuesto hasta observar un envío real. Un sitio puede puntuar bajo a un navegador automatizado aunque la verificación la pase una persona.
+Límites conocidos: solo los adaptadores fijos (Greenhouse, Lever) llegan a la verificación asistida; el motor genérico no. De los dos, solo el de Greenhouse está observado contra su formulario real (abajo); el de Lever sigue supuesto. El texto de confirmación de cada plataforma sigue siendo supuesto hasta observar un envío real. Un sitio puede puntuar bajo a un navegador automatizado aunque la verificación la pase una persona.
+
+## Greenhouse: el tablero real
+
+Observado el 15 y 16/12/2026 en un formulario público, solo lectura (`externo/greenhouse.py`):
+
+- Las listas son un componente propio (react-select): sus opciones solo existen con el menú abierto. El adaptador abre cada lista una vez, lee sus opciones y la cierra; para responder hace clic en la opción exacta. Una lista de 100 opciones o más (nacionalidades, países; colegios y disciplinas llegan en páginas de 100) se pregunta como texto y se elige escribiendo la opción exacta; si es opcional, se deja vacía.
+- Junto a cada lista obligatoria hay un campo auxiliar oculto sin etiqueta, y el teléfono trae su buscador de países: se ignoran.
+- El currículum se sube en el momento de elegir el archivo (al depósito de Greenhouse en Amazon). Por eso solo se adjunta en la corrida asistida de una postulación aprobada, nunca al preparar.
+- El tablero usa varios dominios del propio Greenhouse (textos, listas y la firma de la subida). Se le permite leer de ellos; escribir, solo cuando el miembro envía.
+- La página tarda unos segundos en responder tras cargar: el adaptador espera a que la primera lista abra.
+- Todos los formularios llevan reCAPTCHA Enterprise: el envío siempre lo hace el miembro en la vista remota.
+- El texto de confirmación tras enviar sigue supuesto: al observar no se envió nada.
+
+Simulación del agente (`externo/tests/test_greenhouse.py`): una página sintética con esos mismos comportamientos (listas que solo muestran opciones abiertas, campos auxiliares, teléfono que reescribe el número, archivo que se sube al elegirlo, verificación como script, envío por fetch) y un Chromium real. Cubre: preguntar lo que falta con las opciones reales, preparar sin subir ni enviar, detenerse si la respuesta no está entre las opciones, no subir el currículum sin el miembro o si el formulario cambió tras la aprobación, y la corrida asistida completa con el clic del miembro.
