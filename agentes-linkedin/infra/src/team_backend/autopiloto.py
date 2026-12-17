@@ -699,7 +699,8 @@ def _buyer_drafts(user,account,now):
     same job with kind «respuesta» and her reply's `number`; the rests that end and the referrals, without a paid call."""
     from . import mensajes_comprador, respuesta_comprador, secuencia_comprador
     from knowledge import presupuesto
-    if not mensajes_comprador.active() or account.provider not in ('fake','directo'):return 0
+    # The soft first message (BUYER_SOFT_FIRST_MESSAGE_ENABLED) needs only its switch and the lead, not phase 3.
+    if not (mensajes_comprador.active() or mensajes_comprador.soft_active()) or account.provider not in ('fake','directo'):return 0
     if not operador.within_read_window(now):return 0
     if _pending('prepare_buyer_draft'):return 0
     decided,item=mensajes_comprador.step(account,now)

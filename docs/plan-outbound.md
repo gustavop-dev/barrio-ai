@@ -443,6 +443,18 @@ Hecho: 10 comentarios al día (12/11/2026); biblioteca 01–12 y primer mensaje 
      la invitación. El clasificador deja de poner notas con el interruptor encendido. Sin la prueba A/B del curso.
    - Corregido (también apagado): una invitación con nota a una persona que Gustavo confirmó, o con el líder apagado,
      sale sin la nota en vez de quedar bloqueada hasta caducar.
+   - **Primer mensaje suave** (Gustavo, 17/12/2026: empezar suave, con una pregunta casual sobre su industria o un
+     proceso; sin secuencia por ahora). Motivo: 40 compradores aceptaron la invitación y ninguno tenía un hecho que
+     citar, así que encender la fase 3 tal cual los habría dejado sin mensaje (`hecho`). Detrás de
+     `BUYER_SOFT_FIRST_MESSAGE_ENABLED` (apagado por defecto; solo necesita el líder, no la fase 3): a quien aceptó y no
+     tiene nada que citar, a los `BUYER_SOFT_FIRST_MESSAGE_AFTER_DAYS` (2) días el equipo le redacta tres líneas
+     cortas con lo que Barrio ya guarda de su cargo y su empresa (titular, empresa, segmento, bio, verificación web):
+     lo que hace o dónde trabaja, por qué a Gustavo le da curiosidad y una sola pregunta casual sobre su industria o
+     un proceso. Sin propuesta, enlace ni reunión; no dice que la leyó ni que la sigue. Mismas reglas fijas, una
+     reescritura y el líder, que pregunta si la entrada y la pregunta son específicas de esa persona. Como mucho
+     `BUYER_SOFT_FIRST_MESSAGE_WEEKLY` (10) a la semana, los mejores compradores primero; el resto espera sin que
+     quede una decisión. La idea es volver el outbound inbound: que la conversación empiece por su respuesta. La app
+     sigue sin enviar mensajes: Gustavo lo copia y lo envía.
    - El recorrido muestra cada borrador; el embudo separa los del recorrido y las notas (preparados, enviados, parados
      por motivo). Para desplegar: migración 0049 y la clase 09 cargada.
 4. ~~**Secuencia M2 a M4**, con la lectura del inbox y la regla de parada.~~ Hecho en la misma rama
@@ -510,6 +522,7 @@ Apagar cualquiera devuelve el comportamiento de la fase anterior; nada se borra.
 | 1. Recorrido y embudo ([BAR-18](funcionalidades/red.md#bar-18)) | `BUYER_RECORD_ENABLED` (`true`: es el freno de los ganchos) | migración 0048; `NETWORK_BUYER_REGION=us` y `NETWORK_STAGE_CHECK=true` (ya en producción) | — |
 | 2. Calentamiento ([BAR-19](funcionalidades/red.md#bar-19)) | `BUYER_WARMUP_ENABLED` (`false`) | clases 07 y 10 en la base; el autopiloto y el líder comentando (INT-03) | `BUYER_WARMUP_COMMENTS`, `BUYER_WARMUP_MAX_DAYS`, `BUYER_POST_MAX_AGE_HOURS`, `BUYER_POSTS_READ_DAILY_LIMIT`, `BUYER_POSTS_REREAD_HOURS`, `BUYER_NO_POSTS_READS`, `BUYER_REST_AFTER_DAYS`, `BUYER_REST_DAYS`, `BUYER_COMMENT_SHARE` |
 | 3. Primer mensaje y nota ([BAR-20](funcionalidades/red.md#bar-20)) | `BUYER_FIRST_MESSAGE_ENABLED` (`false`) | migración 0049; clase 09; `LEAD_ENABLED=true` | `BUYER_FIRST_MESSAGE_AFTER_DAYS` |
+| 3b. Primer mensaje suave ([BAR-20](funcionalidades/red.md#bar-20), punto G) | `BUYER_SOFT_FIRST_MESSAGE_ENABLED` (`false`) | clase 09; `LEAD_ENABLED=true`. No necesita la fase 3 ni enciende sus notas | `BUYER_SOFT_FIRST_MESSAGE_AFTER_DAYS`, `BUYER_SOFT_FIRST_MESSAGE_WEEKLY` |
 | 4. Secuencia M2–M4 ([BAR-21](funcionalidades/red.md#bar-21)) | `BUYER_SEQUENCE_ENABLED` (`false`) | migración 0050; la fase 3; `INBOX_ENABLED=true` y el inbox leyendo | `BUYER_SEQUENCE_DAYS`, `BUYER_SEQUENCE_REST_AFTER_DAYS`, `BUYER_SEQUENCE_REST_DAYS`, `BUYER_SEQUENCE_INBOX_FRESH_HOURS`, `BUYER_SEQUENCE_MAX_LATE_DAYS` |
 | 5. El que no publica ([BAR-22](funcionalidades/red.md#bar-22)) | `BUYER_NO_POSTS_ROUTE_ENABLED` (`false`) | migración 0051; la fase 2 (y la 3 para la nota y el mensaje) | `BUYER_BRIDGE_SEARCHES_PER_DAY`, `BUYER_BRIDGE_PROFILES_PER_SEARCH`, `BUYER_BRIDGE_WAIT_DAYS`, `BUYER_SIGNAL_RECENT_DAYS` |
 | 6. Respuesta, reunión y entrega ([BAR-23](funcionalidades/red.md#bar-23)) | `BUYER_REPLY_ENABLED` (`false`) | migración 0052; clases 08, 11 y 12; la fase 4; el webhook en Cal.com | `BUYER_REPLY_MIN`, `BUYER_REPLY_MARGIN`, `CALCOM_BOOKING_URL`, `CALCOM_WEBHOOK_SECRET` |

@@ -43,7 +43,7 @@
           "LI-09-M003-K04",
           "LI-09-M004-K02"
         ],
-        "cuando": "Solo al cerrar el segundo turno de INT-04 (dm_opener), cargadas enteras junto a REPLY_UNITS; el líder las carga en la misma revisión para juzgar ese mensaje. Con BUYER_FIRST_MESSAGE_ENABLED también al redactar el primer mensaje a un comprador que aceptó la invitación (mensajes_comprador, job prepare_buyer_draft, BIB-09-primer-mensaje-comprador), con los hechos reales de su recorrido; el líder las carga al juzgarlo (review_buyer_draft).",
+        "cuando": "Solo al cerrar el segundo turno de INT-04 (dm_opener), cargadas enteras junto a REPLY_UNITS; el líder las carga en la misma revisión para juzgar ese mensaje. Con BUYER_FIRST_MESSAGE_ENABLED también al redactar el primer mensaje a un comprador que aceptó la invitación (mensajes_comprador, job prepare_buyer_draft, BIB-09-primer-mensaje-comprador), con los hechos reales de su recorrido; el líder las carga al juzgarlo (review_buyer_draft) Con BUYER_SOFT_FIRST_MESSAGE_ENABLED (decisión de Gustavo del 17/12/2026: empezar suave) también al redactar el primer mensaje suave a quien aceptó sin ningún hecho que citar: una pregunta casual sobre su industria o un proceso de su empresa, con su cargo y su empresa como único hecho (contexto_profesional), sin secuencia; el líder lo juzga con las mismas preguntas adaptadas a ese contexto.",
         "activacion": "knowledge.clases.METODOLOGIAS_ACTIVAS: abre solo estas siete unidades de la clase 09, con su evaluación y en relaciones_comunidad y lider_jev. CLASES_AGENTES sigue en 01–06 y cualquier otra unidad 07–12 sigue rechazada.",
         "registro_de_lectura": "relaciones/registro-lectura-primer-mensaje.json"
       },

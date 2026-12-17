@@ -472,7 +472,7 @@ Los mensajes los envías **tú**: la máquina solo deja listos los borradores.
 
 - **Cada etapa tiene su interruptor:**
   - `BUYER_WARMUP_ENABLED`
-  - `BUYER_FIRST_MESSAGE_ENABLED`
+  - `BUYER_FIRST_MESSAGE_ENABLED` (o `BUYER_SOFT_FIRST_MESSAGE_ENABLED`, el primer mensaje suave: enciende la misma etapa)
   - `BUYER_SEQUENCE_ENABLED`
   - `BUYER_REPLY_ENABLED`
 - Con los cuatro apagados, el flujo está ⚪. Con alguno apagado, solo su etapa sale con ⚪.

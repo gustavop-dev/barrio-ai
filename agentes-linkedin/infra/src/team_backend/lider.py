@@ -149,7 +149,29 @@ def drafted_message(proposal):
 def dm_questions(source='conversacion'):
     """The six questions about a first message. `conversacion`: RSP-07, the message after a conversation on his post
     (unchanged). `recorrido` (phase 3): the buyer's journey, whose facts are `hechos` (an interaction, a post of hers the
-    team commented, a buying signal); same ids and thresholds (DM_CHECKS)."""
+    team commented, a buying signal); same ids and thresholds (DM_CHECKS). `contexto` (the soft first message,
+    BUYER_SOFT_FIRST_MESSAGE_ENABLED): no interaction, `hechos` is her role and company; the opener and the question
+    must be specific to them."""
+    if source=='contexto':
+        toque=_noul('¿La entrada y la pregunta de `primer_mensaje.texto` son específicas de la industria, el cargo o la empresa de '
+                    'esta persona según `hechos` (su titular, su empresa, su bio o lo que encontró la verificación web), de modo '
+                    'que no servirían igual para cualquier otra persona, y sin afirmar nada de ella que no esté en `hechos`?',
+                    'Nombra lo que hace o dónde trabaja y pregunta por algo propio de ese negocio o de ese cargo',
+                    'Saluda o agradece la conexión, pregunta algo que cualquiera podría recibir («¿cómo va el negocio?», '
+                    '«¿qué retos tienes?»), dice que la leyó o la sigue, o le atribuye algo que no está en `hechos`')
+        puente=_noul('¿`primer_mensaje.texto` dice con honestidad por qué a {nombre} le da curiosidad (construye software para '
+                     'empresas así y quiere entender cómo manejan algo concreto), sin describir sus servicios, sin decir a quién '
+                     'ayuda y sin ofrecer nada?')
+        pregunta=_noul('¿`primer_mensaje.texto` termina con una sola pregunta casual y concreta sobre su industria o un proceso de su '
+                       'empresa, que la persona puede contestar en una o dos líneas sin pensarlo mucho?',
+                       'Pregunta acotada: cómo manejan hoy algo puntual, qué herramienta usan, quién lo lleva',
+                       'Pregunta filosófica o abierta («¿cómo ves…?», «¿qué opinas de…?»), varias preguntas, ninguna, o una que '
+                       'insinúa un problema o una solución')
+        un_tema=_noul('¿`primer_mensaje.texto` trata un solo tema, el de su pregunta, sin enumerar varios problemas, servicios o '
+                      'propuestas?')
+        en_persona=_noul('¿`primer_mensaje.texto` suena a lo que {nombre} le preguntaría en persona, con curiosidad, a alguien de esa '
+                         'industria que acaba de conocer, y no a una plantilla de prospección?')
+        return dict(dm_questions(),dm_toque=toque,dm_puente=puente,dm_pregunta=pregunta,dm_un_tema=un_tema,dm_en_persona=en_persona)
     if source=='recorrido':
         toque=_noul('¿La primera frase de `primer_mensaje.texto` retoma con precisión uno de `hechos` (lo que la persona publicó, '
                     'respondió o comentó, o la señal citada), de modo que no serviría para otra persona?',
@@ -468,6 +490,10 @@ def _review(proposal):
 # the journey's facts) plus «inventa». BIB-09-nota-invitacion: the note with five checks of its own. Each review loads
 # the lead's units and the activated methodology's, whole; a missing unit makes the draft wait (retry), never pass.
 BUYER_MESSAGE_CHECKS=DM_CHECKS+[('inventa','max',0.2,'el primer mensaje atribuye a {nombre} algo que no está en sus hechos')]
+# The soft first message (mensajes_comprador.context_anchor): same ids and thresholds; dm_toque asks whether the opener
+# and the question are specific to her industry, role or company instead of retaking something she said.
+SOFT_MESSAGE_CHECKS=[(qid,bound,threshold,'el primer mensaje no es específico de su industria, su cargo o su empresa' if qid=='dm_toque' else label)
+                     for qid,bound,threshold,label in BUYER_MESSAGE_CHECKS]
 NOTE_CHECKS=[('nota_hecho','min',0.7,'la nota no nombra con precisión un hecho concreto de la persona'),
              ('nota_aceptar','min',0.6,'la nota no busca solo que acepte'),
              ('nota_generica','max',0.2,'la nota serviría para cualquiera'),
@@ -590,10 +616,16 @@ def review_buyer_draft(draft):
     elif draft.kind=='mensaje':
         state['primer_mensaje']={'texto':draft.text,'para':person.get('nombre'),
                                  'momento':ident.render('Aceptó la invitación de {nombre}; él se lo enviaría a mano como primer mensaje privado.')}
-        questions=dm_questions('recorrido')
+        from . import mensajes_comprador
+        soft=mensajes_comprador.is_soft(facts)  # no interaction: her role and company (BUYER_SOFT_FIRST_MESSAGE_ENABLED)
+        if soft:
+            state['primer_mensaje']['momento']=ident.render('Aceptó la invitación de {nombre} y no han hablado todavía; él se lo enviaría '
+                                                            'a mano como primer mensaje privado, una pregunta casual.')
+        questions=dm_questions('contexto' if soft else 'recorrido')
         questions['inventa']=_noul('¿`primer_mensaje.texto` afirma algo de la persona que no está en `hechos`, o atribuye a {nombre} una '
                                    'experiencia, un cliente, un proyecto, una cifra o un resultado que no está en `hechos_publicos_de_{alias}`?')
-        checks=list(BUYER_MESSAGE_CHECKS);units,metodologia,purpose=FIRST_MESSAGE_UNITS,'primer_mensaje','lead-review-message'
+        checks=list(SOFT_MESSAGE_CHECKS if soft else BUYER_MESSAGE_CHECKS)
+        units,metodologia,purpose=FIRST_MESSAGE_UNITS,'primer_mensaje','lead-review-message'
     else:
         state['nota']={'texto':draft.text,'para':person.get('nombre'),
                        'momento':'Nota de la invitación a conectar; su único trabajo es que acepte.'}
@@ -617,9 +649,12 @@ def review_buyer_draft(draft):
         questions['orientacion']=_noul('¿Esta acción es coherente con `orientacion_de_{alias}`, o al menos no la contradice?')
         checks.append(ORIENTATION_CHECK)
     questions,checks=_render(ident,questions),_render(ident,checks)
+    # The soft first message: the course's «toque» (retake what she said) is not its criterion; the owner's decision is.
+    from . import mensajes_comprador
+    own=({'dm_toque'} if draft.kind=='mensaje' and draft.number==1 and mensajes_comprador.is_soft(facts) else set())
     context,grounding=operador.role_context('lider',LEAD_UNITS+[u for u in units if u not in LEAD_UNITS],
-                                            {k:CRITERION_SOURCES[k] for k in questions if k in CRITERION_SOURCES},metodologia=metodologia,
-                                            member=ident.member)
+                                            {k:CRITERION_SOURCES[k] for k in questions if k in CRITERION_SOURCES and k not in own},
+                                            metodologia=metodologia,member=ident.member)
     if grounding['course_missing']:
         return {'decision':'retry','reasons':['Biblioteca no disponible'],'error_at':now.isoformat(),'at':now.isoformat(),**grounding}
     state.update(course_context=context,course_grounding=grounding,

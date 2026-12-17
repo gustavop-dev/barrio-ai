@@ -1045,7 +1045,8 @@ def medir_comprador(ctx):
     from . import calentamiento, lider, mensajes_comprador, respuesta_comprador, secuencia_comprador
     from .models import AuditEvent, BuyerDraft, BuyerJourney, MeetingBooking
     res = Resultado(FLUJOS_POR_ID['comprador'])
-    switches = {'calentamiento': calentamiento.enabled(), 'primero': mensajes_comprador.enabled(),
+    switches = {'calentamiento': calentamiento.enabled(),
+                'primero': mensajes_comprador.enabled() or mensajes_comprador.soft_enabled(),  # the soft message counts
                 'secuencia': secuencia_comprador.enabled(), 'respuesta': respuesta_comprador.enabled()}
     if not any(switches.values()):
         res.apagado = 'BUYER_WARMUP_ENABLED, BUYER_FIRST_MESSAGE_ENABLED, BUYER_SEQUENCE_ENABLED y BUYER_REPLY_ENABLED en false'
@@ -1097,7 +1098,8 @@ def medir_comprador(ctx):
         if switches['calentamiento'] else apagada('Calentamiento', 'BUYER_WARMUP_ENABLED=false'),
         etapa(ctx, 'Primer mensaje', borradores(first, first_jobs), listos(first), entra='preparados',
               cola='listos para que los envíes')
-        if mensajes_comprador.active() else apagada('Primer mensaje', 'BUYER_FIRST_MESSAGE_ENABLED' + lead_off),
+        if mensajes_comprador.active() or mensajes_comprador.soft_active()
+        else apagada('Primer mensaje', 'BUYER_FIRST_MESSAGE_ENABLED' + lead_off),
         etapa(ctx, 'Secuencia (mensajes 2 a 4)', borradores(follow, follow_jobs), listos(follow), entra='preparados',
               cola='listos para que los envíes')
         if secuencia_comprador.active() else apagada('Secuencia (mensajes 2 a 4)', 'BUYER_SEQUENCE_ENABLED' + lead_off),
@@ -1527,7 +1529,8 @@ FLUJOS = (
            ('Secuencia (mensajes 2 a 4)', 'borradores de seguimiento; listos para que los envíes'),
            ('Respuesta a quien respondió', 'borradores de respuesta; listos para que los envíes'),
            ('Reunión', 'compradores que respondieron y reuniones agendadas; reservas sin emparejar')),
-          ('BUYER_WARMUP_ENABLED', 'BUYER_FIRST_MESSAGE_ENABLED', 'BUYER_SEQUENCE_ENABLED', 'BUYER_REPLY_ENABLED', 'LEAD_ENABLED',
+          ('BUYER_WARMUP_ENABLED', 'BUYER_FIRST_MESSAGE_ENABLED', 'BUYER_SOFT_FIRST_MESSAGE_ENABLED', 'BUYER_SEQUENCE_ENABLED',
+           'BUYER_REPLY_ENABLED', 'LEAD_ENABLED',
            'INBOX_ENABLED'), medir_comprador),
     Flujo('inbox', 'Mensajes privados',
           'Lee tu bandeja de LinkedIn y te avisa de las conversaciones que te tocan. El equipo no responde mensajes.',
