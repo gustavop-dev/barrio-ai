@@ -54,6 +54,9 @@ class ScreenTests(SimpleTestCase):
     def test_not_remote_or_not_english_is_unfit(self):
         self.assertEqual(ofertas.screen('Engineer', ANYWHERE, '', 'hybrid')[:2], ('no_apta', ['no_remota', 'cualquier_pais']))
         self.assertEqual(ofertas.screen('Ingeniera', SPANISH, 'Colombia', 'remote'), ('no_apta', ['no_en_ingles', 'latinoamerica'], 'es'))
+        with patch.dict(os.environ, {'OFERTAS_EN_ESPANOL': 'true'}):
+            eligibility, reasons, language = ofertas.screen('Ingeniera', SPANISH, 'Colombia', 'remote')
+        self.assertEqual((eligibility == 'no_apta', 'no_en_ingles' in reasons, language), (False, False, 'es'))
 
     def test_latin_america_in_the_place_counts(self):
         self.assertEqual(ofertas.screen('Engineer', PLAIN, 'Latin America', 'remote')[:2], ('apta', ['latinoamerica']))
