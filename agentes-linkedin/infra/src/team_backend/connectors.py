@@ -329,9 +329,9 @@ class FakeConnector:
         if search:self.state.setdefault('job_search',{}).setdefault((search,place),[]).append(job['id'])
         return job
 
-    def search_jobs(self,keywords,location=None,remote=True,days=1,page=1):
+    def search_jobs(self,keywords,location=None,remote=True,days=1,page=1,easy_apply=False):
         self._fail()
-        self.state.setdefault('job_search_calls',[]).append({'keywords':keywords,'location':location,'remote':remote,'days':days,'page':page})
+        self.state.setdefault('job_search_calls',[]).append({'keywords':keywords,'location':location,'remote':remote,'days':days,'page':page,'easy_apply':easy_apply})
         found=self.state.setdefault('job_search',{}).get((keywords,location or ''),[]) if page==1 else []
         return [{k:self.state['jobs'][jid][k] for k in ('id','title','company','location','url','listed_at')} for jid in found]
 

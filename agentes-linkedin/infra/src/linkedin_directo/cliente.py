@@ -365,14 +365,14 @@ class Cliente:
         return self._read(lectura.places, stream)[:int(limit)]
 
     # --- job offers (docs/plan-ofertas-empleo.md; the pages observed on 2026-12-13) ----------------------------------
-    def search_jobs(self, keywords, location=None, remote=True, days=1, page=1):
+    def search_jobs(self, keywords, location=None, remote=True, days=1, page=1, easy_apply=False):
         """One page of the job search (one call): up to 25 cards with the title, the company and the place."""
         if not isinstance(keywords, str) or not keywords.strip():
             raise invalid('Búsqueda')
         geo = str(location) if str(location or '').isdigit() else None
         if not (isinstance(page, int) and 1 <= page <= 40) or not (isinstance(days, int) and 0 <= days <= 30):
             raise invalid('Página o días de la búsqueda')
-        html = self._send(Request('GET', rutas.jobs_page(keywords.strip(), geo, bool(remote), days, page), 'page',
+        html = self._send(Request('GET', rutas.jobs_page(keywords.strip(), geo, bool(remote), days, page, bool(easy_apply)), 'page',
                                   operation='search_jobs'))
         return self._read(lectura.job_cards, html)
 

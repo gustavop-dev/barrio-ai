@@ -321,6 +321,38 @@ def daily_cap():
     except ValueError:return 5
 
 
+def auto_prepare(account=None):
+    """POSTULACIONES_PREPARAR_SOLAS=true: after a round, the fit offers applied to inside LinkedIn are prepared on their
+    own, up to the day's cap. Preparing is never sending: each one stops at the member's approval in their inbox."""
+    return sending_enabled(account) and os.environ.get('POSTULACIONES_PREPARAR_SOLAS','false').strip().lower()=='true'
+
+
+def prepare_fit(account,offers,now=None):
+    """Queue the preparation of the offers a round just read that the member can apply to inside LinkedIn, with the
+    résumé LinkedIn has. Returns how many were queued. An offer with an application of any state is left alone."""
+    from .permissions import PermissionDenied
+    if not auto_prepare(account) or account.paused:return 0
+    member=miembros.member_for_account(account)
+    resume=Resume.objects.filter(account=account,uploaded_to_linkedin=True).order_by('-created_at').first()
+    if member is None or not member.active or resume is None:return 0
+    day=timezone.localtime(now or timezone.now()).replace(hour=0,minute=0,second=0,microsecond=0)
+    room=daily_cap()-JobApplication.objects.filter(account=account,created_at__gte=day).count();queued=0
+    for offer in offers:
+        if queued>=room:break
+        if (offer.eligibility,offer.apply_kind,offer.status)!=('apta','linkedin','nueva'):continue
+        try:
+            with transaction.atomic():
+                ConnectorAccount.objects.select_for_update().get(pk=account.pk)
+                app,created=JobApplication.objects.get_or_create(account=account,offer=offer,
+                    defaults={'channel':'linkedin','resume':resume,'form':{'browser':True}})
+                if not created:continue
+                _enqueue_send(member.user,app)
+            queued+=1
+        except (Conflict,PermissionDenied):continue
+    if queued:audit(None,'employment.applications_auto_prepared',account.pk,count=queued)
+    return queued
+
+
 def _enqueue_send(user,app):
     import hashlib
     import json

@@ -318,6 +318,13 @@ class RunTests(TestCase):
         self.assertEqual((result['estado'], result['leidas']), ('tope', 2))
         self.assertEqual(JobOffer.objects.filter(detail_read_at__isnull=True).count(), 1)
 
+    def test_the_searches_ask_only_for_easy_apply_when_the_switch_is_on(self):
+        ofertas.run(self.account)
+        self.assertFalse(self.fake.state['job_search_calls'][0]['easy_apply'])
+        with patch.dict(os.environ, {'OFERTAS_SOLO_SENCILLA': 'true'}):
+            ofertas.run(self.account)
+        self.assertTrue(self.fake.state['job_search_calls'][1]['easy_apply'])
+
     def test_the_search_cap_stops_before_searching(self):
         with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=0'}):
             result = ofertas.run(self.account)

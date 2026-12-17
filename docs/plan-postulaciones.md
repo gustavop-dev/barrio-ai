@@ -184,3 +184,7 @@ Lista cuando: una respuesta real cambia sola el estado de su postulación y avis
 2. Dónde corre el navegador de las páginas externas (fase 5).
 3. Qué cuenta de correo se lee y con qué alcance (fase 6).
 4. Cuándo se sube a LinkedIn el currículum nuevo.
+
+## Preparación automática (17/12/2026)
+
+Con `POSTULACIONES_PREPARAR_SOLAS=true` (y el envío de LinkedIn encendido), al terminar cada ronda de ofertas se encola la preparación de las ofertas aptas de solicitud sencilla que la ronda leyó, hasta `POSTULACIONES_TOPE_DIARIO` postulaciones nuevas por día, con el currículum que LinkedIn tiene guardado. Cada una se detiene en la aprobación del miembro (tarjeta en la bandeja de 02): preparar nunca es enviar. Una oferta que ya tiene postulación, en cualquier estado, no se toca.
