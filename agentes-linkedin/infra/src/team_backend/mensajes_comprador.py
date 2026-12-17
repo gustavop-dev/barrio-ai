@@ -258,14 +258,17 @@ def context_anchor(contact):
     headline=_one_line(contact.headline,300);company=nivel_comprador.company_of(headline)
     bio=_one_line((contact.signals or {}).get('bio'),600)
     placeholders=(STAGE_NOTHING,STAGE_UNASKABLE)
-    web=[_one_line(text,400) for text in ((buyer.get('evidence') if buyer.get('basis')=='web' else ''),check.get('evidence'))
+    # Only what a source backs: the stage check's text without sources is the judge's reading, not a finding.
+    web=[_one_line(text,400) for text in ((buyer.get('evidence') if buyer.get('basis')=='web' else ''),
+                                          (check.get('evidence') if check.get('sources') else ''))
          if isinstance(text,str) and text.strip() and text not in placeholders]
     web=list(dict.fromkeys(web))
     if not (headline or bio) or (nivel_comprador.thin(contact) and not company and not web):return None
     sources=[u for u in list(buyer.get('sources') or [])+list(check.get('sources') or []) if isinstance(u,str) and u.strip()]
     sources=list(dict.fromkeys(sources))[:4]
     segment=_one_line(buyer.get('segment'),80);profile=_one_line(buyer.get('profile'),80)
-    parts=[('Cargo',headline),('Empresa',company),('Segmento',segment.replace('_',' ')),('Bio',bio[:240]),
+    # company and segment are the team's readings (a pattern on her headline, the classifier's guess): labelled as such.
+    parts=[('Cargo',headline),('Empresa (leída de su titular)',company),('Segmento (estimado por el equipo)',segment.replace('_',' ')),('Bio',bio[:240]),
            ('Lo que encontró la verificación web',web[0][:240] if web else '')]
     fact={'id':'h1','tipo':SOFT,'texto':' · '.join(f'{label}: {value}' for label,value in parts if value)[:600],
           'titular':headline,'empresa':company,'perfil':profile,'segmento':segment,'ubicacion':_one_line(contact.location,120),
@@ -287,6 +290,13 @@ def soft_shown(account,now):
     _,week=operador.period_starts(now)
     rows=BuyerDraft.objects.filter(contact__account=account,kind=MESSAGE,number=1,anchor__tipo=SOFT).exclude(state__in=[State.NONE,State.DISCARDED])
     return rows.filter(Q(state=State.REVIEWING,created_at__gte=week)|(~Q(state=State.REVIEWING)&Q(decided_at__gte=week))).count()
+
+def soft_tried(account,now):
+    """Soft first messages drafted this week, shown or not (stopped by the rules or the lead too): what was paid for.
+    The week shows soft_weekly() and pays for at most twice that, or a backlog the lead keeps rejecting would be
+    drafted whole in a day."""
+    _,week=operador.period_starts(now)
+    return BuyerDraft.objects.filter(contact__account=account,kind=MESSAGE,number=1,anchor__tipo=SOFT,created_at__gte=week).count()
 
 def soft_order(contact):
     """Best first: the buyer's level (confirmado, probable, por_confirmar), then her score."""
@@ -446,7 +456,9 @@ parte de mi red».
 
 `hechos` trae un solo hecho, de tipo "contexto_profesional": lo que consta de su cargo y su empresa (titular, empresa,
 segmento, bio y lo que encontró la verificación web, con sus fuentes). No hubo ninguna interacción entre la persona y
-{nombre}. No uses nada que no esté ahí ni des por cierto lo que no dice: si el hecho no alcanza para una pregunta
+{nombre}. `empresa` y `segmento` son lecturas del equipo (el nombre sale de un patrón sobre su titular, el segmento es una
+estimación): úsalos solo si su titular, su bio o la verificación web los confirman. No uses nada que no esté ahí ni des
+por cierto lo que no dice: si el hecho no alcanza para una pregunta
 específica de su industria, su cargo o su empresa, decision="none" y deja el texto vacío. Si escribes, decision="write" y
 en "anchor" el id del hecho (h1).
 Escribe en el idioma del titular y la bio de la persona (si no queda claro, el de su ubicación) y pon su código en language.
@@ -754,6 +766,7 @@ def _messages(account,now):
     decided=0;item=None
     regular=active();soft=soft_active()
     room=soft_weekly()-soft_shown(account,now) if soft else 0
+    if soft and soft_tried(account,now)>=2*soft_weekly():room=0  # the week's paid drafts: twice what it may show
     waiting=[]
     from . import registro
     allowed=registro.gate(operador.member_of(account=account),account)  # phase 6: only people hers to touch
@@ -781,6 +794,7 @@ def _messages(account,now):
             if room>0 and nivel_comprador.level_of(contact)!='no_encaja' and tries(contact,MESSAGE,journey.attempt)<MAX_TRIES:
                 waiting.append((soft_order(contact),len(waiting),contact,journey.attempt))
             continue
+        if not due:continue  # nothing usable of her role either: phase 3 decides on its own date, nothing is written early
         if not facts:
             stop(contact,journey,MESSAGE,StoppedBy.FACT,'Nada real que citar: ni interacción, ni un post suyo que el equipo comentó, '
                  'ni una señal de compra con fuente. Sin mensaje.')

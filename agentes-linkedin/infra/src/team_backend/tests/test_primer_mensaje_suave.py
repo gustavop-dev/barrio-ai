@@ -221,7 +221,7 @@ class SoftRulesTests(SimpleTestCase):
         self.assertEqual((fact['id'], fact['tipo'], fact['empresa']), ('h1', 'contexto_profesional', 'Desert Plumbing Co'))
         self.assertEqual(fact['verificacion_web'], ['La fuente muestra la empresa operando con 40 personas.'])
         self.assertEqual(fact['fuentes'], ['https://example.test/desert'])
-        self.assertIn('Segmento: servicios locales', fact['texto'])
+        self.assertIn('Segmento (estimado por el equipo): servicios locales', fact['texto'])
         self.assertTrue(mensajes_comprador.is_soft([fact]))
         self.assertFalse(mensajes_comprador.is_soft([]))
         self.assertFalse(mensajes_comprador.is_soft([fact, {'tipo': 'senal_de_compra'}]))

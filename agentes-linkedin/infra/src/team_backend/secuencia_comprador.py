@@ -344,7 +344,7 @@ def step(account,now=None):
     message by «Hecho» in this attempt (and the ones who replied lately): her reply stops everything; without a recent
     inbox read nothing else happens and it says so once a day; message 4 sent and BUYER_SEQUENCE_REST_AFTER_DAYS without
     a reply, or a follow-up stopped or too late: she rests; else the next follow-up once due, on a weekday."""
-    from .mensajes_comprador import MAX_TRIES, decision, tries
+    from .mensajes_comprador import MAX_TRIES, decision, soft_draft, tries
     now=now or timezone.now()
     if not active():return 0,None
     decided=_wake(account,now)
@@ -360,6 +360,10 @@ def step(account,now=None):
         if at is not None:
             decided+=_stop(journey,state,at,now,messages);continue
         if journey.step not in STEPS:continue
+        # A soft first message (a casual question on her role, mensajes_comprador.context_anchor) named no pain: no
+        # follow-ups lean on it. «Sin secuencia por ahora» (Gustavo, 17/12/2026); her reply still stops above.
+        first=decision(journey.contact,MESSAGE,journey.attempt,1)
+        if first is not None and soft_draft(first):continue
         when=due(state,messages)
         if when is None or when>now:continue
         if not fresh:blocked+=1;continue
