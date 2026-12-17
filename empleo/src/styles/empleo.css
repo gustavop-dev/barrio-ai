@@ -546,3 +546,8 @@
     font-size: 14px;
   }
 }
+
+/* Las tarjetas de una postulación traen sus respuestas una por línea. */
+.shell.empleo .turno-body {
+  white-space: pre-line;
+}

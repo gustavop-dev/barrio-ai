@@ -279,6 +279,12 @@ def _question_priority(q,now):
     """Rises to Importante when less than 48 h remain before its deadline (rev 18 «Escalada»)."""
     return 'importante' if q.deadline and now<=q.deadline<=now+timedelta(hours=48) else 'cuando_puedas'
 
+def _shown(row):
+    """An application's answer as the member reads it."""
+    answer=str(row.get('answer',''))
+    return {'true':'Sí','false':'No'}.get(answer,answer) if row.get('kind')=='checkbox' else answer
+
+
 def _question_card(q,now=None):
     now=now or timezone.now()
     data=QuestionOutput(q).data
@@ -382,13 +388,54 @@ class TuTurno(APIView):
                                    +urgente.recently_resolved(member=member),
                          'notifications_unread':notificaciones.unread(member),'summary':_today_summary(now,member)})
 
+    def _applications(self,request,member,now):
+        """What an application needs from the member, as cards of 02's inbox: its approval (with the answers that will
+        go out) and, on a site with a human check, the remote view where they pass it and send. Nothing else of an
+        application is listed: one that is being sent, or already out, is in the tracking sheet."""
+        from . import postulaciones, postulaciones_externas as externas
+        from .empleo_views import VIEW_PAGE
+        from .models import JobApplication
+        if not postulaciones.enabled():return []
+        accounts=postulaciones.active_accounts(alcance.accounts(member))
+        rows=alcance.de(JobApplication.objects.all(),member).filter(account__in=accounts,state='lista').select_related('offer','resume','account')
+        cards=[]
+        for app in rows.order_by('created_at'):
+            if app.form.get('external_view'):
+                try:app=externas.refresh(app,request.user)  # how an assisted run ended: sent, or closed without sending
+                except Exception:pass
+            if app.state!='lista' or app.sent_at or app.submit_attempted_at or app.pending_questions:continue
+            name=f'{app.offer.title} · {app.offer.company}';base=f'/api/v1/empleo/postulaciones/{app.pk}'
+            discard={'label':'Descartar','endpoint':base+'/decision','body':{'decision':'descartar'}}
+            captcha=bool(app.form.get('external_captcha'));until=externas.view(app)
+            if not app.approved_at:
+                lines=[f'• {r["text"]}: {_shown(r)}' for r in app.answers if r.get('text') and r.get('kind')!='file' and str(r.get('answer','')).strip()]
+                body='\n'.join([name,*([f'Currículum: {app.resume.name}'] if app.resume_id else []),*lines,
+                    'Este sitio pide una verificación humana: después de aprobar, la pasas tú y envías.' if captcha else 'Si la apruebas, el equipo la envía tal como está.'])
+                actions=[{'label':'Aprobar','endpoint':base+'/decision','body':{'decision':'aprobar'},'primary':True}]
+                if app.offer.url.startswith('https://'):actions.append({'label':'Ver la oferta','href':app.offer.url})
+                cards.append(_card(f'application:{app.pk}','aviso',f'¿Apruebas la postulación a {app.offer.company}?',body[:6000],actions+[discard],
+                                   agent='postulaciones',priority='importante',deadline=app.offer.first_seen_at+timedelta(days=3),created_at=app.updated_at))
+            elif captcha and until and until>now:
+                cards.append(_card(f'application-view:{app.pk}','aviso','Falta tu verificación',
+                    f'{name}\nEl formulario está lleno y abierto. Pasa la verificación del sitio y envíalo tú; se cierra a las {timezone.localtime(until):%H:%M}.',
+                    [{'label':'Abrir el formulario','href':f'https://{request.get_host()}{VIEW_PAGE}','primary':True},
+                     {'label':'Cerrar sin enviar','endpoint':base+'/verificacion','body':{'accion':'cancelar'}}],
+                    agent='postulaciones',priority='urgente',deadline=until,created_at=app.updated_at))
+            elif captcha:
+                cards.append(_card(f'application-open:{app.pk}','aviso','Postulación aprobada: falta tu verificación',
+                    f'{name}\nEste sitio pide una verificación humana. Cuando tengas un momento, prepara el formulario: se abre lleno para que la pases y lo envíes tú.',
+                    [{'label':'Preparar el formulario','endpoint':base+'/verificacion','body':{'accion':'abrir'},'primary':True},discard],
+                    agent='postulaciones',priority='importante',deadline=app.offer.first_seen_at+timedelta(days=3),created_at=app.updated_at))
+        return cards
+
     def _employment(self,request):
         """02 (employment) mounts this same inbox on its own domain (EMPLEO_DOMAIN): there it holds only the questions of
         the employment agents, hers, in the shape the office's inbox reads. Nothing of the office is listed."""
         from .models import InboxSeen
         member=alcance.miembro(request);now=timezone.now()
         open_questions=list(preguntas.for_app(alcance.de(TeamQuestion.objects.filter(state='open'),member),'empleo').order_by('deadline','created_at'))
-        cards=[_question_card(q,now) for q in open_questions if preguntas.is_pending(q,now)]
+        applications=self._applications(request,member,now)
+        cards=applications+[_question_card(q,now) for q in open_questions if preguntas.is_pending(q,now)]
         later=[_question_card(q,now) for q in open_questions if not preguntas.is_pending(q,now)]
         keys={alcance.vista(request.user,c['id']):c['id'] for c in cards}
         seen={keys[k] for k in InboxSeen.objects.filter(item_id__in=list(keys)).values_list('item_id',flat=True)}
@@ -396,8 +443,9 @@ class TuTurno(APIView):
         active=[c for c in items if c['state'] in ('nueva','vista')]
         urgent=sum(1 for c in active if c['priority']=='urgente')
         return Response({'count':len(active),'critical':urgent>0,'urgent_count':urgent,
-                         'counts':{'avisos':0,'preguntas':len(cards),'tareas':0,'aprobaciones':0},
-                         'top':items[0] if items else None,'items':items,'alerts':[],'questions':items,'later':later,
+                         'counts':{'avisos':len(applications),'preguntas':len(cards)-len(applications),'tareas':0,'aprobaciones':0},
+                         'top':items[0] if items else None,'items':items,'alerts':[c for c in items if c['type']=='aviso'],
+                         'questions':[c for c in items if c['type']=='pregunta'],'later':later,
                          'tasks':{'perfil':[],'conversaciones':[]},
                          'recent':[r for r in preguntas.recently_resolved(member=member) if r['agent'] in preguntas.EMPLEO_AGENTS],
                          'notifications_unread':0,'summary':{'done_today':{},'next_piece':None}})

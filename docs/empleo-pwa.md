@@ -160,3 +160,11 @@ Con `EMPLEO_DOMAIN` puesto, el servidor separa lo de empleo de lo de la oficina:
 - Sin `EMPLEO_DOMAIN` nada se separa: las preguntas de empleo siguen en la oficina.
 
 Una instalación de 02 hecha antes de este cambio se corrige sola la próxima vez que se abre la app con la sesión iniciada.
+
+## Las postulaciones en la bandeja
+
+02 ya no tiene pantalla de postulaciones: lo que una postulación necesita del miembro llega a la bandeja como tarjeta (`rediseno_views._applications`, solo en el dominio de 02).
+
+- **Aprobar:** cuando queda lista, una tarjeta muestra la oferta, el currículum y cada respuesta que va a salir, con «Aprobar» y «Descartar». Sin esa aprobación no sale nada.
+- **Verificación humana:** en un sitio con captcha, tras aprobar llega «Falta tu verificación» con «Abrir el formulario» (la vista remota, en otra pestaña) mientras la vista esté abierta. Si se cerró sin enviar, la tarjeta ofrece «Preparar el formulario» otra vez.
+- Al listar la bandeja se consulta cómo terminó una corrida asistida, así que una postulación enviada sale de la bandeja y aparece en Seguimiento.

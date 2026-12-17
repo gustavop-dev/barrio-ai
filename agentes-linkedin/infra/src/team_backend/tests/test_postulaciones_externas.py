@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import timedelta
 from unittest.mock import patch
 from django.core.files.base import ContentFile
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from team_backend import externo_client, hechos, postulaciones, preguntas, respuestas_empleo
 from team_backend.formularios_empleo import Question
 from team_backend.models import Job, JobApplication, Resume, TeamQuestion
@@ -56,6 +56,7 @@ class ClientTests(SimpleTestCase):
         for url in ('https://linkedin.com/jobs','http://example.test','https://127.0.0.1','https://x@employer.test','https://jobs.lever.co.evil.test:99'):
             with self.assertRaises(ValueError):externo_client.host(url)
 
+@override_settings(ALLOWED_HOSTS=['testserver','empleo.example.test'])
 class ExternalSendTests(EmploymentBase):
     def setUp(self):
         super().setUp()
@@ -78,6 +79,37 @@ class ExternalSendTests(EmploymentBase):
         self.assertEqual(self.app.sent_snapshot['confirmacion'],'Application submitted')
         count=len(self.client.calls);self.send();self.assertEqual(len(self.client.calls),count)
         self.assertEqual(self.fake.state.get('application_calls',[]),[])
+    def inbox(self):
+        with patch.dict(os.environ,{'EMPLEO_DOMAIN':'empleo.example.test'}),patch('team_backend.externo_client.Client',return_value=self.client):
+            return self.human.get('/api/v1/tu-turno',HTTP_HOST='empleo.example.test').json()
+    def test_the_inbox_of_02_asks_for_the_approval_with_the_answers_and_approving_there_sends_it(self):
+        self.client.questions=[Question('0','Seniority','select',['Mid','Senior'])]
+        hechos.set_fact(self.member,respuestas_empleo.question_key(self.client.questions[0]),{'texto':'Seniority Mid','respuesta':'Mid'},'user:test','Sintético')
+        self.send();self.assertEqual(self.send(),'lista')
+        data=self.inbox();card=data['items'][0]
+        self.assertEqual((data['count'],data['counts']['avisos'],card['id'],card['type']),(1,1,f'application:{self.app.pk}','aviso'))
+        self.assertIn('• Seniority: Mid',card['body']);self.assertIn('Currículum: cv.pdf',card['body']);self.assertIn(self.offer.company,card['title'])
+        approve=card['actions'][0];self.assertEqual((approve['label'],approve['body']),('Aprobar',{'decision':'aprobar'}))
+        with patch.dict(os.environ,{'EMPLEO_DOMAIN':'empleo.example.test'}):
+            self.assertEqual(self.human.post(approve['endpoint'],approve['body'],format='json',HTTP_HOST='empleo.example.test').status_code,200)
+        self.app.refresh_from_db();self.assertTrue(self.app.approved_at)
+        self.assertEqual(self.inbox()['items'],[])  # approved and on its way: nothing more is asked of the member
+    def test_the_inbox_of_02_leads_to_the_remote_view_of_a_site_with_a_human_check(self):
+        self.client.captcha=True;self.send()
+        card=self.inbox()['items'][0];self.assertIn('verificación humana',card['body'])
+        self.approve();self.send()
+        self.client.outcome=self.client.result(state='verificacion')
+        card=self.inbox()['items'][0]
+        self.assertEqual((card['id'],card['priority'],card['actions'][0]['label']),(f'application-view:{self.app.pk}','urgente','Abrir el formulario'))
+        self.assertTrue(card['actions'][0]['href'].startswith('https://empleo.example.test/verificar/vnc.html'))
+        self.client.outcome=self.client.result(state='detenida',reason='Nadie envió.')
+        card=self.inbox()['items'][0]
+        self.assertEqual((card['id'],card['actions'][0]['label'],card['actions'][0]['body']),(f'application-open:{self.app.pk}','Preparar el formulario',{'accion':'abrir'}))
+    def test_the_office_inbox_never_lists_an_application(self):
+        self.send()
+        with patch.dict(os.environ,{'EMPLEO_DOMAIN':'empleo.example.test'}):
+            self.assertNotIn(f'application:{self.app.pk}',[c['id'] for c in self.human.get('/api/v1/tu-turno').json()['items']])
+
     def test_a_site_with_a_human_check_is_filled_and_left_open_and_the_member_sends_it(self):
         self.client.captcha=True
         self.assertEqual(self.send(),'lista');self.assertTrue(self.app.form['external_captcha'])
