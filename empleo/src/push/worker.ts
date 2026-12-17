@@ -3,9 +3,9 @@
 import type { PushPayload } from './payload';
 
 /** Posted to the open windows when a push arrives: the page reloads Notificaciones and the Bandeja (PUS-06). */
-export const PUSH_RECEIVED = 'empleo:push-recibido';
+export const PUSH_RECEIVED = 'oficina:push-recibido';
 /** Posted when the browser renewed the subscription and the worker could not tell the server itself. */
-export const SUBSCRIPTION_CHANGED = 'empleo:suscripcion-cambiada';
+export const SUBSCRIPTION_CHANGED = 'oficina:suscripcion-cambiada';
 
 /** The VAPID public key as the backend serves it (base64url) to the bytes PushManager.subscribe wants. */
 export function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {

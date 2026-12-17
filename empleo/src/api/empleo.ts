@@ -74,6 +74,8 @@ export interface PostulacionWire {
   enviada_en: string | null;
   intento_envio_en: string | null;
   envio: Record<string, unknown>;
+  /** Lo que el miembro anota en la hoja de seguimiento de 02; un servidor anterior no lo envía. */
+  seguimiento?: { salario_conversado: string; proximo_paso: string; notas: string };
   pide_verificacion?: boolean;
   verificacion?: Verificacion | null;
 }
@@ -82,9 +84,29 @@ export interface Verificacion {
   hasta: string;
   enlace: string;
 }
+/** Un correo del empleador que el equipo encontró en el buzón del miembro y asoció a la entrevista. */
+export interface CorreoWire {
+  id: string;
+  de: string;
+  asunto: string;
+  recibido_en: string;
+  extracto?: string;
+  /** Enlace al mensaje en Gmail. */
+  enlace?: string;
+}
 export interface EntrevistaWire extends EntrevistaInput {
   id: string;
   creada_en: string;
+  /** Lo que añade el agente de seguimiento; un servidor anterior no los envía. `cuando` vacío: aceptada, sin fecha. */
+  oferta?: { titulo: string; empresa: string };
+  enlace_reunion?: string;
+  evento_calendario?: string;
+  correos?: CorreoWire[];
+}
+/** Estado del agente que revisa el correo y organiza el calendario; ausente si el servidor aún no lo tiene. */
+export interface SeguimientoWire {
+  conectado: boolean;
+  correo_revisado_en: string | null;
 }
 export interface ResumenWire {
   ofertas: Partial<Record<Elegibilidad, number>>;

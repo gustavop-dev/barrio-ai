@@ -1,5 +1,6 @@
 // Transporte en memoria, explícito y sin red: ejercita las mismas llamadas que producción.
 import { setTransport, type Transport, type TransportRequest } from '../../../compartido/src/api/client';
+import { cardFixture, turnoFixture } from '../../../compartido/src/fixtures/turno';
 import { fixtures } from '../fixtures/empleo';
 import type { CaptureOutput } from './capturas';
 import type { EntrevistaInput } from './empleo';
@@ -15,6 +16,8 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
   let signedIn = authenticated;
   let sequence = 0;
   const captures = new Map<string, CaptureOutput>();
+  const seen = new Set<string>();
+  const seguimiento = { conectado: true, correo_revisado_en: new Date(now - 4 * 60_000).toISOString() as string | null };
   const calls: { path: string; request: TransportRequest }[] = [];
   const faults = new Map<string, number>();
   const transport: Transport = {
@@ -92,6 +95,19 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
         return json({ oferta, postulacion });
       }
       if (route === '/api/v1/empleo/postulaciones') return json({ postulaciones: data.postulaciones });
+      const tracking = route.match(/^\/api\/v1\/empleo\/postulaciones\/([^/]+)\/seguimiento$/);
+      if (tracking && request.method === 'POST') {
+        const item = data.postulaciones.find((p) => p.id === decodeURIComponent(tracking[1]!));
+        if (!item) return json({ detail: 'Postulación no encontrada.' }, 404);
+        const out = ['enviada', 'respondieron', 'entrevista', 'oferta', 'rechazada'];
+        const { estado, ...notes } = body;
+        if (estado && estado !== item.estado) {
+          if (!out.includes(item.estado) || !out.includes(estado)) return json({ estado: ['Esta postulación aún no ha salido.'] }, 400);
+          item.estado = estado as typeof item.estado;
+        }
+        item.seguimiento = { salario_conversado: '', proximo_paso: '', notas: '', ...item.seguimiento, ...notes };
+        return json(item);
+      }
       const application = route.match(/^\/api\/v1\/empleo\/postulaciones\/([^/]+)(\/decision)?$/);
       if (application) {
         const item = data.postulaciones.find((p) => p.id === decodeURIComponent(application[1]!));
@@ -146,7 +162,10 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
           data.entrevistas.push(interview);
           return json(interview, 201);
         }
-        return json({ entrevistas: data.entrevistas });
+        return json({
+          entrevistas: data.entrevistas,
+          seguimiento,
+        });
       }
       if (route === '/api/v1/empleo/resumen')
         return json({
@@ -158,6 +177,52 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
           curriculums: data.curriculums.length,
           entrevistas_proximas: data.entrevistas.filter((e) => Date.parse(e.cuando) >= now).length,
         });
+      if (route === '/api/v1/tu-turno') {
+        // Como el servidor en el dominio de 02: solo las preguntas de las postulaciones.
+        const card = (q: (typeof data.preguntas)[number], postponed: boolean) =>
+          cardFixture({
+            id: `question:${q.id}`,
+            type: 'pregunta',
+            tone: postponed ? 'muted' : 'info',
+            agent: q.agent,
+            agent_label: q.agent_label,
+            title: q.question,
+            body: q.purpose,
+            deadline: q.deadline,
+            created_at: q.created_at,
+            question: q,
+            priority: 'importante',
+            state: postponed ? 'pospuesta' : seen.has(`question:${q.id}`) ? 'vista' : 'nueva',
+          });
+        const open = data.preguntas.filter((q) => q.state === 'open');
+        const questions = open.filter((q) => q.pending).map((q) => card(q, false));
+        return json(
+          turnoFixture({
+            count: questions.length,
+            counts: { avisos: 0, preguntas: questions.length, tareas: 0 },
+            top: questions[0] ?? null,
+            questions,
+            items: questions,
+            later: open.filter((q) => !q.pending).map((q) => card(q, true)),
+            notifications_unread: 0,
+          }),
+        );
+      }
+      if (route === '/api/v1/tu-turno/vistos') {
+        for (const id of (JSON.parse(String(request.body)) as { ids: string[] }).ids) seen.add(id);
+        return json({ seen: seen.size });
+      }
+      if (route === '/api/v1/memoria/hechos') return json([]);
+      const later = route.match(/^\/api\/v1\/preguntas\/([^/]+)\/(mas-tarde|no-compartir)$/);
+      if (later) {
+        const question = data.preguntas.find((q) => q.id === later[1]);
+        if (!question) return json({ detail: 'Pregunta no encontrada.' }, 404);
+        if (later[2] === 'mas-tarde') {
+          question.pending = false;
+          question.postponed_until = new Date(now + 86_400_000).toISOString();
+        } else question.state = 'declined';
+        return json(question);
+      }
       if (route === '/api/v1/preguntas') return json(data.preguntas.filter((q) => q.state === 'open'));
       const answer = route.match(/^\/api\/v1\/preguntas\/([^/]+)\/responder$/);
       if (answer) {
@@ -219,7 +284,7 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
       return json({ detail: `Ruta no simulada: ${route}` }, 404);
     },
   };
-  return { transport, data, calls, faults };
+  return { transport, data, calls, faults, seguimiento };
 }
 export function installMock() {
   const mock = createMockTransport();

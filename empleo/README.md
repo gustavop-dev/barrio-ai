@@ -1,6 +1,6 @@
 # 02 · Empleo
 
-PWA independiente de `oficina/`, con el mismo backend y datos ficticios para desarrollo.
+La PWA de empleo: la bandeja de entrada de la oficina (se importa de `oficina/src`, con otro color) y el tablero de entrevistas. Mismo backend; datos ficticios para desarrollo.
 
 ```sh
 npm ci

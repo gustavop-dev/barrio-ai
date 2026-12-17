@@ -46,6 +46,21 @@ class PushPerAppTests(EmploymentBase):
         ids=lambda **extra:{row['id'] for row in self.human.get('/api/v1/preguntas?state=open',**extra).json()['results']}
         self.assertEqual(ids(HTTP_HOST=DOMAIN),{str(mine.id)});self.assertEqual(ids(),{str(office.id)})
 
+    def test_the_inbox_of_02_holds_only_the_employment_questions_and_the_office_keeps_the_rest(self):
+        mine=self.ask('postulaciones','empleo.dato_sintetico');office=self.ask('director_editorial','dato_sintetico')
+        inbox=lambda **extra:self.human.get('/api/v1/tu-turno',**extra).json()
+        questions=lambda data:{card['question']['id'] for card in data['questions']+data['later']}
+        own=inbox(HTTP_HOST=DOMAIN)
+        self.assertEqual(questions(own),{str(mine.id)})
+        self.assertEqual([card['type'] for card in own['items']],['pregunta'])
+        self.assertEqual((own['count'],own['counts']['preguntas'],own['alerts'],own['notifications_unread']),(1,1,[],0))
+        self.assertEqual(questions(inbox()),{str(office.id)})
+        self.assertEqual(self.human.post(f'/api/v1/preguntas/{mine.id}/responder',{'text':'Dato sintético','public_use':False},format='json',
+                                         HTTP_HOST=DOMAIN).status_code,200)
+        answered=inbox(HTTP_HOST=DOMAIN)
+        self.assertEqual((answered['count'],answered['items']),(0,[]))
+        self.assertEqual([r['id'] for r in answered['recent']],[str(mine.id)])
+
     def test_without_the_employment_pwa_nothing_is_split(self):
         self.subscribe('oficina')
         with patch.dict(os.environ,{'EMPLEO_DOMAIN':''}):
