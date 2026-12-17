@@ -217,7 +217,7 @@ def prepare(user,application_id):
     page=FormPage.from_payload(app.form);facts,versions=_snapshot(member)
     offer={'titulo':app.offer.title,'empresa':app.offer.company,'descripcion':app.offer.description[:12000],
            'ubicacion':app.offer.location,'salario':app.offer.salary}
-    rows=answers.verify(page,answers.answer_form(page,facts,offer),facts,offer)
+    rows=answers.propose(page,answers.verify(page,answers.answer_form(page,facts,offer),facts,offer),facts,offer)
     pending=[];refs=list(app.form.get('question_refs',[]));declined=False
     saved_resume=next((q for q in page.questions if q.kind=='radio' and re_resume(q.text) and
                        app.resume_id and q.options.count(app.resume.name)==1),None)
@@ -239,7 +239,7 @@ def prepare(user,application_id):
         question=preguntas.ask('postulaciones',q.text,
             f'Para la postulación a {app.offer.title} · {app.offer.company}. {app.offer.url}',key,
             answer_type=kind,options=options,deadline=app.offer.first_seen_at+timedelta(days=3),
-            origin=f'postulacion:{app.pk}',member=member)
+            origin=f'postulacion:{app.pk}',member=member,proposal=row.pop('proposal',''))
         if question is None:
             from .models import TeamQuestion
             question=miembros.own(TeamQuestion.objects.filter(memory_key=key),member).order_by('-created_at').first()
@@ -408,7 +408,8 @@ def _ask_send(app,page,rows,member):
             f'Para postular a {app.offer.title} · {app.offer.company}. {app.offer.url}',key,
             answer_type='number' if q.kind=='number' else 'choice' if q.kind in ('select','radio','checkbox') else 'text',
             options=['true','false'] if q.kind=='checkbox' else q.options,
-            deadline=app.offer.first_seen_at+timedelta(days=3),origin=f'postulacion:{app.pk}',member=member,confirm_known=True)
+            deadline=app.offer.first_seen_at+timedelta(days=3),origin=f'postulacion:{app.pk}',member=member,confirm_known=True,
+            proposal=row.pop('proposal',''))
         if question is None:question=miembros.own(TeamQuestion.objects.filter(memory_key=key),member).order_by('-created_at').first()
         if question:
             question=TeamQuestion.objects.select_for_update().get(pk=question.pk)
@@ -504,6 +505,7 @@ def send(application,user=None,connector=None,externo_client=None):
             candidates=[dict(stored[answers.question_key(q)],question=q.id) if answers.question_key(q) in stored else row
                         for q,row in zip(page.questions,proposed)]
             rows=answers.verify(page,candidates,facts,offer)
+            if not approved:rows=answers.propose(page,rows,facts,offer)
             code=next((x for x in page.questions if _country_code(x)),None)
             for q,row in zip(page.questions,rows):
                 key=answers.question_key(q)

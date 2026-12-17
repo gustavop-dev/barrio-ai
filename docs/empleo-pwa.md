@@ -168,3 +168,14 @@ Una instalación de 02 hecha antes de este cambio se corrige sola la próxima ve
 - **Aprobar:** cuando queda lista, una tarjeta muestra la oferta, el currículum y cada respuesta que va a salir, con «Aprobar» y «Descartar». Sin esa aprobación no sale nada.
 - **Verificación humana:** en un sitio con captcha, tras aprobar llega «Falta tu verificación» con «Abrir el formulario» (la vista remota, en otra pestaña) mientras la vista esté abierta. Si se cerró sin enviar, la tarjeta ofrece «Preparar el formulario» otra vez.
 - Al listar la bandeja se consulta cómo terminó una corrida asistida, así que una postulación enviada sale de la bandeja y aparece en Seguimiento.
+## Respuestas redactadas por el equipo
+
+Una pregunta de texto libre que nadie pudo responder (experiencia con una tecnología, describe tu trabajo en algo) ya no llega en blanco: el equipo la redacta con el perfil profesional confirmado del miembro y se la deja en la bandeja como propuesta para confirmar o corregir (`respuestas_empleo.propose`).
+
+- La fuente son solo sus hechos `empleo.perfil.*` (su currículum y lo que confirmó de su trabajo). Sin esos hechos no se redacta nada ni se paga ninguna llamada.
+- Un segundo modelo revisa cada borrador contra el perfil; el que afirma algo que el perfil no dice se descarta y llega la pregunta normal.
+- El borrador no es un hecho hasta que el miembro lo confirma. Confirmado, sirve para esa misma pregunta en otros formularios.
+- No se redactan: salario, años, permisos, datos de contacto ni preguntas con opciones. Esas siguen yendo al miembro.
+- Si el formulario pide responder con palabras propias o prohíbe texto generado, no se redacta nada en esa postulación.
+
+Regla fija aparte: el aviso o la política de privacidad de un formulario se acepta siempre (decisión del miembro, 17/12/2026), cuando la pregunta es solo eso y sus opciones dejan claro cuál acepta.

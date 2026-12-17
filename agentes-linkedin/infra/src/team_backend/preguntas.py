@@ -49,10 +49,11 @@ def is_pending(item,now=None):
     return (item.state==TeamQuestion.State.OPEN and not (item.postponed_until and item.postponed_until>now)
             and not (item.deadline and item.deadline<now))
 
-def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answer_type='text',options=None,deadline=None,member=None,confirm_known=False):
+def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answer_type='text',options=None,deadline=None,member=None,confirm_known=False,proposal=''):
     """An agent asks a member (`member`, the one whose piece, post or profile needs it) for a fact. Idempotent per member
     and key; never re-asks her a declined, open or withdrawn key. Only an explicit reconfirmation
-    (a changed application after approval) may ask a known key again."""
+    (a changed application after approval) may ask a known key again.
+    `proposal`: the team's own draft of the answer. She confirms it as it is or corrects it; until then it is nobody's fact."""
     try:key=_normal_key(memory_key)
     except ValueError:return None
     member=miembros.resolve(member)
@@ -65,7 +66,10 @@ def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answe
     if not question or key in closed_keys(member) or (key in known_keys(member) and not confirm_known) or key in withdrawn:return None
     try:
         with transaction.atomic():
-            item=TeamQuestion.objects.create(kind=TeamQuestion.Kind.ASK,agent=agent[:60],question=question[:1000],purpose=purpose[:1000],
+            proposal=' '.join(str(proposal or '').split())[:MAX_ANSWER] if answer_type=='text' else ''
+            item=TeamQuestion.objects.create(kind=TeamQuestion.Kind.CONFIRM if proposal else TeamQuestion.Kind.ASK,
+                                             proposed_value={'texto':proposal} if proposal else {},
+                                             agent=agent[:60],question=question[:1000],purpose=purpose[:1000],
                                              memory_key=key,suggested_public=bool(suggested_public) and not memory.employment_key(key),origin=origin[:120],
                                              answer_type=answer_type,options=options,deadline=deadline,member=member)
     except IntegrityError:return None
