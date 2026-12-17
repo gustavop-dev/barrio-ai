@@ -501,8 +501,17 @@ def classify_priority():
 
 def candidate_expiry():
     """NETWORK_CANDIDATE_EXPIRY_DAYS (14); 0 never expires anyone."""
-    try:return timedelta(days=max(0,int(setting('NETWORK_CANDIDATE_EXPIRY_DAYS','14'))))
+    try:return timedelta(days=min(3650,max(0,int(setting('NETWORK_CANDIDATE_EXPIRY_DAYS','14')))))
     except ValueError:return timedelta(days=14)
+
+EXPIRY_NEEDS_ACTIVITY=timedelta(days=3)
+
+def _retest_referents(account,now=None):
+    """Referents the yield gate holds closed: what they still add is their retest, a few people who measure the source
+    again. They are read with the searches and never expire, or a closed referent would never be measured again."""
+    from . import fuentes
+    if not (fuentes.gate_enabled() and classify_priority()):return []
+    return fuentes.Gate(account,now).measuring('referents')
 
 def _expired_candidates(account,now=None):
     """Commenters nobody read or classified in candidate_expiry(): with the priority on they are the last of the queue,
@@ -511,7 +520,13 @@ def _expired_candidates(account,now=None):
     rows=Contact.objects.filter(account=account,stage='candidate',classification={},source=Contact.Source.COMMENTER,
                                 profile_checked_at__isnull=True)
     if not classify_priority() or not candidate_expiry():return rows.none()
-    return rows.filter(discovered_at__lt=(now or timezone.now())-candidate_expiry())
+    now=now or timezone.now()
+    # Expiry is for people passed over while the queue moved. After a stall (account paused, budget or library missing)
+    # nobody was read, and age alone would discard the whole queue on the first run back.
+    if not Contact.objects.filter(account=account,profile_checked_at__gte=now-EXPIRY_NEEDS_ACTIVITY).exists():return rows.none()
+    retest=_retest_referents(account,now)
+    if retest:rows=rows.exclude(evidence__referent__in=retest)
+    return rows.filter(discovered_at__lt=now-candidate_expiry())
 
 EXPIRED_RULE='Caducó sin clasificar: {dias} días en la cola detrás de fuentes que rinden más (NETWORK_CANDIDATE_EXPIRY_DAYS).'
 
@@ -541,11 +556,13 @@ def classify_queue(account):
     rows=Contact.objects.filter(account=account,classification={},stage__in=['candidate','incoming'])
     if not classify_priority():return rows.order_by('discovered_at')
     from django.db.models import Case, IntegerField, When
-    source=Contact.Source
+    source=Contact.Source;retest=_retest_referents(account)
     rank=Case(When(Q(stage='incoming')|Q(source=source.INCOMING),then=0),
               When(source__in=[source.OWN_POST,source.MANUAL,source.REFERRAL],then=1),
               When(source=source.SEARCH,evidence__audience__in=PRIORITY_AUDIENCES,then=2),
-              When(source=source.SEARCH,then=3),default=4,output_field=IntegerField())
+              When(source=source.SEARCH,then=3),
+              *([When(source=source.COMMENTER,evidence__referent__in=retest,then=3)] if retest else []),
+              default=4,output_field=IntegerField())
     return rows.annotate(rank=rank).order_by('rank','discovered_at')
 
 def discovery_room(account):
@@ -1787,7 +1804,8 @@ def sync(user,account,now=None):
                             display_name=user_data['display_name'],headline=user_data['headline'],profile_url=user_data['profile_url'],
                             source=Contact.Source.INCOMING,evidence={'invitation_message':invitation['message'][:600]},stage='incoming')
             note(contact,'incoming',invitation['message']);summary['new_incoming']+=1
-        elif contact.stage in ('candidate','fit','followed'):
+        elif contact.stage in ('candidate','fit','followed') or (contact.stage=='discarded' and not contact.classification):
+            # discarded without a classification: expired unread (BAR-26), never judged. Her invitation is judged.
             _stage(contact,'incoming','incoming','Te envió una invitación.')
         if contact.stage in ('incoming','discarded'):contact.invitation_id=invitation['id']
         contact.save()

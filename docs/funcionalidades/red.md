@@ -989,8 +989,13 @@ Rampa RED-02: etapa 1 **5/día, 20/semana**, etapa 2 **10/50**, etapa 3 **20/100
   - El criterio vigente es el de la clasificación más reciente: cada cambio de criterio (prompt, umbral, curso u orientación) reinicia la muestra y la compuerta no cierra nada hasta reunir de nuevo `NETWORK_YIELD_MIN_SAMPLE` por fuente.
   - El referente se identifica por su nombre (`evidence.referent`); si cambia de nombre, su muestra empieza de cero.
   - La compuerta no cierra audiencias enteras ni invitaciones recibidas: su rendimiento solo se muestra.
-  - Una persona caducada no vuelve sola a la cola.
+  - Una persona caducada no vuelve sola a la cola, salvo que envíe una invitación: entonces pasa a `incoming` y se clasifica.
+  - La tasa cuenta compradores y partners que encajan (`fuentes.WANTED`): una búsqueda de partners rinde con partners. Recomendadores, aliados y pares no cuentan.
+  - Una clasificación copiada de la ficha de otro miembro (`shared_from`) cuenta en la muestra y nunca fija el criterio vigente de la cuenta.
+  - Nadie caduca si en los últimos 3 días no se leyó ningún perfil de la cuenta (pausa, presupuesto o biblioteca): tras una parada no se descarta la cola por edad.
+  - Con la compuerta y la cola por origen encendidas, lo que añade un referente cerrado (su reintento) se clasifica junto a las búsquedas y no caduca, para que su tasa se vuelva a medir.
+  - Sin corregir (revisión del 17/12/2026): una persona devuelta a la cola por `requeue` tras resolverse con la ficha compartida, sin lectura de perfil propia, puede caducar en vez de volver a juzgarse.
   - No se midió contra datos reales: los umbrales (30, 10 %, 30 días, 5, 14 días) son los de partida.
 - **Cobertura QA:**
-  - `tests/test_fuentes_red.py` (19): rendimiento y versión del criterio, comando, compuerta apagada y encendida, muestra y tasa, reintento, rotación por audiencia con consultas cerradas, reparto, cola por origen y caducidad.
+  - `tests/test_fuentes_red.py` (24): rendimiento y versión del criterio, comando, compuerta apagada y encendida, muestra y tasa, reintento, rotación por audiencia con consultas cerradas, reparto, cola por origen y caducidad.
   - Las pruebas corren en GitHub CI, no en local. Antes de fijarse esa regla (17/12/2026) `test_fuentes_red` se corrió una vez en una PostgreSQL desechable; `test_red`, `test_red_eeuu` y `test_comprador_projectapp` no terminaron de correr en local y los verifica CI.

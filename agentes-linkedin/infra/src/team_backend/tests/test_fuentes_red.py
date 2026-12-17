@@ -64,6 +64,25 @@ class YieldTests(SourceBase):
         table=fuentes.source_yield(self.account)
         self.assertEqual((table['criterion_version'],table['referents'][REFERENT]['classified']),('',1))
 
+    def test_a_partner_search_yields_with_partners_and_a_copied_verdict_never_names_the_criterion(self):
+        # Review of #174: a partner query brings partners, never buyers; counted by buyers alone it would always close.
+        for i in range(4):self.person(f'p-{i}','search',{'query':'agency owner','audience':'partner'},fit=i<3,role='partner' if i<3 else 'par')
+        row=fuentes.source_yield(self.account)['queries']['agency owner']
+        self.assertEqual((row['classified'],row['buyers'],row['partners'],row['rate']),(4,0,3,0.75))
+        with patch.dict(os.environ,dict(GATE,NETWORK_YIELD_MIN_SAMPLE='4')):
+            self.assertEqual(fuentes.Gate(self.account).state('queries','agency owner'),fuentes.OPEN)
+        # A verdict copied from a colleague's contact carries her criterion and a newer date: it counts, and the
+        # account's criterion stays its own.
+        copied=self.person('copiada','search',{'query':'agency owner','audience':'partner'},fit=True,role='partner',version='de-otra')
+        copied.classification['shared_from']='ficha';copied.save()
+        table=fuentes.source_yield(self.account)
+        self.assertEqual((table['criterion_version'],table['queries']['agency owner']['classified']),('v1',5))
+
+    def test_a_setting_out_of_range_falls_back_to_its_default(self):
+        with patch.dict(os.environ,{'NETWORK_YIELD_MIN_BUYER_RATE':'nan','NETWORK_YIELD_RETEST_DAYS':'9999999999',
+                                    'NETWORK_CANDIDATE_EXPIRY_DAYS':'9999999999'}):
+            self.assertEqual((fuentes.min_buyer_rate(),fuentes.retest_after().days,red.candidate_expiry().days),(0.10,30,3650))
+
     def test_the_operator_command_prints_the_table(self):
         self.judged('ana','commenter',{'referent':REFERENT},6)
         self.judged('q','search',{'query':'CTO retail','audience':'projectapp'},2,buyers=1)
@@ -242,6 +261,37 @@ class ExpiryTests(SourceBase):
         self.assertEqual(AuditEvent.objects.get(action='network.candidates_expired').metadata['expired'],1)
         # Nobody judged her: she counts in no source's yield, and the row stays so she is not discovered again.
         self.assertEqual(fuentes.source_yield(self.account)['referents'][REFERENT]['classified'],2)
+
+    def test_after_a_stall_nobody_expires_by_age_alone(self):
+        # Nothing was read in days (account paused, no budget): the queue did not move, so nobody was passed over.
+        self.seed()
+        Contact.objects.filter(display_name='leida').update(profile_checked_at=timezone.now()-timedelta(days=10))
+        with patch.dict(os.environ,self.ON):
+            self.assertEqual((red.unclassified_backlog(self.account),red.expire_candidates(self.account)),(4,0))
+
+    def test_a_closed_referents_retest_is_read_with_the_searches_and_does_not_expire(self):
+        # With the gate on, what a closed referent still adds measures it again: it must be read, not expire unread.
+        self.judged('malo','commenter',{'referent':REFERENT},6,days=40)
+        self.seed()
+        env=dict(self.ON,NETWORK_YIELD_GATE_ENABLED='true',NETWORK_YIELD_MIN_SAMPLE='5',NETWORK_YIELD_MIN_BUYER_RATE='0.10')
+        with patch.dict(os.environ,env):
+            self.assertEqual(red._retest_referents(self.account),[REFERENT])
+            self.assertEqual(red.expire_candidates(self.account),0)
+            order=list(red.classify_queue(self.account).values_list('display_name',flat=True))
+        self.assertEqual(order,['vieja','leida','busqueda','reciente'])  # one group with the search, by arrival
+
+    def test_an_expired_person_who_sends_an_invitation_is_judged(self):
+        self.seed()
+        with patch.dict(os.environ,self.ON):self.assertEqual(red.expire_candidates(self.account),1)
+        vieja=Contact.objects.get(display_name='vieja')
+        self.assertEqual((vieja.stage,vieja.classification),('discarded',{}))
+        self.assertEqual(fuentes.source_yield(self.account)['referents'][REFERENT]['waiting'],2)  # she waits for nothing
+        person=self.fake.seed_person('vieja-ceo','vieja',headline='CEO')
+        Contact.objects.filter(pk=vieja.pk).update(provider_user_id=person['id'])
+        rid=self.fake.receive_invitation(person['id'],'Hola')
+        red.sync(self.bot,self.account)
+        vieja.refresh_from_db()
+        self.assertEqual((vieja.stage,vieja.invitation_id),('incoming',rid))
 
     def test_on_with_zero_days_nobody_expires(self):
         self.seed()

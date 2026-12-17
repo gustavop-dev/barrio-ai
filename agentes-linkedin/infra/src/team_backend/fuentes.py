@@ -13,13 +13,18 @@ from .models import AuditEvent, Contact
 
 KINDS=('referents','queries','audiences','sources')
 
+LIMIT=100_000  # no setting here makes sense beyond it (days, people, a rate)
+# The roles a source is searched for: a partner search that brings partners yields, though none is a buyer.
+WANTED=('comprador','partner')
+
 def gate_enabled():
     return os.environ.get('NETWORK_YIELD_GATE_ENABLED','false').strip().lower()=='true'
 
 def _number(name,default,cast):
     """A bad value is ignored, never fatal: discovery goes on with the default."""
-    try:return cast(os.environ.get(name,'').strip() or default)
-    except ValueError:return cast(default)
+    try:value=cast(os.environ.get(name,'').strip() or default)
+    except (ValueError,OverflowError):return cast(default)
+    return value if value==value and abs(value)<=LIMIT else cast(default)  # nan and absurd sizes too
 
 def min_sample():
     return max(1,_number('NETWORK_YIELD_MIN_SAMPLE','30',int))
@@ -45,6 +50,9 @@ def current_criterion(rows):
     newest=None;version=''
     for row in rows:
         c=row['classification'] or {};at=_when(c.get('classified_at'))
+        # A classification copied from a colleague's contact (shared_from) carries her criterion and its date: it never
+        # names this account's criterion, or one copy would empty every sample until the next batch of her own.
+        if c.get('shared_from'):continue
         if c.get('criterion_version') and at and (newest is None or at>newest):newest,version=at,c['criterion_version']
     return version
 
@@ -59,24 +67,29 @@ def _keys(row):
 
 def source_yield(account):
     """{criterion_version, referents, queries, audiences, sources}: each a {key: row} with `classified`, `fit`, `buyers`
-    (fit and role comprador), `rate` (buyers/classified, None unclassified), `waiting` (still unclassified) and `last_at`
+    (fit and role comprador), `partners` (fit and role partner), `rate` (buyers and partners over classified, None
+    unclassified), `waiting` (still unclassified) and `last_at`
     (its newest person, discovered or classified: the retest counts from it). With a current criterion only its
     classifications count (current_criterion)."""
-    rows=list(Contact.objects.filter(account=account).values('source','evidence','classification','discovered_at'))
+    rows=list(Contact.objects.filter(account=account).values('source','evidence','classification','discovered_at','stage'))
     version=current_criterion(rows)
     out={kind:{} for kind in KINDS}
     for row in rows:
-        c=row['classification'] or {};counted=bool(c) and (not version or c.get('criterion_version')==version)
+        c=row['classification'] or {}
+        counted=bool(c) and (not version or c.get('criterion_version')==version or bool(c.get('shared_from')))
+        expired=not c and row['stage']=='discarded'  # left the queue unread: it measured nothing and is no try
         at=max(filter(None,[row['discovered_at'],_when(c.get('classified_at'))]))
         for kind,key in _keys(row):
-            item=out[kind].setdefault(key,{'classified':0,'fit':0,'buyers':0,'waiting':0,'last_at':None})
-            if item['last_at'] is None or at>item['last_at']:item['last_at']=at
-            if not c:item['waiting']+=1
+            item=out[kind].setdefault(key,{'classified':0,'fit':0,'buyers':0,'partners':0,'waiting':0,'last_at':None})
+            if not expired and (item['last_at'] is None or at>item['last_at']):item['last_at']=at
+            if not c and not expired:item['waiting']+=1
             if not counted:continue
             item['classified']+=1;item['fit']+=int(bool(c.get('fit')))
             item['buyers']+=int(bool(c.get('fit')) and c.get('role')=='comprador')
+            item['partners']+=int(bool(c.get('fit')) and c.get('role')=='partner')
     for kind in KINDS:
-        for item in out[kind].values():item['rate']=item['buyers']/item['classified'] if item['classified'] else None
+        for item in out[kind].values():
+            item['rate']=(item['buyers']+item['partners'])/item['classified'] if item['classified'] else None
     return {'criterion_version':version,**out}
 
 OPEN,CLOSED,RETEST='open','closed','retest'
@@ -96,8 +109,12 @@ class Gate:
     def state(self,kind,key):
         row=self.table[kind].get(key)
         if not row or row['classified']<self.sample or row['rate']>=self.rate:return OPEN
-        last=max(filter(None,[row['last_at'],self.searched.get(key) if kind=='queries' else None]))
-        return RETEST if last<=self.now-self.after else CLOSED
+        tries=list(filter(None,[row['last_at'],self.searched.get(key) if kind=='queries' else None]))
+        return RETEST if not tries or max(tries)<=self.now-self.after else CLOSED
+
+    def measuring(self,kind):
+        """The sources of a kind that are not open: what they still add is their retest, the people who measure them again."""
+        return [key for key in self.table[kind] if self.state(kind,key)!=OPEN]
 
     def closed_queries(self,queries):
         return {q for q in queries if self.state('queries',q)==CLOSED}
@@ -111,7 +128,7 @@ def report_lines(account,now=None):
     gate=Gate(account,now);table=gate.table
     lines=[f'Rendimiento por fuente · criterio {table["criterion_version"] or "sin versión (cuentan todas las clasificaciones)"}',
            f'Compuerta {"encendida" if gate_enabled() else "apagada"} (NETWORK_YIELD_GATE_ENABLED): se cierra con al menos '
-           f'{gate.sample} clasificados y menos de {gate.rate:.0%} de compradores que encajan; reintento cada {gate.after.days} días.']
+           f'{gate.sample} clasificados y menos de {gate.rate:.0%} de compradores o partners que encajan; reintento cada {gate.after.days} días.']
     verdicts={OPEN:'',CLOSED:' · cerrada',RETEST:' · cerrada, le toca reintento'}
     for kind in KINDS:
         rows=sorted(table[kind].items(),key=lambda kv:(-(kv[1]['rate'] or 0),-kv[1]['classified'],kv[0]))
@@ -119,6 +136,7 @@ def report_lines(account,now=None):
         for key,row in rows:
             rate='sin clasificar' if row['rate'] is None else f'{row["rate"]:.0%}'
             verdict=verdicts[gate.state(kind,key)] if kind in ('referents','queries') else ''
+            partners=f' y {row["partners"]} partners' if row['partners'] else ''
             lines.append(f'  · {key or "(sin audiencia)"}: {row["classified"]} clasificados, {row["fit"]} encajan, '
-                         f'{row["buyers"]} compradores ({rate}); {row["waiting"]} en cola{verdict}')
+                         f'{row["buyers"]} compradores{partners} ({rate}); {row["waiting"]} en cola{verdict}')
     return lines
