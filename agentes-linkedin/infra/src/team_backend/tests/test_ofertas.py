@@ -54,6 +54,9 @@ class ScreenTests(SimpleTestCase):
     def test_not_remote_or_not_english_is_unfit(self):
         self.assertEqual(ofertas.screen('Engineer', ANYWHERE, '', 'hybrid')[:2], ('no_apta', ['no_remota', 'cualquier_pais']))
         self.assertEqual(ofertas.screen('Ingeniera', SPANISH, 'Colombia', 'remote'), ('no_apta', ['no_en_ingles', 'latinoamerica'], 'es'))
+        with patch.dict(os.environ, {'OFERTAS_EN_ESPANOL': 'true'}):
+            eligibility, reasons, language = ofertas.screen('Ingeniera', SPANISH, 'Colombia', 'remote')
+        self.assertEqual((eligibility == 'no_apta', 'no_en_ingles' in reasons, language), (False, False, 'es'))
 
     def test_latin_america_in_the_place_counts(self):
         self.assertEqual(ofertas.screen('Engineer', PLAIN, 'Latin America', 'remote')[:2], ('apta', ['latinoamerica']))
@@ -317,6 +320,13 @@ class RunTests(TestCase):
             result = ofertas.run(self.account)
         self.assertEqual((result['estado'], result['leidas']), ('tope', 2))
         self.assertEqual(JobOffer.objects.filter(detail_read_at__isnull=True).count(), 1)
+
+    def test_the_searches_ask_only_for_easy_apply_when_the_switch_is_on(self):
+        ofertas.run(self.account)
+        self.assertFalse(self.fake.state['job_search_calls'][0]['easy_apply'])
+        with patch.dict(os.environ, {'OFERTAS_SOLO_SENCILLA': 'true'}):
+            ofertas.run(self.account)
+        self.assertTrue(self.fake.state['job_search_calls'][1]['easy_apply'])
 
     def test_the_search_cap_stops_before_searching(self):
         with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=0'}):

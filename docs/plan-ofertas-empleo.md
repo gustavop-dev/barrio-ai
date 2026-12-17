@@ -238,3 +238,5 @@ manage.py ofertas listar <cuenta> [--elegibilidad apta|dudosa|no_apta]
 - **Orden de lectura:** primero los títulos de IA, y dentro de cada grupo los que no están por encima del nivel del miembro (senior, staff, lead, principal…) y los más nuevos.
 - **Ofertas desaparecidas:** una oferta que LinkedIn ya no muestra queda cerrada (`cerrada`) y la ronda sigue; tres seguidas la detienen.
 - **Tope de búsquedas:** al agotarse, lo ya encontrado se sigue leyendo.
+- **Solo solicitud sencilla:** con `OFERTAS_SOLO_SENCILLA=true` las búsquedas piden a LinkedIn solo las ofertas que se postulan dentro de LinkedIn (filtro `f_AL=true`, observado el 17/12/2026: 36 resultados pasaron a 15).
+- **Ofertas en español:** con `OFERTAS_EN_ESPANOL=true` dejan de descartarse por el idioma; el piso salarial y las demás reglas siguen igual.

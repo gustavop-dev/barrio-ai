@@ -506,6 +506,8 @@ class JobOfferTests(SimpleTestCase):
         c,t=connector(('GET',r'^/jobs/search-results/\?',F.jobs_page(())))
         self.assertEqual(c.search_jobs('ai engineer',remote=False,days=7,page=3),[])
         self.assertEqual(t.paths(),['/jobs/search-results/?keywords=ai%20engineer&f_TPR=r604800&start=50'])
+        self.assertEqual(rutas.jobs_page('ai engineer','900001',easy_apply=True),
+                         '/jobs/search-results/?keywords=ai%20engineer&geoId=900001&f_TPR=r86400&f_SAL=f_SA_id_225001%3A272001&f_AL=true')
         for bad in ({'keywords':'  '},{'keywords':'x','page':0},{'keywords':'x','days':365}):
             with self.assertRaises(ConnectorError) as e:c.search_jobs(**bad)
             self.assertEqual(e.exception.kind,'invalid')

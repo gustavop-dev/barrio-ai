@@ -316,7 +316,7 @@ JOBS_REMOTE = 'f_SA_id_225001:272001'
 JOBS_PAGE_SIZE = 25
 
 
-def jobs_page(keywords, geo=None, remote=True, days=1, page=1):
+def jobs_page(keywords, geo=None, remote=True, days=1, page=1, easy_apply=False):
     """The job search page, asked by the address the old one (/jobs/search/) redirects to: a redirect is never followed
     by the navegador service. `geo` is a location id (the same typeahead ids as the people search); `days` the «posted
     in the last» filter; pages are of JOBS_PAGE_SIZE."""
@@ -327,6 +327,10 @@ def jobs_page(keywords, geo=None, remote=True, days=1, page=1):
         query += f'&f_TPR=r{int(days) * 86400}'
     if remote:
         query += '&f_SAL=' + quote(JOBS_REMOTE, safe='')
+    if easy_apply:
+        # OBSERVED 2026-12-17 on one account: the old address's «Solicitud sencilla» filter is kept as it is by this
+        # page (36 results became 15, all applied to inside LinkedIn).
+        query += '&f_AL=true'
     if int(page) > 1:
         query += f'&start={(int(page) - 1) * JOBS_PAGE_SIZE}'
     return '/jobs/search-results/' + query

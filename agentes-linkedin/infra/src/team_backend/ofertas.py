@@ -205,6 +205,18 @@ AI_TITLE = re.compile(r'\b(ai|a\.i\.|ia|llm|genai|gen ai|generative|agentic|agen
 GONE_IN_A_ROW = 3
 
 
+def spanish_too():
+    """OFERTAS_EN_ESPANOL=true: an offer written in Spanish is judged like any other instead of being ruled out. Off (the
+    default) only offers in English pass."""
+    return os.environ.get('OFERTAS_EN_ESPANOL', 'false').strip().lower() in ON
+
+
+def easy_apply_only():
+    """OFERTAS_SOLO_SENCILLA=true: the searches ask LinkedIn only for offers applied to inside LinkedIn («Solicitud
+    sencilla»), the ones the team can send from start to end. Off (the default) they bring every offer."""
+    return os.environ.get('OFERTAS_SOLO_SENCILLA', 'false').strip().lower() in ON
+
+
 def enabled():
     """OFERTAS_ENABLED=true turns the search of job offers on; off (the default) nothing here reads LinkedIn."""
     return os.environ.get('OFERTAS_ENABLED', 'false').strip().lower() in ON
@@ -278,7 +290,7 @@ def screen(title, description, location='', workplace='', salary='', employment=
         return JobOffer.Eligibility.UNFIT, ['no_remota'] + reasons, language
     if paid and floor and paid[1] < floor and not side:
         return JobOffer.Eligibility.UNFIT, ['salario_bajo'] + reasons, language
-    if language == 'es':
+    if language == 'es' and not spanish_too():
         return JobOffer.Eligibility.UNFIT, ['no_en_ingles'] + reasons, language
     if against and not in_favor:
         return JobOffer.Eligibility.UNFIT, reasons, language
@@ -376,7 +388,7 @@ def run(account, connector=None, now=None):
                 # The searches left wait for tomorrow; what is already found is still read.
                 result.update(estado='tope', error=str(exc))
                 break
-            cards = connector.search_jobs(search.keywords, location=search.location_id or None)
+            cards = connector.search_jobs(search.keywords, location=search.location_id or None, **({'easy_apply': True} if easy_apply_only() else {}))
             found = _store_cards(account, search, cards)
             JobSearch.objects.filter(pk=search.pk).update(last_run_at=now or timezone.now(), last_found=len(cards))
             result['busquedas'] += 1
@@ -412,6 +424,10 @@ def run(account, connector=None, now=None):
     except ConnectorError as exc:
         result = _stopped(account, exc, result)
     announce(account, result, read, now)  # what was read before a stop is told too
+    from . import postulaciones
+    prepared = postulaciones.prepare_fit(account, read, now)
+    if prepared:
+        result['preparadas'] = prepared
     return result
 
 

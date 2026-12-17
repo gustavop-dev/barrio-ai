@@ -250,3 +250,33 @@ class ApplicationSendTests(EmploymentBase):
         with patch.object(self.fake,'application_open',side_effect=ConnectorError('Cuenta detenida',pause=True)):
             self.send()
         self.account.refresh_from_db();self.assertTrue(self.account.paused);self.assertIn('detenida',self.app.stop_reason)
+
+
+class AutoPrepareTests(EmploymentBase):
+    """After a round, the fit Easy Apply offers are prepared on their own; nothing is ever sent without approval."""
+    def setUp(self):
+        super().setUp()
+        env=patch.dict(os.environ,{'POSTULACIONES_ENVIO_ENABLED':'true','POSTULACIONES_PREPARAR_SOLAS':'true','POSTULACIONES_TOPE_DIARIO':'2',
+                                   'POSTULACIONES_SIN_APROBACION':'false'})
+        env.start();self.addCleanup(env.stop)
+        self.resume=Resume.objects.create(account=self.account,member=self.member,file='synthetic.pdf',name='cv-ejemplo.pdf',uploaded_to_linkedin=True)
+        self.offers=[self.new_offer(str(200+i),eligibility='apta',apply_kind='linkedin') for i in range(3)]
+    def jobs(self):return Job.objects.filter(kind='send_job_application').count()
+    def test_fit_easy_apply_offers_are_queued_up_to_the_days_cap_with_the_resume_linkedin_has(self):
+        self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),2)
+        apps=JobApplication.objects.filter(offer__in=self.offers)
+        self.assertEqual([(a.channel,a.resume_id,a.approved_at,a.form) for a in apps],[('linkedin',self.resume.pk,None,{'browser':True})]*2)
+        self.assertEqual(self.jobs(),2)
+        self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0)  # the day's cap is spent
+    def test_other_offers_and_an_offer_that_already_has_an_application_are_left_alone(self):
+        rows=[self.new_offer('300',eligibility='dudosa',apply_kind='linkedin'),self.new_offer('301',eligibility='apta',apply_kind='externa'),
+              self.new_offer('302',eligibility='apta',apply_kind='linkedin',status='descartada'),self.offers[0]]
+        JobApplication.objects.create(account=self.account,offer=self.offers[0],state='descartada')
+        self.assertEqual(postulaciones.prepare_fit(self.account,rows),0);self.assertEqual(self.jobs(),0)
+    def test_off_paused_or_without_a_resume_on_linkedin_nothing_is_prepared(self):
+        with patch.dict(os.environ,{'POSTULACIONES_PREPARAR_SOLAS':'false'}):self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0)
+        with patch.dict(os.environ,{'POSTULACIONES_ENVIO_ENABLED':'false'}):self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0)
+        self.account.paused=True;self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0);self.account.paused=False
+        Resume.objects.update(uploaded_to_linkedin=False)
+        self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0)
+        self.assertFalse(JobApplication.objects.exists())
