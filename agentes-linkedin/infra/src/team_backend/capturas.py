@@ -41,6 +41,7 @@ WEEKDAYS_SHORT=['lun','mar','mié','jue','vie','sáb','dom']
 MONTHS=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic']
 SAVED_TEXT='Está en Lo que el equipo sabe de ti · {}'
 CLOSED_QUESTION_TEXT='La pregunta ya estaba cerrada: tu respuesta quedó en Lo que el equipo sabe de ti · Privado'
+OPINION_TEXT='Tu opinión quedó como idea en la mesa editorial'
 UUID=re.compile(r'[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}')
 
 # --------------------------------------------------------------------------- dates and labels
@@ -342,6 +343,10 @@ def _route_question(capture,user,text):
         return (dict(routed,closed_question=str(question.id) if question else capture.context_id),
                 _outcome('dato_guardado',CLOSED_QUESTION_TEXT,'/tu-turno/sabe'),state,role)
     role=item.agent if item.agent in ROLES else 'posicionamiento'
+    if item.kind==TeamQuestion.Kind.OPINION:
+        # His stance on a team topic is an idea on the editorial table (temas.idea_from_opinion), not a fact.
+        return ({'question':str(item.id),'idea':(item.proposed_value or {}).get('idea')},
+                _outcome('anotado',OPINION_TEXT),Capture.State.NOTED,'director_editorial')
     return ({'question':str(item.id),'memory_key':item.memory_key,'memory_version':item.memory_version},
             _outcome('dato_guardado',SAVED_TEXT.format('Público' if item.public_use else 'Privado'),'/tu-turno/sabe'),
             Capture.State.SAVED,role)
@@ -457,7 +462,8 @@ def process(capture_id):
         from . import research, web_sources
         requested,question=research.capture_question(capture)
         urls=web_sources.detect_urls(capture.text)
-        if kind not in ('perfil','perfil_aclaracion') and (requested or urls):
+        # A team topic's idea arrives with the research its topic came from (temas.idea_from_opinion): it is kept.
+        if kind not in ('perfil','perfil_aclaracion') and (requested or urls) and not capture.investigation:
             if not Capture.objects.filter(pk=capture.pk,state=Capture.State.PROCESSING).exists():return _current(capture)
             investigation=research.research(research.ResearchRequest(
                 key=f'capture:{capture.id}',public_question=question,urls=tuple(urls),search=requested,purpose='web-research-capture'))
@@ -572,13 +578,25 @@ def ideas_for_director(now=None,member=None):
     # day_request__contains, never exclude(day_request__state=…): on Postgres a capture without that key gives NULL and
     # the exclude would drop every idea that never had a date problem.
     rows=miembros.own(Capture.objects.all(),member).filter(state=Capture.State.IDEA,created_at__gte=now-timedelta(days=IDEA_DAYS)).exclude(
-        day_request__contains={'state':'problem'}).order_by('-publish_asap','publish_asap_expected_slot','-created_at')[:IDEA_LIMIT]
+        day_request__contains={'state':'problem'}).order_by('-publish_asap','publish_asap_expected_slot','-created_at')
+    # His own ideas first: an idea born from a team topic (temas.py) only takes a place his own left free, unless he
+    # asked to publish it at once.
+    from django.db.models import Q
+    team=Q(routed_to__has_key='team_topic',publish_asap=False)
+    own=list(rows.exclude(team)[:IDEA_LIMIT])
+    rows=own+list(rows.filter(team)[:IDEA_LIMIT-len(own)]) if len(own)<IDEA_LIMIT else own
     return [{'id':str(c.id),'text':_clip(c.text,6000),'date':_local(c.created_at).date().isoformat(),
              'investigation':c.investigation,
              'purpose':c.purpose,'publish_asap':c.publish_asap,'evidence':c.publish_asap_evidence,
              'expected_slot':c.publish_asap_expected_slot.isoformat() if c.publish_asap_expected_slot else None,
              'extra':is_extra(c),'gasp_type':(c.understanding or {}).get('gasp_type') if (c.understanding or {}).get('gasp_type') in ('G','A','S','P') else None,
-             'photos':[{'id':str(p.id),'note':p.note,'ai_edit':p.ai_edit} for p in c.photos.filter(category='posts')]} for c in rows]
+             'photos':[{'id':str(p.id),'note':p.note,'ai_edit':p.ai_edit} for p in c.photos.filter(category='posts')],
+             **({'team_topic':_team_topic(c)} if (c.routed_to or {}).get('team_topic') else {})} for c in rows]
+
+def _team_topic(capture):
+    """What the director reads about the topic behind an idea: where it came from, never the question's id."""
+    topic=capture.routed_to['team_topic']
+    return {k:topic[k] for k in ('topic','source','author','post_id','times_median','title','site','published','url') if topic.get(k) not in (None,'')}
 
 def feedback_for_director(now=None,member=None):
     """`feedback_from_gustavo`: her comments on her pieces in the last 30 days, with the piece's thesis."""

@@ -1042,6 +1042,8 @@ class TeamQuestion(models.Model):
     class Kind(models.TextChoices):
         ASK='ask','El equipo necesita un dato'
         CONFIRM='confirm','Confirmar un dato propuesto'
+        # «Temas del equipo» (temas.py): a topic the team proposes; his answer is an editorial idea, never a stored fact.
+        OPINION='opinion','Opinión sobre un tema que propone el equipo'
     class State(models.TextChoices):
         OPEN='open','Abierta'
         ANSWERED='answered','Respondida'

@@ -507,7 +507,7 @@ def trabajos(request):
 
 
 # The periodic content jobs queued with miembros.job_params (the first member's carry no `member`).
-CONTENT_JOBS = ('prepare_piece', 'plan_week', 'weekly_summary', 'monthly_review')
+CONTENT_JOBS = ('prepare_piece', 'plan_week', 'weekly_summary', 'monthly_review', 'propose_topics')
 
 
 # Organizaciones, phase 7: what an INACTIVE member (being onboarded, or deactivated) may still do for herself: see who she

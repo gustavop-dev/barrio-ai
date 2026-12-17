@@ -9,12 +9,14 @@ import type { TurnoAction, TurnoCard as TurnoCardData, TurnoOpportunity, TurnoPr
 import { CONTACT_MODALITY_LABEL, CONTACT_ROLE_LABEL, labelOf } from '@compartido/logic/format';
 import { messageText } from '@compartido/logic/personas';
 import { APPROVE_HINT, evidenceLines, metricName } from '@compartido/logic/revisionMensual';
+import { purposeLabel, questionSource } from '@compartido/logic/turnoCard';
 import { approvalNoteLabel, clock, createdText, dayAndTime, deadlineInfo, extras, longDate, PRIORITY_LABEL, PROVISIONAL_VOICE_LABEL, provisionalVoice } from '@compartido/logic/turno';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Linking, Pressable, StyleSheet, View } from 'react-native';
 import { Icon } from '@/components/icons';
 import { AgentPortrait, Avatar, Badge, Button, Card, ConfirmSheet, CopyButton, ErrorRetry, LabelChip, T, useToast, type ButtonVariant } from '@/components/ui';
+import { ExternalLink } from '@/components/ui/ExternalLink';
 import { isHttps, openLink } from '@/navigation';
 import { haptic } from '@/theme/motion';
 import { colors, space } from '@/theme/tokens';
@@ -463,12 +465,14 @@ function CardDetails({ card }: { card: TurnoCardData }) {
   if (card.referent_change || card.referent_experiment) return <ReferentDetails card={card} />;
   if (card.question) {
     const purpose = card.question.purpose || card.body;
-    return purpose ? (
+    const source = questionSource(card.question);
+    return purpose || source ? (
       <View style={styles.block}>
         <T variant="etiqueta" soft>
-          Para qué
+          {purposeLabel(card.question)}
         </T>
-        <T soft>{purpose}</T>
+        {purpose ? <T soft>{purpose}</T> : null}
+        {source ? <ExternalLink href={source.url}>{source.label}</ExternalLink> : null}
       </View>
     ) : null;
   }

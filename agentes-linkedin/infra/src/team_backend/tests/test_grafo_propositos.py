@@ -25,6 +25,7 @@ EDGE_PURPOSES = {
     ('comentar',): ('operador:_draft_comment',),
     ('pieza_diaria_gate_0', 'politica_red'): ('lider:_review',),
     ('investigar_pieza',): ('editorial:_run', 'editorial:_story_research'),
+    ('temas_investigar',): ('temas:world',),
     ('proponer_visual',): ('editor_visual:propose',),
     ('disenar',): ('imagenes:design',),
     ('revisar_imagen',): ('connectors_images:ImageConnector.check',),

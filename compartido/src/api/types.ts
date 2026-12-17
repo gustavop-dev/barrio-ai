@@ -1219,8 +1219,12 @@ export type QuestionState = 'open' | 'answered' | 'declined';
 
 export interface Question {
   id: string;
-  /** ask: open question; confirm: confirm or correct a proposed value. */
-  kind: 'ask' | 'confirm';
+  /**
+   * ask: open question; confirm: confirm or correct a proposed value; opinion: a current topic the team proposes
+   * («Temas del equipo»): his answer becomes a post idea, never a stored fact. Its `proposed_value` is
+   * `{tema, por_que, fuente: {tipo: 'referente' | 'web', url, autor?, medio?}}`.
+   */
+  kind: 'ask' | 'confirm' | 'opinion';
   agent: string;
   agent_label: string;
   question: string;
@@ -1234,7 +1238,7 @@ export interface Question {
   postponed_until: string | null;
   pending: boolean;
   expired: boolean;
-  /** `piece:<id>` or `memoria`. */
+  /** `piece:<id>`, `memoria`, or `tema:outlier:<post id>` / `tema:web:<run key>:<n>` on an opinion. */
   origin: string;
   state: QuestionState;
   answer: string;

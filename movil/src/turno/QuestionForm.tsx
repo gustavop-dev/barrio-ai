@@ -6,6 +6,7 @@ import { undoPregunta } from '@compartido/api/endpoints';
 import { useAnswerPregunta, useDeclinePregunta, usePostponePregunta } from '@compartido/api/hooks';
 import type { Question, QuestionAnswer } from '@compartido/api/types';
 import { longDate } from '@compartido/logic/turno';
+import { isOpinion, OPINION_DECLINE_TEXT, OPINION_LABEL, OPINION_PLACEHOLDER, OPINION_SAVED } from '@compartido/logic/turnoCard';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -111,7 +112,16 @@ function AnswerField({ question, value, text, onValue, onText }: { question: Que
         />
       );
     default:
-      return <Field label="Tu respuesta" placeholder={DETAIL_PLACEHOLDER} value={text} onChangeText={onText} multiline testID={`answer-${question.id}`} />;
+      return (
+        <Field
+          label={isOpinion(question) ? OPINION_LABEL : 'Tu respuesta'}
+          placeholder={isOpinion(question) ? OPINION_PLACEHOLDER : DETAIL_PLACEHOLDER}
+          value={text}
+          onChangeText={onText}
+          multiline
+          testID={`answer-${question.id}`}
+        />
+      );
   }
 }
 
@@ -150,7 +160,7 @@ export function QuestionForm({ question, cardId, resolved = false }: { question:
     try {
       await answer.mutateAsync({ questionId: question.id, answer: body });
       haptic('actionSuccess');
-      toast.show('Guardado. El equipo ya puede usarlo', { undo: () => void undo() });
+      toast.show(isOpinion(question) ? OPINION_SAVED : 'Guardado. El equipo ya puede usarlo', { undo: () => void undo() });
       exits.resolve(cardId, { kind: 'done', lead: 'check', by: buttonKey.answer });
     } catch {
       haptic('actionError');
@@ -190,7 +200,8 @@ export function QuestionForm({ question, cardId, resolved = false }: { question:
   return (
     <View style={styles.form}>
       <AnswerField question={question} value={value} text={text} onValue={setValue} onText={setText} />
-      <VisibilityField value={publicUse} onChange={setPublicUse} disabled={busy} />
+      {/* An opinion is material for a post, not a fact with a visibility. */}
+      {isOpinion(question) ? null : <VisibilityField value={publicUse} onChange={setPublicUse} disabled={busy} />}
       <ErrorRetry error={answer.error ?? postpone.error} />
       <View style={styles.actions}>
         {resolved ? (
@@ -225,7 +236,7 @@ export function QuestionForm({ question, cardId, resolved = false }: { question:
             setDeclining(false);
           }}
         >
-          La pregunta se cierra y el equipo no volverá a hacerla. Tampoco podrá contar esto en público.
+          {isOpinion(question) ? OPINION_DECLINE_TEXT : 'La pregunta se cierra y el equipo no volverá a hacerla. Tampoco podrá contar esto en público.'}
         </ConfirmSheet>
       ) : null}
     </View>

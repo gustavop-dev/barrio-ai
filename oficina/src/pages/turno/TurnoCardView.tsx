@@ -24,6 +24,8 @@ import {
   modalFor,
   noticeText,
   orderedActions,
+  purposeLabel,
+  questionSource,
   successMessage,
   swipeIntents,
   TYPE_LABEL,
@@ -422,10 +424,12 @@ function CardDetails({ card }: { card: TurnoCard }) {
   if (card.referent_change || card.referent_experiment) return <ReferentDetails card={card} />;
   if (card.question) {
     const purpose = card.question.purpose || card.body;
-    return purpose ? (
+    const source = questionSource(card.question);
+    return purpose || source ? (
       <div className="turno-block">
-        <p className="turno-label">Para qué</p>
-        <p className="turno-body suave">{purpose}</p>
+        <p className="turno-label">{purposeLabel(card.question)}</p>
+        {purpose ? <p className="turno-body suave">{purpose}</p> : null}
+        {source ? <ExternalLink href={source.url}>{source.label}</ExternalLink> : null}
       </div>
     ) : null;
   }
