@@ -2,12 +2,12 @@
 import asyncio
 import os
 import re
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import politica, vista
+from . import greenhouse, politica, vista
 from .contrato import Result, Stop, key, read_form, review
 
 # ASSUMED native HTML/accessibility conventions; unsupported controls stop instead of approximating an answer.
@@ -30,22 +30,36 @@ def captcha_host(url):
     return any(name==h or name.endswith('.'+h) for h in CAPTCHA_HOSTS)
 
 
+def same(q,actual,expected):
+    """A telephone is the same number however the page spaces it."""
+    if q.native_type=='tel':return re.sub(r'[^\d+]','',actual or '')==re.sub(r'[^\d+]','',expected or '')
+    return actual==expected
+
+
 class Session:
     def __init__(self,request,page,ledger,workspace):
         self.request,self.page,self.ledger,self.workspace=request,page,ledger,Path(workspace)
         self.result=Result();self.rows={};self.selector='form';self.write=False;self.blocked='';self.current=None
-        self.dropped=0;self.captcha=False;self.cdp_url='';self.generic=False;self.sealed=False;self.terminal=False;self.filled_questions={}
+        self.dropped=0;self.captcha=False;self.dialect=None;self.member=False;self.cdp_url='';self.generic=False;self.sealed=False;self.terminal=False;self.filled_questions={}
 
     async def route(self,route):
         r=route.request
         try:
             if self.request.assisted and captcha_host(r.url):await route.continue_();return  # the member's human check
-            if self.request.assisted and self.write and r.method not in ('GET','HEAD','OPTIONS') and self.request.allows(r.url):
+            if self.dialect and self.request.assisted and self.write and not self.member and r.method=='POST' and self.dialect_upload(r.url):
+                await route.continue_();return  # the approved résumé, to the employer's own upload bucket
+            try:allowed=self.request.allows(r.url)
+            except Stop:allowed=False  # not even an https address (OBSERVED 2026-12-16): dropped like any other host
+            if not allowed and greenhouse.companion(r.url,self.request.domains):
+                # The board's own other hosts: reading from them is always fine; writing, only once the member sends.
+                if r.method in ('GET','HEAD','OPTIONS'):await route.continue_();return
+                allowed=self.member
+            if self.request.assisted and self.member and r.method not in ('GET','HEAD','OPTIONS') and allowed:
                 # The member is sending (or the page saves on the way): from here it counts as an attempt, for good.
                 if not self.result.attempted and not self.ledger.claim(self.request.application_id):
                     raise Stop('Ya hubo un intento para esta postulación; no se repite.')
                 self.result.attempted=True
-            if not self.request.allows(r.url):
+            if not allowed:
                 # OBSERVED 2026-12-15 (Greenhouse, Ashby, Lever): the public form loads its scripts, styles and fonts
                 # from other hosts. Those static GETs pass; anything else off-domain (analytics, frames, posts) is dropped
                 # without ending the run. A top-level navigation off-domain still stops it.
@@ -66,6 +80,8 @@ class Session:
             self.blocked=str(exc);await route.abort();return
         await route.continue_()
 
+    def dialect_upload(self,url):return greenhouse.upload_host(url)
+
     async def guard(self):
         if self.terminal:raise Stop('La ejecución ya terminó.')
         if self.blocked:raise Stop(self.blocked)
@@ -77,7 +93,9 @@ class Session:
         await self.guard()
         root=self.page.locator(self.selector)
         if await root.count()!=1:raise Stop('No se reconoce un único formulario público.')
-        page=read_form(await root.evaluate(SNAPSHOT))
+        try:page=read_form(await self.dialect.snapshot(self) if self.dialect else await root.evaluate(SNAPSHOT))
+        except Stop:raise
+        except ValueError as exc:raise Stop(str(exc)) from None  # the reader's own reason, never a blind stop
         if not page.questions:raise Stop('El formulario no expone preguntas reconocibles.')
         if len({q.text for q in page.questions})!=len(page.questions):raise Stop('Hay etiquetas repetidas en el formulario.')
         # Disallow generated reader IDs: the executor must identify each native control exactly.
@@ -101,8 +119,10 @@ class Session:
         for q in page.questions:
             prior=self.filled_questions.get(key(q))
             if prior and prior.id!=q.id:raise Stop('Una pregunta se repite en varios controles; requiere revisión.')
-            row=self.request.answer(q);value=row['answer'];controls=await self.controls(q)
-            if q.kind=='radio':
+            row=self.request.answer(q);value=row['answer']
+            custom=bool(self.dialect and self.dialect.custom(q));controls=[] if custom else await self.controls(q)
+            if custom:await self.dialect.set(self,q,value)
+            elif q.kind=='radio':
                 matches=[]
                 for c in controls:
                     label=await c.evaluate("e=>e.getAttribute('aria-label')||[...(e.labels||[])].map(l=>l.textContent.trim()).join(' ')")
@@ -127,10 +147,11 @@ class Session:
             row=self.request.answer(q)
             if not row:raise Stop('Hay respuestas sin fuente confirmada.')
             if q.kind=='file':
-                await self.verify_file((await self.controls(q))[0])
+                if self.dialect:await self.dialect.verify_file(self)
+                else:await self.verify_file((await self.controls(q))[0])
             else:
                 value='true' if q.prefilled is True else 'false' if q.prefilled is False else q.prefilled
-                if value!=row['answer']:raise Stop('El campo no coincide con la respuesta confirmada.')
+                if not same(q,value,row['answer']):raise Stop('El campo no coincide con la respuesta confirmada.')
 
     async def verify_file(self,control):
         # Check actual uploaded bytes, not just a model-controlled filename/size.
@@ -142,6 +163,7 @@ class Session:
 
     async def verify_all(self):
         # Earlier wizard fields must remain in the form (possibly hidden); a removed field cannot be submitted.
+        if self.dialect:return  # one page: verify() just read every field again
         for k,q in self.filled_questions.items():
             controls=await self.controls(q);expected=self.rows[k]['answer']
             if q.kind=='file':
@@ -171,7 +193,8 @@ class Session:
             self.result.state='lista_para_enviar';self.result.reason='La solicitud espera tu aprobación.';return
         if self.request.expires_at and datetime.now(timezone.utc)>=self.request.expires_at:
             raise Stop('La oferta o autorización de esta ejecución venció; no se envió.')
-        if self.captcha:
+        if self.captcha or self.dialect:
+            self.result.captcha=True
             if not (self.request.assisted and self.request.hold):
                 self.result.state='lista_para_enviar'
                 self.result.reason='El sitio pide una verificación humana; falta que la completes y envíes tú.';return
@@ -193,20 +216,23 @@ class Session:
         """The filled form stays open for the member, who passes the human check and presses the site's own button in
         the remote view. Nothing is clicked here. Sent only on the site's confirmation; a send that left without one
         is an attempt that nobody repeats."""
-        hold=self.request.hold;self.result.state='verificacion';self.write=True;hold.ready.set()
-        mark=self.page.get_by_text(confirmation,exact=True)
+        hold=self.request.hold;self.write=True
         try:
+            if self.dialect:await self.dialect.attach(self)
+            self.member=True;self.result.state='verificacion';hold.ready.set()
+            exact=isinstance(confirmation,str)
+            mark=self.page.get_by_text(confirmation,exact=True) if exact else self.page.get_by_text(confirmation).first
             while hold.left()>0 and not hold.cancel.is_set():
                 if self.blocked:raise Stop(self.blocked)
                 if not self.page.context.pages or self.page.is_closed():raise Stop('La ventana de la verificación se cerró.')
-                if await mark.count()==1 and await mark.is_visible():
+                if await mark.count()==1 and await mark.is_visible() and (exact or not await self.page.locator(self.selector).count()):
                     self.result.confirmation=await mark.inner_text();self.result.confirmation_url=self.page.url
                     self.result.attempted=True;self.result.state='enviada';return
                 await asyncio.sleep(0.5)
             raise Stop('El envío pudo haber salido; revisa el sitio del empleador. No se repetirá.' if self.result.attempted else
                        'Cancelaste la verificación; no se envió.' if hold.cancel.is_set() else
                        'Se acabó el tiempo de la verificación; no se envió.')
-        finally:self.write=False
+        finally:self.write=False;self.member=False
 
     async def advance(self):
         await self.verify()
@@ -245,6 +271,9 @@ async def browser(request,ledger,workspace):
             await context.route('**/*',session.route)
             await context.route_web_socket('**/*',lambda ws:ws.close())
             await page.goto(request.apply_url,wait_until='domcontentloaded',timeout=30000)
+            # OBSERVED 2026-12-16 (Greenhouse): the form's own scripts finish after the first paint; sealed before
+            # that, its lists never open. Off-domain requests stay limited to static files meanwhile.
+            with suppress(Exception):await page.wait_for_load_state('load',timeout=15000)
             await session.guard();session.sealed=True
             yield session
         finally:await context.close()
