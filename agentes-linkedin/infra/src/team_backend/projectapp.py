@@ -192,11 +192,13 @@ def audience_shares():
         if key.strip() in AUDIENCES and value.strip().isdigit() and int(value)>0:out[key.strip()]=int(value)
     return out or {'projectapp':28,'startup':12,'partner':12}
 
-def next_search(done_by_audience):
+def next_search(done_by_audience,skip=()):
     """(audience, query) of the next search: the audience furthest below its share of the searches done (ties in the
     order of AUDIENCES), then its next query in rotation. `done_by_audience`: {audience: searches done}. None without
-    queries."""
-    queries=audience_queries();shares=audience_shares()
+    queries. `skip`: queries out of the rotation (BAR-26, fuentes.Gate: they bring almost no buyers); an audience left
+    without queries gives its turn away."""
+    queries={a:[q for q in qs if q not in skip] for a,qs in audience_queries().items()}
+    queries={a:qs for a,qs in queries.items() if qs};shares=audience_shares()
     ready=[a for a in AUDIENCES if a in queries and a in shares]
     if not ready:return None
     audience=min(ready,key=lambda a:(done_by_audience.get(a,0)/shares[a],AUDIENCES.index(a)))

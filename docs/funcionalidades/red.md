@@ -45,6 +45,7 @@ miembro todo lo de esta página sigue igual.
 | [BAR-23](#bar-23) | Su respuesta, el enlace de agenda (Cal.com), la entrega del lead y la lectura semanal del embudo (outbound, fase 6) | backend · Tu turno | implementado, apagado |
 | [BAR-24](#bar-24) | Compradores por niveles y con puntaje, Latinoamérica después de EE. UU. y cupos blandos por papel | backend · API | funciona |
 | [BAR-25](#bar-25) | El comprador de ProjectApp, el partner y la prueba de tres meses por segmento | backend · API · PWA | implementado, apagado |
+| [BAR-26](#bar-26) | Rendimiento por fuente: compuerta del descubrimiento, reparto, cola por origen y caducidad | backend | implementado, apagado |
 
 ---
 
@@ -957,3 +958,39 @@ Rampa RED-02: etapa 1 **5/día, 20/semana**, etapa 2 **10/50**, etapa 3 **20/100
   - `tests/test_comprador_e2e.py` (`ProjectAppPathTests`): el comprador de ProjectApp de la búsqueda a la aceptación y el partner de la búsqueda a la invitación.
   - `compartido/src/logic/conexiones.test.ts`: «Partner» y «Partners».
   - En local (17/11/2026), solo los archivos tocados y los que cubren el cambio, en una PostgreSQL desechable: `test_comprador_projectapp` (32), `test_comprador_e2e` (70), los módulos de niveles, calentamiento, comprador, red y red EE. UU. (133), respuesta, primer mensaje, secuencia, nota y comentario (81), grafo, biblioteca, evaluaciones, fase 2, auditorías y ProjectApp (170), `test_operador` (22); jest de conexiones y resultados (24). Seis mutaciones (regla de tamaño, punto medio del tamaño, caso de otro segmento, 60/40, reenvío doble, interruptor siempre encendido), todas detectadas. La regresión completa, en CI.
+
+## Rendimiento por fuente (17/12/2026)
+
+### BAR-26 · Rendimiento por fuente: compuerta del descubrimiento, reparto, cola por origen y caducidad <a id="bar-26"></a>
+
+- **Dónde:** backend
+- **Estado:** implementado, apagado (cada parte tiene su interruptor; apagados o sin fijar, el descubrimiento y la clasificación son los de antes)
+- **Qué hace para Gustavo:** deja de gastar lecturas de perfil y clasificaciones en fuentes que casi no traen compradores. En producción (12/2026) el 67 % de 1.173 personas clasificadas no encajaba: los comentaristas de referentes dieron 51 compradores de 643 (8 %) y las búsquedas 173 de 494 (35 %).
+- **Por qué antes de la lectura:** comentaristas y resultados de búsqueda llegan sin titular; el titular lo trae la lectura de perfil. No hay nada que filtrar por titular sin gastar la lectura, así que el ahorro sale de decidir quién entra y quién avanza en la cola con lo que ya se sabe: `Contact.source` y `Contact.evidence` (referente, consulta, audiencia).
+- **Código:** `fuentes.py` (`source_yield`, `Gate`, `report_lines`), `red.discover`, `red.classify_queue`, `red.expire_candidates`, `red.unclassified_backlog`, `projectapp.next_search(skip=…)`, `manage.py operador rendimiento-fuentes`. Sin migraciones y sin cambios en los prompts.
+- **Rendimiento (`fuentes.source_yield`):** por referente (comentaristas), por consulta, por audiencia de búsqueda y por origen: clasificados, encajan, compradores que encajan (`fit` y `role: comprador`), tasa de compradores, cuántos esperan en la cola y la fecha de su última persona. Solo cuentan las clasificaciones del criterio vigente (`classification.criterion_version` de la clasificación más reciente); si ninguna lleva versión, cuentan todas.
+- **Compuerta (`NETWORK_YIELD_GATE_ENABLED`, por defecto `false`):** un referente o una consulta con al menos `NETWORK_YIELD_MIN_SAMPLE` (30) clasificados y menos de `NETWORK_YIELD_MIN_BUYER_RATE` (0,10) de compradores queda cerrado. Un referente cerrado no aporta candidatos, pero sus comentarios se siguen leyendo y guardando (`referent_comments`, `store_audience`). Una consulta cerrada sale de la rotación; una audiencia sin consultas cede su turno. `network.discovered` guarda `yield_closed_referents` y `yield_closed_queries`.
+- **Reintento:** una fuente cerrada no se abandona para siempre. Cuando su última persona (descubierta o clasificada) y, en una consulta, su última búsqueda tienen más de `NETWORK_YIELD_RETEST_DAYS` (30) días, aporta hasta `NETWORK_YIELD_RETEST_SAMPLE` (5) personas en un turno; esas personas la vuelven a cerrar hasta el siguiente reintento, o la abren si su tasa sube.
+- **Reparto (`NETWORK_COMMENTER_SHARE`, sin fijar):** fracción del cupo del turno para comentaristas cuando hay búsquedas. Sin fijar o inválida, la fórmula de antes (`max_new - min(max_new // 2, 5 × búsquedas)`: 10 de 15 con una búsqueda, 8 de 15 con dos). Con `0` los comentarios se leen igual para la evidencia y no entra ningún comentarista.
+- **Cola por origen (`NETWORK_CLASSIFY_PRIORITY`, por defecto `false`):** en vez de por llegada, se clasifica primero a quien envió una invitación, luego a quien llegó por un post propio, a mano o referido, luego las búsquedas de las audiencias `projectapp` y `startup`, luego las demás búsquedas y al final los comentaristas de referentes; por llegada dentro de cada grupo.
+- **Caducidad (con la cola por origen):** un comentarista en `candidate`, sin clasificar y sin perfil leído, descubierto hace más de `NETWORK_CANDIDATE_EXPIRY_DAYS` (14; `0` no caduca a nadie) deja de contar en la cola que frena el descubrimiento (`NETWORK_DISCOVER_MAX_BACKLOG`) y, al clasificar o descubrir, pasa a `discarded` con el evento `expired` en su memoria, sin clasificación. La fila se conserva: no se vuelve a descubrir ni cuenta en ningún rendimiento. Se registra `network.candidates_expired`.
+- **Dónde se ve:** `manage.py operador --usuario U rendimiento-fuentes --cuenta ID` imprime la tabla y qué cerraría la compuerta, esté encendida o no (solo lectura).
+- **Criterios de aceptación:**
+  1. **Dado** personas clasificadas de un referente, de varias consultas y audiencias, **cuando** se calcula el rendimiento, **entonces** cada fuente trae sus clasificados, los que encajan, los compradores que encajan y los que esperan; con un criterio vigente solo cuentan sus clasificaciones.
+  2. **Dado** `NETWORK_YIELD_GATE_ENABLED=false`, **cuando** corre el descubrimiento con una fuente sin compradores, **entonces** descubre como antes y el resumen no trae claves `yield_*`.
+  3. **Dado** la compuerta encendida y un referente cerrado, **cuando** corre el descubrimiento, **entonces** sus posts se leen y quedan marcados como leídos, y no se crea ningún candidato suyo.
+  4. **Dado** la compuerta encendida y una consulta cerrada, **cuando** corre el descubrimiento, **entonces** la búsqueda del turno es la siguiente consulta abierta; si todas están cerradas, no se busca.
+  5. **Dado** una fuente con menos clasificados que la muestra mínima, o con una tasa igual o mayor que la mínima, **cuando** corre el descubrimiento, **entonces** sigue abierta.
+  6. **Dado** una fuente cerrada cuya última persona tiene más de 30 días, **cuando** corre el descubrimiento, **entonces** aporta como mucho `NETWORK_YIELD_RETEST_SAMPLE` personas y en el turno siguiente vuelve a estar cerrada.
+  7. **Dado** `NETWORK_COMMENTER_SHARE=0.2` y un cupo de 15, **cuando** corre el descubrimiento, **entonces** entran 3 comentaristas y 12 personas de búsqueda; sin fijar, 10 y 5 como antes.
+  8. **Dado** `NETWORK_CLASSIFY_PRIORITY=true`, **cuando** se arma el lote, **entonces** van primero las invitaciones recibidas y al final los comentaristas; apagado, por llegada.
+  9. **Dado** la cola por origen y un comentarista sin leer de hace 15 días, **cuando** se clasifica, **entonces** pasa a `discarded` con el evento `expired`, no entra en el lote y no cuenta en la cola; uno ya leído, uno reciente o una persona de búsqueda no caducan. Apagado, nadie caduca.
+- **Brechas:**
+  - El criterio vigente es el de la clasificación más reciente: cada cambio de criterio (prompt, umbral, curso u orientación) reinicia la muestra y la compuerta no cierra nada hasta reunir de nuevo `NETWORK_YIELD_MIN_SAMPLE` por fuente.
+  - El referente se identifica por su nombre (`evidence.referent`); si cambia de nombre, su muestra empieza de cero.
+  - La compuerta no cierra audiencias enteras ni invitaciones recibidas: su rendimiento solo se muestra.
+  - Una persona caducada no vuelve sola a la cola.
+  - No se midió contra datos reales: los umbrales (30, 10 %, 30 días, 5, 14 días) son los de partida.
+- **Cobertura QA:**
+  - `tests/test_fuentes_red.py` (19): rendimiento y versión del criterio, comando, compuerta apagada y encendida, muestra y tasa, reintento, rotación por audiencia con consultas cerradas, reparto, cola por origen y caducidad.
+  - Las pruebas corren en GitHub CI, no en local. Antes de fijarse esa regla (17/12/2026) `test_fuentes_red` se corrió una vez en una PostgreSQL desechable; `test_red`, `test_red_eeuu` y `test_comprador_projectapp` no terminaron de correr en local y los verifica CI.

@@ -68,6 +68,10 @@ class Command(BaseCommand):
         cola=sub.add_parser('reclasificar-cola',help='Devuelve al clasificador a las personas que siguen en cola (encajan, sin seguir ni invitar) clasificadas antes de una fecha; sin --confirmar solo cuenta')
         cola.add_argument('--cuenta',required=True);cola.add_argument('--antes',required=True,help='Fecha y hora ISO con zona, por ejemplo 2026-11-12T20:40:00+00:00')
         cola.add_argument('--confirmar',action='store_true')
+        ren=sub.add_parser('rendimiento-fuentes',help='De cada referente, consulta y audiencia de búsqueda: cuántas personas se '
+                           'clasificaron, cuántas encajan y cuántas son compradores que encajan, y qué fuentes cierra la '
+                           'compuerta (NETWORK_YIELD_GATE_ENABLED). Solo lectura')
+        ren.add_argument('--cuenta',required=True)
         tar=sub.add_parser('rehacer-tarjetas',help='Piezas cuya imagen es la tarjeta genérica de marca: las lista con el costo '
                            'estimado; con --confirmar rehace cada imagen (llamadas pagadas) y la nueva versión pasa por el líder. '
                            'Las ya publicadas no se pueden cambiar')
@@ -321,6 +325,9 @@ class Command(BaseCommand):
                 result=red.requeue(user,account,before,confirm=o['confirmar'])
                 self.stdout.write(f"En cola clasificadas antes de {before.isoformat()}: {result['found']}. "+
                                   (f"Devueltas al clasificador: {result['requeued']}." if o['confirmar'] else 'Con --confirmar vuelven al clasificador.'))
+            elif o['accion']=='rendimiento-fuentes':
+                from team_backend import fuentes
+                for line in fuentes.report_lines(account):self.stdout.write(line)
             elif o['accion']=='rehacer-tarjetas':
                 from team_backend import editorial, retoque
                 plan=retoque.redo_images(user,account,confirm=o['confirmar'])

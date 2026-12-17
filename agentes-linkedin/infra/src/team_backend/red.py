@@ -494,8 +494,59 @@ def _pause_on(account,exc):
 
 # --------------------------------------------------------------------------- DESC-05 / DESC-02: discovery
 
-def unclassified_backlog(account):
-    return Contact.objects.filter(account=account,stage='candidate',classification={}).count()
+def classify_priority():
+    """NETWORK_CLASSIFY_PRIORITY=true: the classification queue goes by source instead of by arrival (classify_queue) and
+    an unread commenter stops waiting after NETWORK_CANDIDATE_EXPIRY_DAYS (expire_candidates). Off, as before."""
+    return setting('NETWORK_CLASSIFY_PRIORITY','false').strip().lower()=='true'
+
+def candidate_expiry():
+    """NETWORK_CANDIDATE_EXPIRY_DAYS (14); 0 never expires anyone."""
+    try:return timedelta(days=max(0,int(setting('NETWORK_CANDIDATE_EXPIRY_DAYS','14'))))
+    except ValueError:return timedelta(days=14)
+
+def _expired_candidates(account,now=None):
+    """Commenters nobody read or classified in candidate_expiry(): with the priority on they are the last of the queue,
+    and without an expiry the ones that never get their turn would fill the backlog that holds discovery. Nobody else
+    expires: a requeued person or one whose profile was read already cost her read."""
+    rows=Contact.objects.filter(account=account,stage='candidate',classification={},source=Contact.Source.COMMENTER,
+                                profile_checked_at__isnull=True)
+    if not classify_priority() or not candidate_expiry():return rows.none()
+    return rows.filter(discovered_at__lt=(now or timezone.now())-candidate_expiry())
+
+EXPIRED_RULE='Caducó sin clasificar: {dias} días en la cola detrás de fuentes que rinden más (NETWORK_CANDIDATE_EXPIRY_DAYS).'
+
+def expire_candidates(account,now=None):
+    """Take the expired candidates out of the queue: stage `discarded` with an `expired` event in their memory and no
+    classification (nobody judged them, so no yield counts them). Rows stay: a known person is not discovered again."""
+    detail=EXPIRED_RULE.format(dias=candidate_expiry().days);done=0
+    for pk in list(_expired_candidates(account,now).values_list('pk',flat=True)):
+        with transaction.atomic():
+            contact=Contact.objects.select_for_update().get(pk=pk)
+            if contact.stage!='candidate' or contact.classification or contact.profile_checked_at:continue
+            _stage(contact,'discarded','expired',detail);contact.save();done+=1
+    if done:operador._audit(None,'network.candidates_expired',account.id,expired=done,days=candidate_expiry().days)
+    return done
+
+def unclassified_backlog(account,now=None):
+    return Contact.objects.filter(account=account,stage='candidate',classification={}).count()-_expired_candidates(account,now).count()
+
+# NETWORK_CLASSIFY_PRIORITY: searches of these audiences go before the other searches (the two buyer lines).
+PRIORITY_AUDIENCES=('projectapp','startup')
+
+def classify_queue(account):
+    """Who is classified next. By arrival, as before; with NETWORK_CLASSIFY_PRIORITY, by what is known before the profile
+    read, the scarce part: received invitations, then people who came on their own or by hand (own post, manual,
+    referral), searches of the buyer audiences, the other searches and, last, referents' commenters (8 % buyers against
+    35 % of the searches, production, 12/2026). By arrival inside each group."""
+    rows=Contact.objects.filter(account=account,classification={},stage__in=['candidate','incoming'])
+    if not classify_priority():return rows.order_by('discovered_at')
+    from django.db.models import Case, IntegerField, When
+    source=Contact.Source
+    rank=Case(When(Q(stage='incoming')|Q(source=source.INCOMING),then=0),
+              When(source__in=[source.OWN_POST,source.MANUAL,source.REFERRAL],then=1),
+              When(source=source.SEARCH,evidence__audience__in=PRIORITY_AUDIENCES,then=2),
+              When(source=source.SEARCH,then=3),default=4,output_field=IntegerField())
+    return rows.annotate(rank=rank).order_by('rank','discovered_at')
 
 def discovery_room(account):
     """B4: how many people discovery may still add. Classification needs a profile read per commenter (80 a day, shared ceiling), so
@@ -511,6 +562,7 @@ def discover(user,account,now=None):
         _,grounding=operador.role_context('investigador',units,metodologia='con_quien',account=account)
     else:_,grounding=operador.role_context('investigador',operador.REFERENTS_UNITS,account=account)
     summary={'posts':0,'searches':0,'new':0,'skipped':0,'stopped':'',**grounding}
+    expire_candidates(account,now)
     room=discovery_room(account)
     if room<=0:
         summary['held']=f'{unclassified_backlog(account)} candidatos esperan clasificación; se descubre cuando baje la cola.'
@@ -528,10 +580,22 @@ def discover(user,account,now=None):
     # startup buyers (NETWORK_SEARCH_QUERIES) and partners, in proportion to the week's invitations of each one.
     by_audience=projectapp.enabled()
     queries=[q for qs in projectapp.audience_queries().values() for q in qs] if by_audience else search_queries()
+    # BAR-26 (NETWORK_YIELD_GATE_ENABLED): a referent or a query that brings almost no buyers stops feeding the queue
+    # (fuentes.Gate); a closed query leaves the rotation, a closed referent's comments are still read for the evidence.
+    from . import fuentes
+    gate=fuentes.Gate(account,now) if fuentes.gate_enabled() else None
+    closed=gate.closed_queries(queries) if gate else set();retest=fuentes.retest_sample();retested={}
+    if closed:queries=[q for q in queries if q not in closed];summary['yield_closed_queries']=sorted(closed)
     searches=min(len(queries),max(1,int(setting('NETWORK_SEARCHES_PER_RUN','2'))))
     # Commenters must leave room for the configured searches, or busy threads would crowd them out every run. His
     # referents are local to Colombia (12/11/2026): searches in the United States get up to half of the run.
     commenter_cap=max_new-(min(max_new//2,5*searches) if queries else 0)
+    # NETWORK_COMMENTER_SHARE: the commenters' fraction of the run instead of the formula above (unset or invalid, the
+    # formula). Only with searches to give the rest to. At 0 the comments are still read, for the evidence store.
+    share=setting('NETWORK_COMMENTER_SHARE','').strip();evidence_only=False
+    if share and queries:
+        try:commenter_cap=int(max_new*min(1.0,max(0.0,float(share))));evidence_only=commenter_cap==0
+        except ValueError:pass
     posts=(ObservedPost.objects.select_related('referent').filter(account=account,referent__active=True,is_repost=False,
            commenters_scanned_at__isnull=True,posted_at__gte=now-timedelta(days=int(setting('NETWORK_SCAN_DAYS','7'))))
            .order_by('-posted_at')[:int(setting('NETWORK_POSTS_PER_RUN','5'))])
@@ -545,8 +609,15 @@ def discover(user,account,now=None):
         note(contact,'discovered',evidence.get('comment') or evidence.get('query') or '')
         contact.save();known.add(person['id']);summary['new']+=1
 
+    def allowed(kind,key):
+        """A source's turn under the gate: False once closed, or once its retest added its few people this run."""
+        state=gate.state(kind,key) if gate else fuentes.OPEN
+        if state==fuentes.RETEST and retested.get((kind,key),0)<retest:return True
+        if state!=fuentes.OPEN and key not in summary.setdefault('yield_closed_'+kind,[]):summary['yield_closed_'+kind].append(key)
+        return state==fuentes.OPEN
+
     for post in posts:
-        if summary['new']>=commenter_cap:break
+        if summary['new']>=commenter_cap and not evidence_only:break
         try:
             _read(account,'comments');comments=connector.list_comments(post.provider_post_id,limit=50)
         except ReadCapReached as exc:summary['stopped']=str(exc);break
@@ -563,19 +634,25 @@ def discover(user,account,now=None):
         post.commenters_scanned_at=now;post.save(update_fields=['commenters_scanned_at']);summary['posts']+=1
         from . import referentes
         referentes.scanned_everywhere(post,now)  # phase 6: a colleague's copy of the post is not read again
+        referent=post.referent.display_name if post.referent else post.author_name
         for comment in comments:
+            if summary['new']>=commenter_cap:break
             author=comment['author'];uid=author.get('id')
             if comment['is_sender'] or not uid or uid in known or uid==post.author_provider_id:continue
             if author.get('type') and author['type']!='individual':continue
             if len(' '.join((comment['text'] or '').split()))<min_chars:summary['skipped']+=1;continue
+            if gate and not allowed('referents',referent):break  # read and stored above; only the candidates are left out
             add(author,Contact.Source.COMMENTER,{'post_id':str(post.id),'post_url':post.share_url,
-                'referent':post.referent.display_name if post.referent else post.author_name,'comment':comment['text'][:600]})
-            if summary['new']>=commenter_cap:break
+                'referent':referent,'comment':comment['text'][:600]})
+            retested[('referents',referent)]=retested.get(('referents',referent),0)+1
 
     location=search_location(account,connector,summary) if queries and summary['new']<max_new and not summary['stopped'] else None
     for _ in range(searches):
         if not queries or summary['new']>=max_new or summary['stopped']:break
-        if by_audience:audience,query=projectapp.next_search(projectapp.searches_done(account))
+        if by_audience:
+            turn=projectapp.next_search(projectapp.searches_done(account),skip=closed)
+            if turn is None:break  # every query of every audience is closed
+            audience,query=turn
         else:
             done=AuditEvent.objects.filter(action='network.searched',target=str(account.id)).count()
             audience,query=None,queries[done%len(queries)]
@@ -593,7 +670,9 @@ def discover(user,account,now=None):
         for person in people:
             if summary['new']>=max_new:break
             if person['id'] in known or person.get('network_distance') in ('FIRST_DEGREE','SELF'):continue
+            if gate and not allowed('queries',query):break  # a retest's few people are in
             add(person,Contact.Source.SEARCH,{'query':query,**tag},person.get('network_distance',''))
+            retested[('queries',query)]=retested.get(('queries',query),0)+1
     operador._audit(user,'network.discovered',account.id,**summary)
     return summary
 
@@ -1001,7 +1080,8 @@ def _shared_classifications(account,pending,now,grounding):
     return rest,settled
 
 def _classify_batch(user,account,now,batch):
-    pending=list(Contact.objects.filter(account=account,classification={},stage__in=['candidate','incoming']).order_by('discovered_at')[:batch])
+    expire_candidates(account,now)
+    pending=list(classify_queue(account)[:batch])
     units,methodology=classify_units()
     context,grounding=operador.role_context('clasificador',units,metodologia=methodology,account=account)
     if grounding['course_missing']:return {'classified':0,'fit':0,'stopped':'Biblioteca no disponible',**grounding}
