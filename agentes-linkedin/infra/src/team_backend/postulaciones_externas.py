@@ -164,6 +164,7 @@ def send(app,user,member,facts,versions,approved,autonomous,client=None):
             if not page.questions:raise ValueError('No llegaron preguntas.')
             proposed=answers.answer_form(page,facts,{'titulo':app.offer.title,'empresa':app.offer.company})
             rows=answers.verify(page,proposed,facts,{'titulo':app.offer.title,'empresa':app.offer.company})
+            if not approved:rows=answers.propose(page,rows,facts,{'titulo':app.offer.title,'empresa':app.offer.company,'descripcion':app.offer.description[:12000]})
             app.approved_at=None;app.form.pop('external_review',None)
             previous=deepcopy(bank)
             for q,row in zip(page.questions,rows):
