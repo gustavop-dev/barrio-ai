@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 
-export const APP_NAME = '0ff1ce';
+/** The office's name. 02 (empleo/) builds this same code under its own name (VITE_APP_NAME). */
+export const APP_NAME: string = import.meta.env.VITE_APP_NAME || '0ff1ce';
 
 /** Sets the tab title to «{title} · 0ff1ce» while the view is mounted. */
 export function usePageTitle(title: string | null | undefined) {

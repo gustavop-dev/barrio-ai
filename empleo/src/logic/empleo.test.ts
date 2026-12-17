@@ -14,7 +14,6 @@ import {
   puedeAprobar,
   respuesta,
 } from './empleo';
-import { buildAnswer } from './question';
 const data = fixtures(Date.parse('2026-12-15T10:00:00Z'));
 describe('estados y etiquetas', () => {
   it('solo pide el visto bueno de una lista que aún no aprobaste', () => {
@@ -58,19 +57,5 @@ describe('estados y etiquetas', () => {
     expect(enlaceSeguro('javascript:alert(1)')).toBeNull();
     expect(enlaceSeguro('https://example.org/cv.pdf', true)).toBeNull();
     expect(enlaceSeguro('/api/v1/empleo/curriculums/1', true)).toContain('/api/v1/empleo/curriculums/1');
-  });
-});
-describe('respuestas compartidas con oficina', () => {
-  const q = data.preguntas[0]!;
-  it('conserva respuestas privadas y no envía texto vacío', () => {
-    expect(buildAnswer(q, '', '  ', false)).toBeNull();
-    expect(buildAnswer(q, '', 'Texto', false)).toEqual({ text: 'Texto', public_use: false });
-  });
-  it('respeta confirmación, sí/no, opciones, número y fecha', () => {
-    expect(buildAnswer({ ...q, kind: 'confirm' }, '', '', false)).toEqual({ accept: true, public_use: false });
-    expect(buildAnswer({ ...q, answer_type: 'yes_no' }, 'si', '', false)).toMatchObject({ value: 'si' });
-    expect(buildAnswer({ ...q, answer_type: 'choice' }, 'opción', '', false)).toMatchObject({ value: 'opción' });
-    expect(buildAnswer({ ...q, answer_type: 'number' }, 'x', '', false)).toBeNull();
-    expect(buildAnswer({ ...q, answer_type: 'date' }, '2027-01-20', '', false)).toMatchObject({ value: '2027-01-20' });
   });
 });

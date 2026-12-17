@@ -4,6 +4,13 @@ import type { CurriculumWire, EntrevistaWire, OfertaWire, PostulacionWire, Quest
 const CUENTA = 'cuenta-demo';
 export function fixtures(now = Date.now()) {
   const date = (days: number) => new Date(now + days * 86_400_000).toISOString();
+  /** A una hora local de otro día: las entrevistas de ejemplo caen en horas de oficina, no a la hora en que se abre la demo. */
+  const at = (days: number, hour: number, minute = 0) => {
+    const day = new Date(now);
+    day.setDate(day.getDate() + days);
+    day.setHours(hour, minute, 0, 0);
+    return day.toISOString();
+  };
   const curriculums: CurriculumWire[] = [
     {
       id: 'cv-demo',
@@ -147,12 +154,37 @@ export function fixtures(now = Date.now()) {
       enviada_en: date(-2),
     }),
   ];
+  // Procesos que ya salieron, para la hoja de seguimiento.
+  postulaciones.push(
+    postulacion({
+      id: 'p-oferta',
+      oferta: oferta({ id: 'o-oferta', titulo: 'Diseñador de producto sénior', empresa: 'Río Abierto (ejemplo)', ubicacion: 'Estados Unidos (En remoto)', salario: '70K USD/año - 90K USD/año', estado: 'postulada' }),
+      estado: 'oferta',
+      enviada_en: date(-18),
+      actualizada_en: date(-1),
+      seguimiento: { salario_conversado: '82K USD/año', proximo_paso: 'Responder la oferta antes del viernes', notas: 'Incluye 20 días de vacaciones.' },
+    }),
+    postulacion({
+      id: 'p-enviada',
+      oferta: oferta({ id: 'o-enviada', titulo: 'Diseñador UX/UI', empresa: 'Casa Lumen (ejemplo)', ubicacion: 'Latinoamérica (En remoto)', estado: 'postulada' }),
+      estado: 'enviada',
+      enviada_en: date(-3),
+    }),
+    postulacion({
+      id: 'p-rechazada',
+      oferta: oferta({ id: 'o-rechazada', titulo: 'Diseñador de servicios', empresa: 'Puente Sur (ejemplo)', ubicacion: 'Colombia (Híbrido)', salario: '9M COP/mes', estado: 'postulada' }),
+      estado: 'rechazada',
+      enviada_en: date(-25),
+      actualizada_en: date(-10),
+      seguimiento: { salario_conversado: '', proximo_paso: '', notas: 'Buscaban a alguien presencial.' },
+    }),
+  );
   const preguntas: Question[] = [
     {
       id: 'q-equipo',
       kind: 'ask',
-      agent: 'empleo',
-      agent_label: 'Equipo de empleo',
+      agent: 'postulaciones',
+      agent_label: 'Postulaciones',
       question: '¿Has acompañado o liderado a otros diseñadores?',
       purpose: 'Completar tu postulación a Nube Clara.',
       answer_type: 'text',
@@ -176,12 +208,67 @@ export function fixtures(now = Date.now()) {
     {
       id: 'e-demo',
       postulacion: 'p-entrevista',
-      cuando: date(1),
+      cuando: at(1, 10),
       etapa: 'Primera conversación',
       con_quien: 'Equipo de Taller Semilla',
       notas: 'Preparar dos ejemplos de proyectos.',
       resultado: '',
       creada_en: date(-1),
+      oferta: { titulo: 'Diseño UX · medio tiempo', empresa: 'Taller Semilla (ejemplo)' },
+      enlace_reunion: 'https://meet.google.com/ejemplo-demo',
+      evento_calendario: 'https://calendar.google.com/calendar/event?eid=ejemplo',
+      correos: [
+        {
+          id: 'm-2',
+          de: 'Talento · Taller Semilla',
+          asunto: 'Confirmada: primera conversación',
+          recibido_en: new Date(now - 3 * 3_600_000).toISOString(),
+          extracto: 'Te esperamos mañana. Adjuntamos el enlace de la videollamada.',
+          enlace: 'https://mail.google.com/mail/u/0/#inbox/ejemplo-2',
+        },
+        {
+          id: 'm-1',
+          de: 'Talento · Taller Semilla',
+          asunto: 'Nos gustaría conversar contigo',
+          recibido_en: date(-1),
+          extracto: 'Revisamos tu perfil y queremos conocerte. ¿Qué horarios te sirven esta semana?',
+          enlace: 'https://mail.google.com/mail/u/0/#inbox/ejemplo-1',
+        },
+      ],
+    },
+    {
+      id: 'e-sin-fecha',
+      postulacion: 'p-entrevista',
+      cuando: '',
+      etapa: 'Entrevista técnica',
+      con_quien: '',
+      notas: '',
+      resultado: '',
+      creada_en: date(0),
+      oferta: { titulo: 'Diseñador de producto', empresa: 'Estudio Horizonte (ejemplo)' },
+      correos: [
+        {
+          id: 'm-3',
+          de: 'Personas · Estudio Horizonte',
+          asunto: 'Pasaste a la entrevista técnica',
+          recibido_en: new Date(now - 40 * 60_000).toISOString(),
+          extracto: 'Felicitaciones. Elige un horario en el enlace para agendar la siguiente etapa.',
+          enlace: 'https://mail.google.com/mail/u/0/#inbox/ejemplo-3',
+        },
+      ],
+    },
+    {
+      id: 'e-hecha',
+      postulacion: 'p-entrevista',
+      cuando: at(-2, 15, 30),
+      etapa: 'Llamada inicial',
+      con_quien: 'Reclutadora de Nube Clara',
+      notas: '',
+      resultado: 'Pasaste a la siguiente etapa.',
+      creada_en: date(-9),
+      oferta: { titulo: 'Líder de diseño', empresa: 'Nube Clara (ejemplo)' },
+      evento_calendario: 'https://calendar.google.com/calendar/event?eid=ejemplo-2',
+      correos: [],
     },
   ];
   return { ofertas, postulaciones, curriculums, preguntas, entrevistas };

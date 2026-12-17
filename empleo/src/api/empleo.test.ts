@@ -43,7 +43,7 @@ describe('contrato de empleo', () => {
     expect(mock.calls[0]?.path).toBe('/api/v1/empleo/ofertas/a%2Fb%20%3F/decision');
   });
   it('lista, detalla y aprueba: la postulación sigue lista con su fecha de aprobación', async () => {
-    expect(await empleoApi.postulaciones()).toHaveLength(3);
+    expect(await empleoApi.postulaciones()).toHaveLength(6);
     const antes = await empleoApi.postulacion('p-lista');
     expect(antes.respuestas[0]).toEqual({
       pregunta: '¿Cuántos años de experiencia tienes en producto?',
@@ -216,7 +216,7 @@ describe('contrato de empleo', () => {
       resultado: '',
     };
     expect(await empleoApi.crearEntrevista(input)).toMatchObject(input);
-    expect(await empleoApi.entrevistas()).toHaveLength(2);
+    expect(await empleoApi.entrevistas()).toHaveLength(4);
     // Como el servidor: una entrevista solo se anota sobre una postulación que ya salió.
     await expect(empleoApi.crearEntrevista({ ...input, postulacion: 'p-lista' })).rejects.toMatchObject({ status: 400 });
   });

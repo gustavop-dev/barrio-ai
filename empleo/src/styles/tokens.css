@@ -2,32 +2,10 @@
 :root {
   --accent: #f386a1;
   --on-accent: #1e1e2b;
-  --paper: #f7f6f0;
-  --surface: #fffef8;
-  --ink: #1e1e2b;
-  --muted: #565972;
-  --line: #dedfd4;
-  --error: #a13f32;
-  --soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  color-scheme: light;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --paper: #17171f;
-    --surface: #23232e;
-    --ink: #f7f6f0;
-    --muted: #c1c0cd;
-    --line: #444453;
-    --error: #ffb7aa;
-    color-scheme: dark;
-  }
-}
-:root[data-theme='dark'] {
-  --paper: #17171f;
-  --surface: #23232e;
-  --ink: #f7f6f0;
-  --muted: #c1c0cd;
-  --line: #444453;
-  --error: #ffb7aa;
-  color-scheme: dark;
+  /* 02 es la interfaz de la oficina con otro color: su 0ff1ce pasa a ser este rosa, y nada más cambia. */
+  --color-0ff1ce: var(--accent);
+  --color-on-0ff1ce: var(--on-accent);
+  /* El rosa que se lee: enlaces y texto destacado sobre papel (6,2:1) y sobre el rosa claro (5,6:1). */
+  --color-0ff1ce-hondo: #a3305a;
+  --color-0ff1ce-claro: #fde4ea;
 }

@@ -2286,6 +2286,8 @@ class JobApplication(models.Model):
     sent_at=models.DateTimeField(null=True,blank=True)
     submit_attempted_at=models.DateTimeField(null=True,blank=True,db_index=True)
     sent_snapshot=models.JSONField(default=dict,blank=True)
+    # What the member writes down in 02's tracking sheet (pay talked about, next step, notes). The team never writes it.
+    tracking=models.JSONField(default=dict,blank=True)
     class Meta:
         ordering=['-updated_at']
         constraints=[models.UniqueConstraint(fields=['account','offer'],name='unique_application_per_offer')]

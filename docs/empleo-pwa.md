@@ -4,14 +4,26 @@ PWA independiente en `empleo/` para que un miembro siga su búsqueda de empleo. 
 
 ## Pantallas
 
-- **Inicio:** ofertas nuevas, postulaciones activas, preguntas, aprobaciones y próximas entrevistas.
-- **Ofertas:** agrupadas en Ideal, Paso arriba y Complemento; título, empresa, ubicación, salario (o «Sin salario»), elegibilidad y motivos, canal y enlace. Filtros de elegibilidad/estado; guardar, descartar y marcar postulada.
-- **Postulaciones:** agrupación y filtro por estado; detalle con respuestas, fuentes, certeza y currículum. Aprobar/descartar solamente cuando el estado es `lista`. Aprobar registra autorización; la interfaz no declara que se haya enviado al empleador.
-- **Preguntas:** preguntas pendientes de «Tu turno», incluidos sus tipos de respuesta. Texto o grabación con revisión antes de enviar; seguimiento del procesamiento del audio. Las respuestas se guardan con `public_use: false`.
-- **Entrevistas:** lista y formulario vinculado a una postulación; fecha/hora del dispositivo convertida a ISO, etapa, participantes, notas y resultado.
-- **Currículums:** lista y carga PDF/DOC/DOCX, no vacío y estrictamente menor de 2 MiB (2 × 1024 × 1024 bytes).
+02 tiene tres pantallas y nada más:
 
-Navegación de seis destinos, diseño desde 360 px, escritorio, apariencia clara/oscura/sistema, etiquetas accesibles, foco visible, estados de carga, vacío, error y sin conexión. Los datos de la API permanecen en memoria: no se guardan en localStorage ni se incluyen en la caché del service worker. Sin red se abre el shell instalado y pueden verse los datos ya cargados en la sesión; no hay cola de escrituras offline.
+- **Bandeja de entrada (`/tu-turno`):** es la bandeja de la oficina, sin copia. `empleo/` importa `oficina/src/pages/TuTurno` con sus tarjetas, sus respuestas por texto o voz, «Lo que el equipo sabe de ti» y sus hojas de estilo; lo único distinto es el color (`src/styles/tokens.css` cambia el 0ff1ce por el rosa). En el dominio de 02 (`EMPLEO_DOMAIN`) `GET /api/v1/tu-turno` responde solo las preguntas de los agentes de empleo.
+- **Entrevistas (`/entrevistas`):** las entrevistas donde te aceptaron, sobre un calendario como el de Google: rejilla por horas con cada entrevista como un bloque, en vista de día, semana (tres días en el teléfono) o mes, con «Hoy» y anterior/siguiente. No hay tarjetas que se acumulen. Las aceptadas que aún no tienen fecha van en una fila «Por agendar» sobre la rejilla. Un bloque abre su ficha: fecha, etapa, enlace de la reunión, evento de Google Calendar y los correos del empleador con enlace a Gmail. Abajo dice cuándo revisó el equipo el correo por última vez, o arriba que falta conectarlo. Sin hora de fin en el servidor, cada bloque dura una hora.
+
+- **Seguimiento (`/seguimiento`):** la hoja de cálculo de la búsqueda. Una fila por postulación que ya salió (enviada, respondieron, en entrevistas, oferta, no siguió) y columnas con lo que se va sabiendo: etapa, salario publicado, salario conversado, entrevistas y la próxima, próximo paso, notas y fecha de envío. La etapa, el salario conversado, el próximo paso y las notas se escriben en la celda y se guardan al salir (`POST /api/v1/empleo/postulaciones/<id>/seguimiento`, campo `tracking` de `JobApplication`, migración 0069); el resto lo pone el servidor. La primera columna queda fija al desplazar y se ordena por etapa, empresa o fecha de envío.
+
+Ofertas, Postulaciones, Preguntas, Currículums e Inicio ya no tienen pantalla: cualquier dirección antigua (también las de los avisos, `/preguntas` y `/postulaciones/<id>`) lleva a la bandeja. El API de esas partes sigue en el servidor y en `src/api/empleo.ts`. **Pendiente:** el visto bueno de una postulación se daba en la pantalla de Postulaciones; hay que decidir si pasa a ser una tarjeta de la bandeja.
+
+### Lo que el tablero espera del agente de seguimiento (aún no existe en el servidor)
+
+`GET /api/v1/empleo/entrevistas` puede añadir, sin romper a un cliente anterior:
+
+| Campo | Qué es |
+| --- | --- |
+| `seguimiento: {conectado, correo_revisado_en}` | Si el correo y el calendario de Google están conectados y cuándo se revisó el buzón por última vez. Sin él, el tablero dice que falta conectar. |
+| `entrevistas[].oferta: {titulo, empresa}` | Si falta, el cliente lo lee de `/empleo/postulaciones`. |
+| `entrevistas[].cuando` | Vacío o `null`: te aceptaron y aún no hay fecha («Por agendar»). |
+| `entrevistas[].enlace_reunion`, `evento_calendario` | Enlace de la videollamada y del evento que el agente creó en Google Calendar. |
+| `entrevistas[].correos: [{id, de, asunto, recibido_en, extracto, enlace}]` | Los mensajes del empleador asociados a la entrevista; `enlace` abre el mensaje en Gmail. |
 
 ## Ejecutar localmente
 
@@ -93,17 +105,11 @@ El clic enfoca una ventana existente, navega la ventana de 02 o abre otra. Desti
 
 ## Código reutilizado
 
-Importaciones directas de `compartido/src/api`: cliente/errores, endpoints de sesión y preguntas, query client, tipos y capturas. También se importan los helpers de audio de `compartido/src/logic/audio.ts`. No hay imports de producción que dependan de `oficina/`.
+02 es una aplicación delgada sobre el código de la oficina. Importa de `oficina/src`, sin copiar: la bandeja (`pages/TuTurno` y `pages/turno`), los componentes (`components/ui`, iconos, movimiento entre vistas, hoja de captura), el cliente de notificaciones (`push/PushNotes`, `push/push`), las actualizaciones (`pwa/updates`) y las tres hojas de estilo. `vite.config.ts` resuelve `react`, `react-dom`, `react-router-dom` y `@tanstack/react-query` desde `empleo/node_modules` (`resolve.dedupe`), `tsconfig.app.json` hace lo mismo para los tipos, y `empleo/Dockerfile` copia `oficina/src/` además de `compartido/`. El nombre de la app en los títulos sale de `VITE_APP_NAME` (`02`).
 
-Copias mínimas de oficina, con adaptaciones locales:
+Propio de 02: `src/Shell.tsx` (el armazón de la oficina con dos destinos), `src/pages/Entrevistas.tsx`, `src/api/entrevistas.ts`, el inicio de sesión y la sesión (`src/pages/Login.tsx`, `src/auth/session.tsx`), el service worker (`src/sw.ts`, `src/push/worker.ts`, `src/push/payload.ts`), el modo demo (`src/api/mock.ts`, `src/fixtures/empleo.ts`) y los colores. `public/brand/sprites-atlas.png` es el mismo atlas de personajes de la oficina (retratos de los agentes en las tarjetas).
 
-- `src/api/client.ts` y reexports de endpoints/tipos/capturas; mismo transporte de cookies y refresco CSRF.
-- `src/auth/session.tsx`: guardas, pérdida de sesión y apertura offline; claves de almacenamiento de 02. Login conserva el flujo CSRF y el bloqueo temporal tras 429.
-- `src/capture/recorder.ts` y las piezas `Wave`/`useAudioPlayback` de `capture/parts.tsx`; `buildAnswer` de `pages/turno/QuestionForm.tsx` se extrajo a `logic/question.ts`. `VoiceAnswer` conecta estas piezas a las preguntas.
-- `src/push/push.ts`, `payload.ts`, `worker.ts`, `sw.ts`; `PushNotes` conserva el patrón de instalación, suscripción e invalidación con las consultas de empleo.
-- `src/pwa/updates.ts`: espera de recarga y comprobación en primer plano, adaptadas a borradores de empleo.
-- Configuración TypeScript, ESLint/Vitest, dependencias y lockfile; fuentes/licencia; generador de iconos adaptado al 02 (cero familiar y nuevo contorno del dos).
-- Pruebas del cliente, grabador y push, `fakeMedia`, `fakeServer` y setup de tests. Las fixtures adicionales son ficticias.
+Un cambio en la bandeja de la oficina llega solo a 02; por eso el trabajo `empleo` del CI también corre cuando cambia `oficina/`.
 
 ## Validación y CI
 

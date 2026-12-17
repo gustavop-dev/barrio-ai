@@ -93,6 +93,23 @@ class EmploymentBase(OperatorBase):
 
 
 class EmploymentApiTests(EmploymentBase):
+    def test_the_member_keeps_their_own_tracking_of_an_application_and_moves_its_stage_once_it_is_out(self):
+        app=JobApplication.objects.create(account=self.account,offer=self.offer,state='lista')
+        track=lambda data,pk=None:self.post(f'postulaciones/{pk or app.pk}/seguimiento',data)
+        response=track({'salario_conversado':' 4.000 USD al mes ','notas':'Piden portafolio.'})
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()['seguimiento'],{'salario_conversado':'4.000 USD al mes','proximo_paso':'','notas':'Piden portafolio.'})
+        # The stage is the member's to move only after the application left; the notes are kept either way.
+        self.assertEqual(track({'estado':'oferta'}).status_code,400);app.refresh_from_db();self.assertEqual(app.state,'lista')
+        self.assertEqual(track({'estado':'preparando'}).status_code,400)
+        JobApplication.objects.filter(pk=app.pk).update(state='enviada')
+        response=track({'estado':'oferta','proximo_paso':'Responder antes del viernes'}).json()
+        self.assertEqual((response['estado'],response['seguimiento']['proximo_paso'],response['seguimiento']['notas']),
+                         ('oferta','Responder antes del viernes','Piden portafolio.'))
+        self.assertEqual(self.human.get(f'/api/v1/empleo/postulaciones/{app.pk}').json()['seguimiento']['salario_conversado'],'4.000 USD al mes')
+        foreign=JobApplication.objects.create(account=self.foreign,offer=self.new_offer('200',account=self.foreign),state='enviada')
+        self.assertEqual(track({'notas':'ajena'},foreign.pk).status_code,404)
+
     def test_switch_and_human_authentication(self):
         self.assertEqual(self.api.get('/api/v1/empleo/ofertas').status_code,403)
         self.assertIn(APIClient().get('/api/v1/empleo/ofertas').status_code,(401,403))

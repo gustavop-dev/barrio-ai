@@ -1,6 +1,7 @@
 *
 !empleo/
 !compartido/
+!oficina/src/
 **/node_modules
 **/.npm-cache
 **/.browser

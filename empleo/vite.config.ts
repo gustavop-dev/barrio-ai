@@ -6,6 +6,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 
 const COMPARTIDO = fileURLToPath(new URL('../compartido', import.meta.url));
+// 02 monta la bandeja, el inicio de sesión y los estilos de la oficina: su código se importa, no se copia.
+const OFICINA = fileURLToPath(new URL('../oficina/src', import.meta.url));
 const accent = readFileSync(new URL('./src/styles/tokens.css', import.meta.url), 'utf8').match(
   /--accent:\s*(#[\da-f]{6})/i,
 )?.[1];
@@ -49,9 +51,11 @@ export default defineConfig({
       devOptions: { enabled: false },
     }),
   ],
-  resolve: { dedupe: ['@tanstack/react-query'] },
+  // oficina/ y compartido/ no tienen node_modules en esta compilación: sus dependencias son las de esta app.
+  resolve: { dedupe: ['@tanstack/react-query', 'react', 'react-dom', 'react-router-dom'] },
+  define: { 'import.meta.env.VITE_APP_NAME': JSON.stringify('02') },
   build: { assetsDir: '_app', sourcemap: false },
-  server: { port: 5174, strictPort: true, proxy, fs: { allow: [searchForWorkspaceRoot(process.cwd()), COMPARTIDO] } },
+  server: { port: 5174, strictPort: true, proxy, fs: { allow: [searchForWorkspaceRoot(process.cwd()), COMPARTIDO, OFICINA] } },
   preview: { port: 4174, strictPort: true, proxy },
   test: {
     environment: 'jsdom',

@@ -28,6 +28,10 @@ def resume_payload(r):
             'en_linkedin':r.uploaded_to_linkedin,'creado_en':r.created_at,'archivo':f'/api/v1/empleo/curriculums/{r.pk}/archivo'}
 
 
+TRACKING=('salario_conversado','proximo_paso','notas')
+# Once an application is out, the member moves it along themselves: the team only knows what LinkedIn tells it.
+OUT=('enviada','respondieron','entrevista','oferta','rechazada')
+
 def application_payload(a):
     return {'id':str(a.pk),'cuenta':str(a.account_id),'oferta':offer_payload(a.offer),'estado':a.state,'canal':a.channel,
             'curriculum':resume_payload(a.resume) if a.resume_id else None,
@@ -36,6 +40,8 @@ def application_payload(a):
             'preguntas_pendientes':a.pending_questions,'motivo_parada':a.stop_reason,'creada_en':a.created_at,
             'actualizada_en':a.updated_at,'aprobada_en':a.approved_at,'enviada_en':a.sent_at,
             'intento_envio_en':a.submit_attempted_at,
+            # 02's tracking sheet: what the member notes about the process once it is out.
+            'seguimiento':{k:a.tracking.get(k,'') for k in TRACKING},
             # A site with a human check: the form is filled and left open for the member to verify and send.
             'pide_verificacion':bool(a.form.get('external_captcha')),
             'verificacion':{'hasta':postulaciones_externas.view(a),'enlace':VIEW_PAGE} if postulaciones_externas.view(a) else None,
@@ -139,6 +145,28 @@ class ViewAllowed(EmploymentView):
         response=Response(status=200);response['X-Pantalla-Clave']=externo_client.Client().view_key(str(app.pk))
         response['Cache-Control']='no-store'
         return response
+
+class TrackingInput(serializers.Serializer):
+    salario_conversado=serializers.CharField(max_length=100,required=False,allow_blank=True)
+    proximo_paso=serializers.CharField(max_length=200,required=False,allow_blank=True)
+    notas=serializers.CharField(max_length=4000,required=False,allow_blank=True)
+    estado=serializers.ChoiceField(choices=OUT,required=False)
+
+class ApplicationTracking(EmploymentView):
+    """POST /api/v1/empleo/postulaciones/<id>/seguimiento: the member's own notes on an application (any of the three texts)
+    and, once it is out, the stage it is in. Only what is sent changes."""
+    def post(self,request,aid):
+        data=valid(TrackingInput,request);self.one(JobApplication,aid)
+        with transaction.atomic():
+            app=JobApplication.objects.select_for_update().get(pk=aid);fields=['updated_at']
+            if 'estado' in data and data['estado']!=app.state:
+                if app.state not in OUT:raise ValidationError({'estado':'Esta postulación aún no ha salido.'})
+                app.state=data['estado'];fields.append('state')
+            notes={k:data[k].strip() for k in TRACKING if k in data}
+            if notes:app.tracking={**app.tracking,**notes};fields.append('tracking')
+            app.save(update_fields=fields)
+        audit(request.user,'employment.tracking_changed',app.pk)
+        return Response(application_payload(app))
 
 class ApplicationInput(serializers.Serializer):
     decision=serializers.ChoiceField(choices=['aprobar','descartar'])

@@ -26,6 +26,7 @@ urlpatterns=[
  path('empleo/postulaciones',em.Applications.as_view()),
  path('empleo/postulaciones/<uuid:aid>',em.ApplicationDetail.as_view()),
  path('empleo/postulaciones/<uuid:aid>/decision',em.ApplicationDecision.as_view()),
+ path('empleo/postulaciones/<uuid:aid>/seguimiento',em.ApplicationTracking.as_view()),
  path('empleo/postulaciones/<uuid:aid>/verificacion',em.ApplicationView.as_view()),path('empleo/pantalla/permitir',em.ViewAllowed.as_view()),
  path('empleo/curriculums',em.Resumes.as_view()),
  path('empleo/curriculums/<uuid:rid>/archivo',em.ResumeFile.as_view()),

@@ -322,8 +322,9 @@ def _ordered(cards):
 class TuTurno(APIView):
     def get(self,request):
         require(request.user,'operate_linkedin')
-        from . import notificaciones
+        from . import notificaciones, push
         from .models import InboxSeen
+        if push.split() and push.app_of(request)=='empleo':return self._employment(request)
         # Everything here is hers (organizaciones, phase 5: alcance): her questions, memory, summary, accounts, people,
         # conversations, drafts and notices. The total stop, the referents she can decide and the cycles are shared.
         member=alcance.miembro(request)
@@ -380,6 +381,26 @@ class TuTurno(APIView):
                                    +mensajes_comprador.recently_resolved(member=member)+respuesta_comprador.recently_resolved(member=member)
                                    +urgente.recently_resolved(member=member),
                          'notifications_unread':notificaciones.unread(member),'summary':_today_summary(now,member)})
+
+    def _employment(self,request):
+        """02 (employment) mounts this same inbox on its own domain (EMPLEO_DOMAIN): there it holds only the questions of
+        the employment agents, hers, in the shape the office's inbox reads. Nothing of the office is listed."""
+        from .models import InboxSeen
+        member=alcance.miembro(request);now=timezone.now()
+        open_questions=list(preguntas.for_app(alcance.de(TeamQuestion.objects.filter(state='open'),member),'empleo').order_by('deadline','created_at'))
+        cards=[_question_card(q,now) for q in open_questions if preguntas.is_pending(q,now)]
+        later=[_question_card(q,now) for q in open_questions if not preguntas.is_pending(q,now)]
+        keys={alcance.vista(request.user,c['id']):c['id'] for c in cards}
+        seen={keys[k] for k in InboxSeen.objects.filter(item_id__in=list(keys)).values_list('item_id',flat=True)}
+        items=_ordered(_with_state(cards,seen));_with_state(later,seen)
+        active=[c for c in items if c['state'] in ('nueva','vista')]
+        urgent=sum(1 for c in active if c['priority']=='urgente')
+        return Response({'count':len(active),'critical':urgent>0,'urgent_count':urgent,
+                         'counts':{'avisos':0,'preguntas':len(cards),'tareas':0,'aprobaciones':0},
+                         'top':items[0] if items else None,'items':items,'alerts':[],'questions':items,'later':later,
+                         'tasks':{'perfil':[],'conversaciones':[]},
+                         'recent':[r for r in preguntas.recently_resolved(member=member) if r['agent'] in preguntas.EMPLEO_AGENTS],
+                         'notifications_unread':0,'summary':{'done_today':{},'next_piece':None}})
 
 class TuTurnoSeen(APIView):
     """POST /api/v1/tu-turno/vistos {ids}: cards she opened go from Nueva to Vista (hers: alcance.vista)."""
