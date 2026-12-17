@@ -251,6 +251,44 @@ class RunTests(TestCase):
         self.assertEqual(JobOffer.objects.get(external_id='101').found_by, ['backend engineer · sin ubicación', 'python · Colombia'])
         self.assertEqual(JobOffer.objects.count(), 3)
 
+    def gone(self, *ids, kind='not_found'):
+        from team_backend.connectors import ConnectorError
+        real = FakeConnector.get_job
+        def get_job(connector, job_id):
+            if job_id in ids:
+                raise ConnectorError('LinkedIn: la página no trae la oferta pedida.', kind=kind, status=404)
+            return real(connector, job_id)
+        return patch.object(FakeConnector, 'get_job', get_job)
+
+    def test_an_offer_linkedin_no_longer_serves_is_closed_and_the_round_goes_on(self):
+        with self.gone('102'):
+            result = ofertas.run(self.account)
+        self.assertEqual((result['estado'], result['leidas'], result['cerradas']), ('ok', 2, 1))
+        closed = JobOffer.objects.get(external_id='102')
+        self.assertEqual((closed.eligibility, closed.reasons, bool(closed.detail_read_at)), ('no_apta', ['cerrada'], True))
+        self.assertEqual(ofertas.run(self.account)['leidas'], 0)  # it is not asked for again
+
+    def test_several_missing_offers_in_a_row_stop_the_round_as_a_change_of_the_page(self):
+        with self.gone('101', '102', '103'):
+            result = ofertas.run(self.account)
+        self.assertEqual((result['estado'], result['tipo'], result['leidas']), ('error', 'not_found', 0))
+        self.assertEqual(JobOffer.objects.filter(detail_read_at__isnull=True).count(), 1)  # the third is left to be read again
+
+    def test_any_other_failure_still_stops_the_round(self):
+        with self.gone('101', '102', '103', kind='error'):
+            result = ofertas.run(self.account)
+        self.assertEqual((result['estado'], result.get('cerradas', 0)), ('error', 0))
+
+    def test_the_newest_offers_are_read_first(self):
+        ofertas.run(self.account)
+        JobOffer.objects.update(detail_read_at=None, first_seen_at=timezone.now() - timedelta(days=2))
+        JobOffer.objects.filter(external_id='102').update(first_seen_at=timezone.now() - timedelta(hours=1))
+        self.fake.state['job_calls'] = []
+        with patch.object(ofertas, 'JobSearch') as searches:
+            searches.objects.filter.return_value.order_by.return_value = []
+            ofertas.run(self.account)
+        self.assertEqual(self.fake.state['job_calls'][0], '102')
+
     def test_the_detail_cap_leaves_the_rest_for_the_next_round(self):
         with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'detail=2'}):
             result = ofertas.run(self.account)

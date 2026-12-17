@@ -184,6 +184,9 @@ class ReadCapReached(Exception):
 AI_TITLE = re.compile(r'\b(ai|a\.i\.|ia|llm|genai|gen ai|generative|agentic|agents?|machine learning|ml|nlp|rag|forward deployed)\b', re.I)
 
 
+GONE_IN_A_ROW = 3
+
+
 def enabled():
     """OFERTAS_ENABLED=true turns the search of job offers on; off (the default) nothing here reads LinkedIn."""
     return os.environ.get('OFERTAS_ENABLED', 'false').strip().lower() in ON
@@ -357,11 +360,26 @@ def run(account, connector=None, now=None):
         pending = JobOffer.objects.filter(account=account, detail_read_at__isnull=True, status=JobOffer.Status.NEW)
         # The detail cap is far below what the searches find, so what is read first matters: titles about AI before the
         # rest, then the order the searches ran in (the first search added is the member's first choice). An offer first
-        # seen more than three days ago is too old to apply to and is not read at all.
+        # seen more than three days ago is too old to apply to and is not read at all. Within each group the newest
+        # first: an offer about to turn three days old leaves little time to apply.
         fresh = pending.filter(first_seen_at__gte=(now or timezone.now()) - timedelta(days=3))
-        for offer in sorted(fresh.order_by('first_seen_at', 'pk'), key=lambda o: not AI_TITLE.search(o.title)):
+        gone = 0
+        for offer in sorted(fresh.order_by('-first_seen_at', 'pk'), key=lambda o: not AI_TITLE.search(o.title)):
             _read(account, 'detail')
-            _store_detail(offer, connector.get_job(offer.external_id))
+            try:
+                job = connector.get_job(offer.external_id)
+            except ConnectorError as exc:
+                # OBSERVED 2026-12-17: one offer LinkedIn no longer serves ended every round at its first read. An
+                # offer that is gone is closed and the round goes on; several in a row are LinkedIn's page changing.
+                gone += 1
+                if exc.kind != 'not_found' or exc.pause or gone >= GONE_IN_A_ROW:
+                    raise
+                JobOffer.objects.filter(pk=offer.pk).update(eligibility=JobOffer.Eligibility.UNFIT, reasons=['cerrada'], rule=RULE,
+                                                            detail_read_at=now or timezone.now())
+                result['cerradas'] = result.get('cerradas', 0) + 1
+                continue
+            gone = 0
+            _store_detail(offer, job)
             result['leidas'] += 1
             read.append(offer)
             result[{'apta': 'aptas', 'dudosa': 'dudosas', 'no_apta': 'no_aptas'}[offer.eligibility]] += 1
@@ -392,7 +410,7 @@ def daily_due(account, now=None):
 
 
 SLACK_ROWS = 10
-REASONS = {**REVIEW_REASONS, 'vetada': 'empresa o sitio que descartaste', 'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
+REASONS = {**REVIEW_REASONS, 'vetada': 'empresa o sitio que descartaste', 'cerrada': 'LinkedIn ya no la muestra', 'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
            'solo_residentes': 'pide residir en un país', 'permiso_de_trabajo': 'pide permiso de trabajo',
            'sin_patrocinio': 'no patrocina visa', 'autorizacion_de_seguridad': 'pide autorización de seguridad',
            'sin_senal': 'no dice quién puede postular', 'remoto_sin_confirmar': 'no confirma que sea remota',
