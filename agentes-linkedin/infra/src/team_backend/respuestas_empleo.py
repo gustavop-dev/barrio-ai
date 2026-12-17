@@ -257,6 +257,8 @@ def verify(page,rows,facts,offer):
             fits=(q.kind=='text' or q.kind=='number' and _number(raw) is not None or
                   q.kind in ('select','radio') and raw in q.options or q.kind=='checkbox' and raw in ('true','false'))
             if fits:row={'question':q.id,'answer':raw,'source':known,'certainty':1}
+        # Free text written from the profile is a draft for her to confirm (propose), never a silent answer.
+        if q.kind=='text' and str(row.get('source','')).startswith(PROFILE):row=ask_answer(q)
         verdict=_hard_check(q,row,facts)
         if verdict is False:result.append(ask_answer(q))
         else:

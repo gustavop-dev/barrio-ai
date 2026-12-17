@@ -97,6 +97,10 @@ class DraftTests(DraftBase):
         rows=answers.propose(page,[answers.ask_answer(q) for q in page.questions],{PROFILE:{'texto':'x'}},{})
         self.assertTrue(all('proposal' not in r for r in rows));self.assertEqual(self.purposes,[])
 
+    def test_the_first_model_cannot_fill_free_text_from_the_profile_on_its_own(self):
+        page=self.page();row={'question':'saas','answer':DRAFT,'source':PROFILE,'certainty':1}
+        self.assertEqual(answers.verify(page,[row],{PROFILE:{'texto':'x'}},{})[0]['answer'],'preguntar')
+
     def test_a_provider_failure_leaves_the_plain_question(self):
         self.provider.side_effect=RuntimeError('sin proveedor')
         rows=answers.propose(self.page(),[answers.ask_answer(q) for q in self.page().questions],{PROFILE:{'texto':'x'}},{})
