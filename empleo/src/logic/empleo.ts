@@ -49,6 +49,7 @@ const motivos: Record<string, string> = {
   pide_presencia: 'Pide ir a una oficina o viajar con frecuencia',
   vetada: 'Empresa o sitio que descartaste',
   cerrada: 'LinkedIn ya no la muestra',
+  pide_mas_anios: 'Pide más años de experiencia de los que tienes',
   abierta_a_latinoamerica: 'Abierta a Latinoamérica',
   abierta_a_cualquier_pais: 'Abierta a cualquier país',
   contrata_contratistas_fuera: 'Contrata contratistas fuera del país',

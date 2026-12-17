@@ -231,3 +231,10 @@ manage.py ofertas listar <cuenta> [--elegibilidad apta|dudosa|no_apta]
   apagado contesta `estado: apagado`. Las otras tres no leen nada.
 - En una cuenta `directo`, `buscar` lee LinkedIn de verdad por el servicio navegador: solo con el visto bueno de Gustavo.
 - `OFERTAS_HORA='06:00'` es la hora local desde la que el autopiloto encola la ronda diaria.
+
+## Ajustes del 17/12/2026
+
+- **Años de experiencia:** el revisor da los años que la oferta exige; si superan `OFERTAS_ANIOS_MAXIMOS` (los del miembro), la oferta queda no apta con el motivo `pide_mas_anios`. Sin la variable, no se descarta por años.
+- **Orden de lectura:** primero los títulos de IA, y dentro de cada grupo los que no están por encima del nivel del miembro (senior, staff, lead, principal…) y los más nuevos.
+- **Ofertas desaparecidas:** una oferta que LinkedIn ya no muestra queda cerrada (`cerrada`) y la ronda sigue; tres seguidas la detienen.
+- **Tope de búsquedas:** al agotarse, lo ya encontrado se sigue leyendo.
