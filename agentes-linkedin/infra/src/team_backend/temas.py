@@ -142,8 +142,13 @@ def expire(member,now):
     for qid in ids:audit(None,'team.question_withdrawn',qid,reason='Tema vencido')
     return len(ids)
 
+TRACKING=re.compile(r'^(?:utm_\w+|fbclid|gclid|mc_[ce]id|ref|ref_src|source)$',re.I)
+
 def _link(url):
-    return str(url or '').split('#',1)[0].split('?',1)[0].rstrip('/')
+    """The link without its fragment and tracking parameters. What names the page (`?id=…`, `?v=…`) stays."""
+    base,_,query=str(url or '').split('#',1)[0].partition('?')
+    kept=[pair for pair in query.split('&') if pair and not TRACKING.match(pair.split('=',1)[0])]
+    return base.rstrip('/')+('?'+'&'.join(kept) if kept else '')
 
 def _seen(member,now):
     """(post ids, links, recent topics) the team already proposed to him, whatever he did with them."""
@@ -267,7 +272,9 @@ def choose(candidates,rows,places,previous=()):
         if candidate is None or candidate['ref'] in ready or row.get('apto') is not True or len(topic)<8:continue
         if re.search(r'https?://|www\.',topic) or (candidate['kind']=='outlier' and _quotes(topic,candidate['text'])):continue
         if any(estrategia.same_topic(topic,other) for other in [*previous,*(r['topic'] for r in ready.values())]):continue
-        ready[candidate['ref']]=dict(candidate,topic=topic,why=_line(row.get('por_que'),WHY_MAX))
+        why=_line(row.get('por_que'),WHY_MAX)  # the same two rules as the topic: no link, and never her words
+        if re.search(r'https?://|www\.',why) or (candidate['kind']=='outlier' and _quotes(why,candidate['text'])):why=''
+        ready[candidate['ref']]=dict(candidate,topic=topic,why=why)
     ordered=[ready[c['ref']] for c in candidates if c['ref'] in ready]
     lanes=[[t for t in ordered if t['kind']==kind] for kind in ('outlier','web')]
     out=[]
@@ -324,7 +331,13 @@ def run(user,day,member=None,origin_job=''):
     posts,links,previous=_seen(member,now)
     key=research_key(day,member)
     candidates=outlier_candidates(now,posts,links)
-    candidates+=[dict(c,run=key) for c in web_candidates(world(day,member,now),links)]
+    # The web is paid for only when a web topic can be asked: with one place and a referent's post, the post takes it.
+    # A research that fails leaves the round with the referents.
+    result=None
+    if places>1 or not candidates:
+        try:result=world(day,member,now)
+        except Exception as exc:report['web_error']=type(exc).__name__
+    candidates+=[dict(c,run=key) for c in web_candidates(result,links)]
     if not candidates:return dict(report,skipped='sin_candidatos')
     for topic in choose(candidates,write_topics(candidates,previous,member),places,previous):
         agent,origin,question,purpose,source=card_text(topic)

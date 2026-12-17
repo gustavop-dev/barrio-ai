@@ -41,6 +41,7 @@ WEEKDAYS_SHORT=['lun','mar','mié','jue','vie','sáb','dom']
 MONTHS=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic']
 SAVED_TEXT='Está en Lo que el equipo sabe de ti · {}'
 CLOSED_QUESTION_TEXT='La pregunta ya estaba cerrada: tu respuesta quedó en Lo que el equipo sabe de ti · Privado'
+CLOSED_OPINION_TEXT='El tema ya estaba cerrado: tu opinión no se guardó como dato ni como idea; queda en Lo que enviaste'
 OPINION_TEXT='Tu opinión quedó como idea en la mesa editorial'
 UUID=re.compile(r'[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}')
 
@@ -336,6 +337,10 @@ def _route_question(capture,user,text):
         try:item=preguntas.answer(user,question.id,_clip(text,preguntas.MAX_ANSWER),capture.public_use,free=True)
         except Conflict:item=None  # answered, declined or expired while the audio was being transcribed
     from .oficina_views import ROLES
+    if item is None and question is not None and question.kind==TeamQuestion.Kind.OPINION:
+        # A stance on a team topic is never a fact in memory: with the topic closed (answered twice, withdrawn, declined)
+        # it stays only in this capture, in «Lo que enviaste».
+        return ({'closed_question':str(question.id)},_outcome('anotado',CLOSED_OPINION_TEXT),Capture.State.NOTED,'director_editorial')
     if item is None:
         # The question closed before the answer arrived. What he said is kept as a private fact, never lost.
         routed,_,state,role=_route_fact(capture,user,text,question)

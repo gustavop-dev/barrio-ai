@@ -321,6 +321,22 @@ class OpinionTests(TopicsBase):
         self.assertEqual(idea.state,'idea');self.assertIn('Su opinión: '+OPINION,idea.note)
         self.assertEqual(memory.confirmed_blocks(),([],[]))
 
+    def test_a_second_answer_by_capture_to_a_closed_topic_is_never_a_fact(self):
+        # Review of #176: with the topic closed the capture used to fall back to a private fact in memory.
+        outlier,_=self.asked()
+        for _ in range(2):
+            sent=self.human.post('/api/v1/capturas',{'nota':OPINION,'contexto_tipo':'pregunta','contexto_id':str(outlier.id)},format='multipart')
+            self.assertEqual(sent.status_code,201,sent.content);self.drain()
+        late=Capture.objects.get(id=sent.json()['id'])
+        self.assertEqual((late.state,late.outcome['text']),('anotado',capturas.CLOSED_OPINION_TEXT))
+        self.assertEqual(memory.confirmed_blocks(),([],[]))
+        self.assertEqual(Capture.objects.filter(routed_to__has_key='team_topic').count(),1)  # one idea, not two
+
+    def test_a_link_keeps_what_names_the_page_and_drops_tracking(self):
+        self.assertEqual(temas._link('https://news.example/item?id=2&utm_source=x#top'),'https://news.example/item?id=2')
+        self.assertNotEqual(temas._link('https://news.example/item?id=1'),temas._link('https://news.example/item?id=2'))
+        self.assertEqual(temas._link('https://blog.example/post/?utm_campaign=a'),'https://blog.example/post')
+
     def test_his_own_ideas_keep_their_places_on_the_table(self):
         outlier,_=self.asked()
         self.answer(outlier);self.drain()

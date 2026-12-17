@@ -579,7 +579,7 @@ export function CaptureSheet({ context: initialContext, seed, onClose }: Capture
             ) : null}
           </div>
 
-          {context?.tipo === 'pregunta' && !simple ? (
+          {context?.tipo === 'pregunta' && !simple && question?.kind !== 'opinion' ? (
             <fieldset className="cap-visibility">
               <legend className="section-label">Visibilidad de tu respuesta</legend>
               {[
