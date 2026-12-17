@@ -101,11 +101,25 @@ class ReviewerTests(TestCase):
         self.connector = FakeConnector('ofertas-revisor')
         self.calls = []
 
-    def answer(self, verdict, reasons):
+    def answer(self, verdict, reasons, years=None):
         def claude(system, message, **kwargs):
             self.calls.append((json.loads(message), kwargs))
-            return {'text': json.dumps({'verdict': verdict, 'reasons': reasons}), 'model': 'falso'}
+            return {'text': json.dumps({'verdict': verdict, 'reasons': reasons, **({} if years is None else {'years': years})}), 'model': 'falso'}
         return claude
+
+    def test_an_offer_that_demands_more_years_than_the_member_has_is_unfit_and_says_why(self):
+        self.connector.seed_job('310', 'Engineer', description=ANYWHERE, search='engineer')
+        with patch.dict(os.environ, {'OFERTAS_ANIOS_MAXIMOS': '4'}):
+            self.round(self.answer('apta', ['abierta_a_latinoamerica'], years=5))
+        offer = JobOffer.objects.get(external_id='310')
+        self.assertEqual((offer.eligibility, offer.reasons), ('no_apta', ['pide_mas_anios', 'abierta_a_latinoamerica']))
+
+    def test_years_within_reach_or_not_stated_or_no_limit_set_rule_nothing_out(self):
+        for number, (years, limit) in enumerate(((4, '4'), (3, '4'), (0, '4'), (None, '4'), (9, ''))):
+            self.connector.seed_job(str(320 + number), 'Engineer', description=ANYWHERE, search='engineer')
+            with patch.dict(os.environ, {'OFERTAS_ANIOS_MAXIMOS': limit}):
+                self.round(self.answer('apta', ['abierta_a_latinoamerica'], years=years))
+            self.assertEqual(JobOffer.objects.get(external_id=str(320 + number)).eligibility, 'apta', (years, limit))
 
     def round(self, claude, on='true'):
         from knowledge import providers
@@ -251,6 +265,53 @@ class RunTests(TestCase):
         self.assertEqual(JobOffer.objects.get(external_id='101').found_by, ['backend engineer · sin ubicación', 'python · Colombia'])
         self.assertEqual(JobOffer.objects.count(), 3)
 
+    def gone(self, *ids, kind='not_found'):
+        from team_backend.connectors import ConnectorError
+        real = FakeConnector.get_job
+        def get_job(connector, job_id):
+            if job_id in ids:
+                raise ConnectorError('LinkedIn: la página no trae la oferta pedida.', kind=kind, status=404)
+            return real(connector, job_id)
+        return patch.object(FakeConnector, 'get_job', get_job)
+
+    def test_an_offer_linkedin_no_longer_serves_is_closed_and_the_round_goes_on(self):
+        with self.gone('102'):
+            result = ofertas.run(self.account)
+        self.assertEqual((result['estado'], result['leidas'], result['cerradas']), ('ok', 2, 1))
+        closed = JobOffer.objects.get(external_id='102')
+        self.assertEqual((closed.eligibility, closed.reasons, bool(closed.detail_read_at)), ('no_apta', ['cerrada'], True))
+        self.assertEqual(ofertas.run(self.account)['leidas'], 0)  # it is not asked for again
+
+    def test_several_missing_offers_in_a_row_stop_the_round_as_a_change_of_the_page(self):
+        with self.gone('101', '102', '103'):
+            result = ofertas.run(self.account)
+        self.assertEqual((result['estado'], result['tipo'], result['leidas']), ('error', 'not_found', 0))
+        self.assertEqual(JobOffer.objects.filter(detail_read_at__isnull=True).count(), 1)  # the third is left to be read again
+
+    def test_any_other_failure_still_stops_the_round(self):
+        with self.gone('101', '102', '103', kind='error'):
+            result = ofertas.run(self.account)
+        self.assertEqual((result['estado'], result.get('cerradas', 0)), ('error', 0))
+
+    def test_the_newest_offers_are_read_first(self):
+        ofertas.run(self.account)
+        JobOffer.objects.update(detail_read_at=None, first_seen_at=timezone.now() - timedelta(days=2))
+        JobOffer.objects.filter(external_id='103').update(first_seen_at=timezone.now() - timedelta(hours=1))
+        self.fake.state['job_calls'] = []
+        with patch.object(ofertas, 'JobSearch') as searches:
+            searches.objects.filter.return_value.order_by.return_value = []
+            ofertas.run(self.account)
+        self.assertEqual(self.fake.state['job_calls'][0], '103')
+
+    def test_titles_above_the_members_level_are_read_after_the_rest_of_their_group(self):
+        self.fake.seed_job('105', 'Senior AI Engineer', description=ANYWHERE, search='backend engineer')
+        self.fake.seed_job('106', 'AI Engineer', description=ANYWHERE, search='backend engineer')
+        ofertas.run(self.account)
+        calls = self.fake.state['job_calls']
+        self.assertLess(calls.index('106'), calls.index('105'))
+        self.assertLess(calls.index('105'), calls.index('101'))  # still before what is not about AI
+        self.assertLess(calls.index('101'), calls.index('102'))  # «Senior Backend Engineer» after its group
+
     def test_the_detail_cap_leaves_the_rest_for_the_next_round(self):
         with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'detail=2'}):
             result = ofertas.run(self.account)
@@ -262,6 +323,13 @@ class RunTests(TestCase):
             result = ofertas.run(self.account)
         self.assertEqual((result['estado'], result['busquedas']), ('tope', 0))
         self.assertNotIn('job_search_calls', self.fake.state)
+
+    def test_out_of_searches_the_offers_already_found_are_still_read(self):
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'detail=0'}):
+            ofertas.run(self.account)
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=1,detail=40'}):
+            result = ofertas.run(self.account)
+        self.assertEqual((result['estado'], result['busquedas'], result['leidas']), ('tope', 0, 3))
 
     def test_reads_are_counted_apart_from_the_network(self):
         ofertas.run(self.account)
