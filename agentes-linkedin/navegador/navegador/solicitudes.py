@@ -197,7 +197,9 @@ class Application:
                     for option in await self.root.query_selector_all('[role="option"]'):
                         label=await option.get_attribute('aria-label') or ' '.join((await option.inner_text()).split())
                         if await option.is_visible() and label==value:options.append(option)
-                    if len(options)!=1:raise Changed('No hay una única opción de ubicación dentro del formulario.')
+                    # OBSERVED 2026-12-18: the list repeats the very same place (three rows with one text); rows are
+                    # taken by their whole text, so any of them is the place asked for. None is still a stop.
+                    if not options:raise Changed('La lista de ubicaciones no trae la ubicación pedida.')
                     await options[0].click(timeout=TIMEOUT)
             await self.tab.wait_for_timeout(150)
         result=await self.read()
