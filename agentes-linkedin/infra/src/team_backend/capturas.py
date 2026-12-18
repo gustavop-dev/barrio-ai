@@ -613,13 +613,12 @@ def _idea_words(capture):
 
 def own_words(idea):
     """His own words in one idea of ideas_for_director, or '' when it is not a capture he sent to be published
-    (own_facts; an idea frozen in a context of before that key is read by its purpose, «lo antes posible» and its date).
-    An idea the team only classified as one gives nothing. The words are his note and transcript; of an idea born from a
-    team topic, only what follows «Su opinión:» (the topic is the model's line). Its investigation, its photos' notes
-    and anything else are not his words about himself and are never included."""
-    if not isinstance(idea,dict):return ''
-    sent=idea['own_facts'] if 'own_facts' in idea else idea.get('purpose') in OWN_PURPOSES or idea.get('publish_asap') or idea.get('extra')
-    if not sent:return ''
+    (own_facts). An idea frozen in a context of before that key gives nothing: a cycle in flight across the deploy must
+    send the payloads it sent (the orchestrator compares each call with its checkpoint). An idea the team only
+    classified as one gives nothing. The words are his note and transcript; of an idea born from a team topic, only what
+    follows «Su opinión:» (the topic is the model's line). Its investigation, its photos' notes and anything else are
+    not his words about himself and are never included."""
+    if not isinstance(idea,dict) or idea.get('own_facts') is not True:return ''
     text=idea.get('text') if isinstance(idea.get('text'),str) else ''
     if idea.get('team_topic'):
         from . import temas
@@ -633,16 +632,23 @@ def owner_captures(ideas,used):
     rows=[(i,own_words(by_id[i])) for i in dict.fromkeys(i for i in used or [] if isinstance(i,str)) if i in by_id]
     return [{'id':i,'text':text} for i,text in rows if text]
 
-def piece_captures(piece):
-    """owner_captures of a stored piece, from its captures: the ideas its brief used, hers only. For what runs after
-    the preparation (a rework, the post's final gate, the image guards, a replay): the preparation itself reads the
-    ideas frozen in its context."""
-    brief=getattr(piece,'brief',None)
-    ids=[i for i in (brief.get('ideas_used') if isinstance(brief,dict) else None) or [] if isinstance(i,str) and UUID.fullmatch(i)]
+def piece_captures(piece,legacy=True):
+    """owner_captures of a stored piece, from its captures, hers only. For what runs after the preparation (a rework, the
+    post's final gate, the image stage, a replay): the preparation itself reads the ideas frozen in its context.
+    The ids are the ones its preparation kept (brief['own_captures']: offered to its director, used by the brief and
+    carrying his words). A piece prepared before that key has none: with `legacy` its brief's ideas_used are read
+    instead, for the deterministic guards only (they can only stop less); without it nothing, so a model request of a
+    cycle in flight across the deploy (a rework, the image of a piece being prepared) stays the one of its checkpoint."""
+    brief=getattr(piece,'brief',None);brief=brief if isinstance(brief,dict) else {}
+    if 'own_captures' not in brief and not legacy:return []
+    ids=[i for i in brief.get('own_captures' if 'own_captures' in brief else 'ideas_used') or [] if isinstance(i,str) and UUID.fullmatch(i)]
     if not ids:return []
-    rows=Capture.objects.filter(id__in=ids)
-    if getattr(piece,'member_id',None):rows=miembros.own(rows,piece.member)
-    return owner_captures([_idea_words(c) for c in rows],ids)
+    # Hers only: the piece's member, else the member of its account. An account of nobody among several members names
+    # no one, so nothing is read (a guard without this backing only stops what it stopped before).
+    account=getattr(piece,'account',None)
+    try:member=piece.member if getattr(piece,'member_id',None) else miembros.member_for_account(account) if account is not None else miembros.resolve()
+    except miembros.MiembroRequerido:return []
+    return owner_captures([_idea_words(c) for c in miembros.own(Capture.objects.filter(id__in=ids),member)],ids)
 
 def _team_topic(capture):
     """What the director reads about the topic behind an idea: where it came from, never the question's id."""

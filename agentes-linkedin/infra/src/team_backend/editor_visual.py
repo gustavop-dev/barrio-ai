@@ -17,7 +17,7 @@ from .orquestacion_schemas import ARRAY, OBJECT, STRING, obj
 REQUEST_SCHEMA = obj(('piece', 'text_sha256', 'context_sha256', 'post', 'brief', 'gallery', 'public_facts', 'sources'),
     piece=STRING, text_sha256=STRING, context_sha256=STRING, post=STRING, brief=OBJECT,
     gallery=ARRAY, public_facts=ARRAY, sources=ARRAY, gustavo_request=ARRAY, recent_layouts=ARRAY, referent_visual=STRING,
-    week_images=OBJECT)
+    week_images=OBJECT, owner_captures=ARRAY)
 PROPOSAL_SCHEMA = obj(('text_sha256', 'context_sha256', 'choice', 'mode', 'reason'),
     text_sha256=STRING, context_sha256=STRING, choice=infografias.CHOICE_CONTRACT,
     mode={'type': 'string', 'enum': ['model', 'fallback']}, reason=STRING)
@@ -54,7 +54,8 @@ sources. recent_layouts son las imágenes recientes de la cuenta, la última pri
 si otro encaja. referent_visual es el recurso visual del post de referente que inspiró la pieza (una pista, no una
 orden). En foto y carrusel, layout va vacío. Usa solo fotos
 ofrecidas, como máximo ocho y sin repetir. Lee notas, uso previo y permiso de edición; prefiere las fotos de la propuesta si son pertinentes.
-Alt describe la foto en inglés sin inventar experiencias. instruction cita literalmente la nota.
+Alt describe la foto en inglés sin inventar experiencias; no lo es lo que consta en public_facts o lo que {nombre}
+cuenta de sí mismo en owner_captures (sus palabras en la idea de este post, si llega). instruction cita literalmente la nota.
 No editar impide cualquier retoque. Una edición que {nombre} pide en la nota de su foto (fondo o lugar, peinado,
 ropa, retoques o luz) es válida: cítala en instruction con instruction_kind=edit y no descartes la foto
 por pedirla; es estilo de su propia imagen, no un hecho inventado. Si solo pide recortarla o encuadrarla,
@@ -121,12 +122,16 @@ def live_issues(piece, public, private):
     and an infographic's figures against the public facts and sources it cites."""
     problems = []
     from . import capturas
-    own = capturas.piece_captures(piece)  # what he told about himself in the capture the piece used is his, here too
+    # What he told about himself in the capture the piece used is his, here too; and a first-person sentence the image
+    # copies word for word from the verified post was judged there.
+    own = capturas.piece_captures(piece)
     for row in piece.images.all():
-        problems += guardas.private_leaks(row.alt, private) + guardas.invented_experience(row.alt, public, own=own)
+        problems += guardas.private_leaks(row.alt, private, own=own) + guardas.invented_experience(
+            row.alt, public, own=own, post=piece.final_text)
     if piece.image_spec:
         content = json.dumps(piece.image_spec, ensure_ascii=False)
-        problems += guardas.private_leaks(content, private) + guardas.invented_experience(content, public, own=own)
+        problems += guardas.private_leaks(content, private, own=own) + guardas.invented_experience(
+            content, public, own=own, post=piece.final_text)
         if piece.image_kind in ('infografia', 'carrusel'):
             try:
                 infografias.validate(piece.image_spec, piece.image_kind, public, research.editorial_sources(piece))
@@ -185,11 +190,11 @@ def request(piece, public, private):
     from .lider import piece_request
     photos = gallery(piece)
     # His own words about this post (the ideas it uses, his comments on it): a format he asks for is the format.
-    return {'piece': str(piece.id), 'text_sha256': imagenes.sha(piece.final_text.encode()),
+    return imagenes.with_own({'piece': str(piece.id), 'text_sha256': imagenes.sha(piece.final_text.encode()),
         'context_sha256': context_hash(piece, public, private, photos), 'post': piece.final_text,
         'brief': piece.brief, 'gallery': photos, 'public_facts': public, 'sources': research.editorial_sources(piece),
         'gustavo_request': piece_request(piece.id), 'recent_layouts': recent_layouts(piece),
-        'referent_visual': referent_visual(piece), 'week_images': imagenes.week_images(piece)}
+        'referent_visual': referent_visual(piece), 'week_images': imagenes.week_images(piece)}, piece)
 
 
 RECENT = 5
