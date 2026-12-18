@@ -14,6 +14,7 @@ from .transporte import Answer, Transport
 
 CALLS = '/v1/cuentas/{}/llamadas'
 QUERIES = '/v1/cuentas/{}/consultas'
+RESUME = '/v1/cuentas/{}/reanudar'
 # The service waits 3 to 7 s before each call and gives LinkedIn 30 s inside the page: 75 s covers both.
 READ_TIMEOUT, CONNECT_TIMEOUT = 75.0, 5.0
 # The service's own answers (anything but 200): (kind, pause, sent). `sent` = the call may have reached LinkedIn.
@@ -93,6 +94,16 @@ class ServiceTransport(Transport):
             if request.write:
                 raise Uncertain(f'Servicio navegador: respuesta ilegible tras {name}; resultado incierto.') from None
             raise LinkedInError('Servicio navegador: respuesta ilegible.', kind='contract') from None
+
+    def resume(self):
+        """Lift the service's own stop of the account (the owner resumed it in the app). Returns what the service says
+        ({'detenida', 'sesion', 'motivo'}), or None when it could not be asked."""
+        try:
+            response = self.http.post(RESUME.format(quote(self.account, safe='')))
+            data = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
 
     def live_query(self, prefixes, variables):
         """A fresh GraphQL query id, when the page used one; any failure here only means the fixed id is used."""

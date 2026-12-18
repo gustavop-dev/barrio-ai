@@ -441,6 +441,8 @@ alias dc='docker compose -f compose.prod.yaml --env-file .env --profile navegado
 7. **Encender el servicio** [servidor] [local]: `dc up -d navegador`. Abre el perfil que dejó `login` (mismo volumen,
    mismo usuario, mismo nombre de máquina `navegador`). Si la cuenta estaba detenida y ya se sabe por qué:
    `dc exec navegador python -m navegador reanudar <cuenta>`.
+   Desde el 18/12/2026 la reanudación de la cuenta en la app (por su dueño) quita también esta parada
+   (`POST /v1/cuentas/<cuenta>/reanudar`), salvo cuando fue la sesión la que se perdió: esa pide iniciar sesión otra vez.
 8. **Verificar** [servidor] [local]: `dc exec navegador python -m navegador estado` dice `pantalla :99: lista` y
    `<cuenta>: sesión guardada sí; … activa; salida directo`. Con `exec` (no `run`) se ve la pantalla del propio
    servicio. Opcional, la prueba diaria a mano: `dc exec navegador python -m navegador canario <cuenta>` (17 llamadas, ninguna escritura;

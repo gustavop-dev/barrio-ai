@@ -591,8 +591,21 @@ def set_paused(user,account,paused,reason=''):
     if paused and not reason.strip():raise ValueError('Indicar el motivo de la pausa')
     account.paused=paused;account.paused_reason=reason if paused else ''
     account.save(update_fields=['paused','paused_reason'])
-    _audit(user,'operator.account_'+('paused' if paused else 'resumed'),account.id,reason=reason)
+    extra={}
+    if not paused:
+        service=resume_service(account)
+        if service is not None:extra={'servicio':'sesion' if service.get('sesion') else 'reanudado' if service.get('motivo') else 'sin_parada'}
+    _audit(user,'operator.account_'+('paused' if paused else 'resumed'),account.id,reason=reason,**extra)
     return account
+
+def resume_service(account):
+    """The navegador service keeps its own stop of a directo account, and every call answers «cuenta detenida» while it
+    is there: resuming in the app without lifting it was paused again within the minute. The owner's resume lifts both.
+    None when the account is not the service's or it could not be asked."""
+    if account.provider!='directo' or not account.external_account_id:return None
+    from . import connectors_directo
+    try:return connectors_directo.service_transport(account.external_account_id).resume()
+    except Exception:return None
 
 def add_referent(user,account,identifier,reason,kind='nicho'):
     """`kind` 'industria': a big voice of his own industry (docs/plan-referentes-industria.md); its outliers become growth

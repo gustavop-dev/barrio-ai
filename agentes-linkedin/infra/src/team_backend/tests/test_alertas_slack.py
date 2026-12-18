@@ -150,6 +150,18 @@ class CapAlertTests(SlackBase):
 
 
 class PauseAlertTests(SlackBase):
+    def test_resuming_lifts_the_services_own_stop_of_a_directo_account(self):
+        from unittest.mock import patch as _patch
+        from team_backend.models import AuditEvent as _Audit
+        class Service:
+            def resume(self):return {'detenida':False,'sesion':False,'motivo':'No se pudo descartar la solicitud.'}
+        operador.set_paused(self.gustavo,self.account,False)  # not the service's account: nothing is asked
+        self.assertNotIn('servicio',_Audit.objects.filter(action='operator.account_resumed').latest('created_at').metadata)
+        self.account.provider='directo';self.account.save(update_fields=['provider'])
+        with _patch('team_backend.connectors_directo.service_transport',return_value=Service()) as made:
+            operador.set_paused(self.gustavo,self.account,False)
+        made.assert_called_once_with(self.account.external_account_id)
+        self.assertEqual(_Audit.objects.filter(action='operator.account_resumed').latest('created_at').metadata['servicio'],'reanudado')
     def test_a_paused_account_alerts_once_per_pause(self):
         operador.set_account_pause(self.account,'Sesión de LinkedIn cerrada: vuelve a iniciar sesión en el navegador.')
         operador.set_account_pause(self.account,'Sesión de LinkedIn cerrada: vuelve a iniciar sesión en el navegador.')
