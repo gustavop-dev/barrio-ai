@@ -235,9 +235,10 @@ class PieceCapturesTests(TestCase):
         self.assertEqual(capturas.piece_captures(piece),[])  # scoped by the member of the piece's account
 
     def test_an_undone_or_unsent_capture_gives_nothing(self):
-        undone=self.capture('',state='deshecha');team=self.capture(purpose='');asked=self.capture(purpose='',publish_asap=True)
-        piece=self.piece({'own_captures':[str(undone.id),str(team.id),str(asked.id)]})
-        self.assertEqual(capturas.piece_captures(piece),[{'id':str(asked.id),'text':WORK_NOTE}])
+        undone=self.capture('',state='deshecha');fact=self.capture(purpose='dato');asked=self.capture(purpose='dato',publish_asap=True)
+        plain=self.capture(purpose='')  # no purpose: his idea all the same
+        piece=self.piece({'own_captures':[str(undone.id),str(fact.id),str(asked.id),str(plain.id)]})
+        self.assertEqual(capturas.piece_captures(piece),[{'id':str(asked.id),'text':WORK_NOTE},{'id':str(plain.id),'text':WORK_NOTE}])
 
     def test_a_piece_prepared_before_the_key_backs_its_guards_and_sends_nothing_to_a_model(self):
         mine=self.capture()
