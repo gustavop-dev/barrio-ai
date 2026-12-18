@@ -1075,7 +1075,7 @@ def buyer_lines(now):
     messages and follow-ups apart, and the follow-ups cancelled today because she replied."""
     from . import mensajes_comprador, operador, secuencia_comprador
     from .models import BuyerDraft
-    if not (mensajes_comprador.enabled() or secuencia_comprador.enabled()):return []
+    if not (mensajes_comprador.enabled() or mensajes_comprador.soft_enabled() or secuencia_comprador.enabled()):return []
     day,_=operador.period_starts(now);today={'closed_at__gte':day,'closed_at__lt':day+timedelta(days=1)}
     rows=BuyerDraft.objects.filter(kind=BuyerDraft.Kind.MESSAGE)
     split=lambda q:(q.filter(number=1).count(),q.filter(number__gt=1).count())

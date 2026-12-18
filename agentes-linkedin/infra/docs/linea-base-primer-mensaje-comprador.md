@@ -94,3 +94,12 @@ result: borrador_con_metodologia=True, M1_mismo_ciclo=True, M1_tarjeta=True, M1_
 
 El camino completo y las variantes 1–10 del encargo están además en `test_comprador_e2e.py`
 (`FirstMessageBuyerPathTests`, `FirstMessageSwitchOffPathTests`).
+
+## El primer mensaje suave (17/12/2026)
+
+M3 mide el camino con `BUYER_SOFT_FIRST_MESSAGE_ENABLED=false` (por defecto): sin nada real que citar no hay mensaje y
+queda el motivo `hecho`. El caso sigue valiendo así. Con ese interruptor encendido (decisión de Gustavo del 17/12/2026:
+empezar suave, con una pregunta casual sobre su industria o un proceso), la misma persona recibe a los 2 días un
+borrador que parte de su cargo y su empresa (`contexto_profesional`), con sus propias instrucciones y las preguntas
+del líder para ese mensaje. Eso se mide aparte, en `tests/test_primer_mensaje_suave.py`, con Claude y Jev simulados;
+todavía no tiene línea base con el modelo real.
