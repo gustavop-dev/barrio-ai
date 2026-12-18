@@ -128,7 +128,7 @@ class OwnWordsTests(SimpleTestCase):
 
     def test_only_an_idea_offered_as_his_own_account_carries_his_words(self):
         self.assertEqual(capturas.own_words(self.idea()),NOTE)
-        self.assertEqual(capturas.own_words(self.idea(own_facts=False)),'')  # the team classified it: he never said «para un post»
+        self.assertEqual(capturas.own_words(self.idea(own_facts=False)),'')  # he labelled it as something else
         self.assertEqual(capturas.own_words(self.idea(own_facts='true')),'')  # only the code's true
         self.assertEqual(capturas.own_words(None),'')
 
@@ -235,9 +235,10 @@ class PieceCapturesTests(TestCase):
         self.assertEqual(capturas.piece_captures(piece),[])  # scoped by the member of the piece's account
 
     def test_an_undone_or_unsent_capture_gives_nothing(self):
-        undone=self.capture('',state='deshecha');team=self.capture(purpose='');asked=self.capture(purpose='',publish_asap=True)
-        piece=self.piece({'own_captures':[str(undone.id),str(team.id),str(asked.id)]})
-        self.assertEqual(capturas.piece_captures(piece),[{'id':str(asked.id),'text':WORK_NOTE}])
+        undone=self.capture('',state='deshecha');fact=self.capture(purpose='dato');asked=self.capture(purpose='dato',publish_asap=True)
+        plain=self.capture(purpose='')  # no purpose: his idea all the same
+        piece=self.piece({'own_captures':[str(undone.id),str(fact.id),str(asked.id),str(plain.id)]})
+        self.assertEqual(capturas.piece_captures(piece),[{'id':str(asked.id),'text':WORK_NOTE},{'id':str(plain.id),'text':WORK_NOTE}])
 
     def test_a_piece_prepared_before_the_key_backs_its_guards_and_sends_nothing_to_a_model(self):
         mine=self.capture()
@@ -295,7 +296,7 @@ class OwnerCaptureCircuitTests(EditorialBase):
             self.assertEqual(stages[name][0]['owner_captures'],words,name);self.assertIn('owner_captures',stages[name][1],name)
         self.assertNotIn('owner_captures',stages['lectores'][0])  # the panel stays blind to her memory and authorship
         # «This year I marked…» is worded as lived experience: his capture backs it, so it is not pointed out to the
-        # verifier (without his words it is: test_an_idea_the_team_classified_authorizes_nothing).
+        # verifier (without his words it is: test_a_capture_he_labelled_as_something_else_authorizes_nothing).
         self.assertEqual(len(guardas.experience_claims(PERSONAL_POST)),1)
         self.assertNotIn('experience_flags',stages['verificador'][0])
         self.assertEqual(piece.brief['evidence'][0]['kind'],'owner_capture')
@@ -319,8 +320,17 @@ class OwnerCaptureCircuitTests(EditorialBase):
         self.assertEqual(piece.brief['own_captures'],[])
         with self.assertNumQueries(0):self.assertEqual(capturas.piece_captures(piece),[])
 
-    def test_an_idea_the_team_classified_authorizes_nothing(self):
-        idea=Capture.objects.create(created_by=self.gustavo,note=NOTE,state='idea')  # no «para un post»
+    def test_an_idea_he_sent_without_a_purpose_is_his_idea_for_a_post(self):
+        # Production, 18/12/2026: his personal captures carry no purpose (the team routes them to the table).
+        idea=Capture.objects.create(created_by=self.gustavo,note=NOTE,state='idea')
+        piece=self.plan(self.personal_plan(idea))
+        stages=self.stages()
+        self.assertIs(stages['director'][0]['ideas_from_gustavo'][0]['own_facts'],True)
+        for name in STAGES_WITH_WORDS:self.assertEqual(stages[name][0]['owner_captures'],[{'id':str(idea.id),'text':NOTE}],name)
+        self.assertEqual(piece.brief['own_captures'],[str(idea.id)])
+
+    def test_a_capture_he_labelled_as_something_else_authorizes_nothing(self):
+        idea=Capture.objects.create(created_by=self.gustavo,note=NOTE,state='idea',purpose='dato')  # «Dato sobre mí»
         piece=self.plan(self.personal_plan(idea))
         stages=self.stages()
         self.assertIs(stages['director'][0]['ideas_from_gustavo'][0]['own_facts'],False)
