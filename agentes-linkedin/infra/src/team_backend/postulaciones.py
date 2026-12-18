@@ -327,6 +327,28 @@ def auto_prepare(account=None):
     return sending_enabled(account) and os.environ.get('POSTULACIONES_PREPARAR_SOLAS','false').strip().lower()=='true'
 
 
+WAITING='En cola: se abre sola cuando haya cupo.'
+MAX_TRIES=4
+
+
+def resume_waiting(account,now=None):
+    """Queue the oldest waiting application of the account, one a call (the autopilot calls when none is running): the
+    ones a round left, and the ones the navegador service's budget stopped before anything left. A few tries each."""
+    if not auto_prepare(account) or account.paused:return 0
+    member=miembros.member_for_account(account)
+    if member is None or not member.active:return 0
+    rows=JobApplication.objects.filter(account=account,state='preparando',stop_reason__startswith=WAITING,sent_at__isnull=True,
+        submit_attempted_at__isnull=True,offer__first_seen_at__gte=(now or timezone.now())-timedelta(days=3)).order_by('created_at')
+    for app in rows[:20]:
+        tries=int(app.form.get('tries') or 0)
+        if tries>=MAX_TRIES:
+            app.stop_reason='Se intentó varias veces sin cupo; vuelve a prepararla.';app.save(update_fields=['stop_reason']);continue
+        app.form=dict(app.form,tries=tries+1);app.save(update_fields=['form'])
+        _enqueue_send(member.user,app)
+        return 1
+    return 0
+
+
 BARRIERS={'pide_ciudadania_o_permiso','pide_residir_en_el_pais','no_patrocina_y_lo_exige','pide_autorizacion_de_seguridad','pide_presencia'}
 
 
@@ -343,8 +365,9 @@ def _wanted(offer):
 
 
 def prepare_fit(account,offers,now=None):
-    """Queue the preparation of the offers a round just read that the member can apply to inside LinkedIn, with the
-    résumé LinkedIn has. Returns how many were queued. An offer with an application of any state is left alone."""
+    """Leave waiting the applications to the offers a round just read that the member can apply to inside LinkedIn, with
+    the résumé LinkedIn has; `resume_waiting` opens them one at a time (a round spends the hour's reads, and seven forms
+    opened at once right after it all stopped on that). Returns how many. An offer with an application is left alone."""
     from .permissions import PermissionDenied
     if not auto_prepare(account) or account.paused:return 0
     member=miembros.member_for_account(account)
@@ -358,9 +381,8 @@ def prepare_fit(account,offers,now=None):
             with transaction.atomic():
                 ConnectorAccount.objects.select_for_update().get(pk=account.pk)
                 app,created=JobApplication.objects.get_or_create(account=account,offer=offer,
-                    defaults={'channel':'linkedin','resume':resume,'form':{'browser':True}})
+                    defaults={'channel':'linkedin','resume':resume,'form':{'browser':True},'stop_reason':WAITING})
                 if not created:continue
-                _enqueue_send(member.user,app)
             queued+=1
         except (Conflict,PermissionDenied):continue
     if queued:audit(None,'employment.applications_auto_prepared',account.pk,count=queued)
@@ -632,6 +654,7 @@ def send(application,user=None,connector=None,externo_client=None):
         # ConnectorError proves no write was applied; only ConnectorUncertain retains the attempt reservation.
         if app.submit_attempted_at:app.submit_attempted_at=None;app.sent_snapshot={}
         if exc.pause:operador.set_account_pause(account,'Postulaciones detenidas por el proveedor: '+str(exc))
+        if exc.kind=='budget' and not session:return _send_stop(app,WAITING+' '+str(exc))  # nothing was opened: it waits
         return _send_stop(app,'Se detuvo la solicitud: '+str(exc))
     except Exception:
         return _send_stop(app,'No se reconoció el estado de la solicitud; se detuvo sin reintentar el envío.')

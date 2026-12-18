@@ -182,6 +182,13 @@ class LocalApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body['errors'],['Revisa el teléfono']);self.assertIn('1/3 páginas',body['html'])
         self.assertEqual((await self.call('discard'))[0],200)
         self.assertEqual(await self.tab.evaluate('[sent,discarded,saved]',isolated_context=False),[0,1,0])
+    async def test_discard_finds_the_forms_own_close_among_others_with_the_same_label(self):
+        await self.call('open')
+        await self.tab.evaluate('document.body.insertAdjacentHTML("beforeend",\'<dialog open><button aria-label="Descartar">×</button>'
+                                '<button aria-label="Guardar empleo">Guardar empleo</button></dialog>\')',isolated_context=False)
+        status,body=await self.call('discard');self.assertEqual(status,200,body)
+        self.assertEqual(await self.tab.evaluate('[sent,discarded,saved]',isolated_context=False),[0,1,0])
+        self.assertFalse(self.account.store.stopped())
     async def test_a_form_that_never_opens_is_a_slow_page_and_does_not_stop_the_account(self):
         self.html=self.html.replace('<div id="start"><button onclick="openForm()">','<div id="start"><button onclick="void 0">')
         with patch('navegador.solicitudes.SLOW',600):status,body=await self.call('open')

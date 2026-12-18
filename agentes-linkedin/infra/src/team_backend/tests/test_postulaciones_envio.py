@@ -266,8 +266,21 @@ class AutoPrepareTests(EmploymentBase):
         self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),2)
         apps=JobApplication.objects.filter(offer__in=self.offers)
         self.assertEqual([(a.channel,a.resume_id,a.approved_at,a.form) for a in apps],[('linkedin',self.resume.pk,None,{'browser':True})]*2)
-        self.assertEqual(self.jobs(),2)
+        self.assertEqual(self.jobs(),0)  # they wait: the autopilot opens them one at a time
         self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0)  # the day's cap is spent
+        self.assertEqual([postulaciones.resume_waiting(self.account) for _ in range(2)],[1,1]);self.assertEqual(self.jobs(),2)
+        first=apps.order_by('created_at').first();self.assertEqual(first.form['tries'],2)
+        first.form=dict(first.form,tries=postulaciones.MAX_TRIES);first.save()
+        self.assertEqual(postulaciones.resume_waiting(self.account),1)  # the first gave up; the second one goes
+        first.refresh_from_db();self.assertFalse(first.stop_reason.startswith(postulaciones.WAITING))
+        self.assertEqual(self.jobs(),3)
+    def test_a_form_the_services_budget_never_let_open_waits_instead_of_stopping_for_good(self):
+        app=JobApplication.objects.create(account=self.account,offer=self.offers[0],resume=self.resume,form={'browser':True})
+        hechos.set_fact(self.member,'empleo.telefono',{'texto':'5550199'},'user:test','Synthetic confirmed phone')
+        error=ConnectorError('Servicio navegador: presupuesto de la cuenta agotado en application_open; vuelve a haber cupo en 42 min.',kind='budget',retry_after=2520)
+        with patch.object(self.fake,'application_open',side_effect=error):postulaciones.send(app,user=self.gustavo,connector=self.fake)
+        app.refresh_from_db();self.assertEqual(app.state,'preparando');self.assertTrue(app.stop_reason.startswith(postulaciones.WAITING))
+        self.assertEqual(postulaciones.resume_waiting(self.account),1)
     def test_other_offers_and_an_offer_that_already_has_an_application_are_left_alone(self):
         rows=[self.new_offer('300',eligibility='dudosa',apply_kind='linkedin'),self.new_offer('301',eligibility='apta',apply_kind='externa'),
               self.new_offer('302',eligibility='apta',apply_kind='linkedin',status='descartada'),self.offers[0]]
