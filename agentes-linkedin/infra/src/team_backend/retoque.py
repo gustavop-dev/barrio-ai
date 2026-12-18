@@ -268,15 +268,18 @@ def _apply(capture, piece, old):
     claims = piece.verification.get('claims') or piece.selection.get('claims') or []
     blocked = (piece.verification or {}).get('verdict') == 'blocked'
     extra = {'bloqueo': piece.verification.get('blocking_reasons') or []} if blocked else {}
-    decision, model = editorial._call_stage(piece, 'retoque', dict(memory, comment=capture.text, text=piece.final_text,
-        brief=frozen, claims=claims, image=_image_context(piece), sources=piece.signals, **extra))
+    # His own words in the ideas the piece used stay a backing for what he tells about himself (editorial.owner_captures).
+    # A piece prepared before brief['own_captures'] gives none here (legacy=False): its requests stay the ones of before.
+    own = editorial.owner_captures(piece, legacy=False)
+    decision, model = editorial._call_stage(piece, 'retoque', editorial.with_own(dict(memory, comment=capture.text,
+        text=piece.final_text, brief=frozen, claims=claims, image=_image_context(piece), sources=piece.signals, **extra), own))
     kind = decision.get('decision')
     record = {'capture': str(capture.id), 'decision': kind, 'reason': decision.get('reason', ''),
               'changes': decision.get('changes') or [], 'summary': decision.get('summary_for_gustavo', ''), 'model': model,
               'previous_proposal': str(old.id), 'previous_text_sha256': editorial._sha(old.payload.get('text', '')),
               'previous_media': old.payload.get('media'), 'text_changed': False, 'image_changed': False}
     if kind in ('texto', 'ambos'):
-        record['text_changed'] = _rewrite(piece, decision, memory, frozen, public, private, capture)
+        record['text_changed'] = _rewrite(piece, decision, memory, frozen, public, private, capture, own)
     route = decision.get('image_route') if kind in ('imagen', 'ambos') else 'ninguna'
     client = imagenes.connector.ImageConnector()
     instruction = (decision.get('image_instruction') or '').strip() or capture.text
@@ -306,7 +309,7 @@ def _apply(capture, piece, old):
     return record
 
 
-def _rewrite(piece, decision, memory, frozen, public, private, capture):
+def _rewrite(piece, decision, memory, frozen, public, private, capture, own=None):
     """His text change, through the same rules, verifier and single repair round as any final text."""
     new = (decision.get('final_text') or '').strip()
     if not new:
@@ -314,11 +317,11 @@ def _rewrite(piece, decision, memory, frozen, public, private, capture):
     if new == piece.final_text:
         return False
     claims = decision.get('claims') or []
-    review, reasons, issues = editorial._check(piece, memory, frozen, new, claims, public, private)
+    review, reasons, issues = editorial._check(piece, memory, frozen, new, claims, public, private, own=own)
     repair = None
     if reasons and editorial.repair_enabled() and editorial._findings(review, issues):
         repair, new, claims, review, reasons, issues = editorial._repair_round(
-            piece, memory, frozen, new, claims, review, reasons, issues, public, private)
+            piece, memory, frozen, new, claims, review, reasons, issues, public, private, own=own)
     reasons, observations = editorial.settle(piece, review, reasons, issues, claims)  # only hard findings stop his change
     if reasons:
         raise ValueError('El texto nuevo no pasó la verificación: ' + '; '.join(reasons)[:400])

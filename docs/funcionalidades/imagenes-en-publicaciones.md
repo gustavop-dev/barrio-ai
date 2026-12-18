@@ -187,11 +187,12 @@ Las fotos llegan con la nota de Gustavo (de voz o escrita) como contexto y, si l
 - **Dónde:** backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** lo que dice en una «Propuesta de post», o en una captura que el equipo lee como tal, le sirve al equipo como recomendación de contenido: de qué escribir y con qué imagen.
-- **Implementación backend:** `ideas_for_director` incluye propuestas, fotos y urgencia; los hechos siguen limitados a public_facts.
+- **Implementación backend:** `ideas_for_director` incluye propuestas, fotos y urgencia; los hechos siguen limitados a `public_facts` y a lo que él cuenta de sí mismo en la idea que usa la pieza (`owner_captures`, [EDI-17](motor-editorial.md#edi-17) criterios 7 a 15).
 - **Criterios de aceptación:**
   1. **Dado** una propuesta de post de los últimos 14 días sin usar, **cuando** corre el director, **entonces** la recibe con su texto, su transcripción y sus fotos, como recomendación de contenido.
   2. **Dado** que el director la usa, **cuando** guarda el brief, **entonces** queda constancia de qué propuesta usó, la captura pasa a «Usado» con enlace a la pieza y sus fotos son candidatas preferentes ([IMG-15](#img-15)).
-  3. **Dado** una propuesta que menciona un hecho sobre Gustavo, **cuando** el texto público o una infografía lo usa, **entonces** solo puede atribuírselo si está en `public_facts`, igual que con las ideas.
+  3. **Dado** una propuesta que menciona un hecho sobre Gustavo, **cuando** el texto público o una infografía lo usa, **entonces** puede atribuírselo si está en `public_facts` o si él lo cuenta de sí mismo en esa propuesta y la pieza la usa (17/12/2026), igual que con las ideas. Lo que la propuesta dice de terceros o del mundo sigue necesitando su fuente.
+  3b. **Dado** una pieza con `owner_captures`, **cuando** se diseña y se revisa su imagen, **entonces** el diseñador, el editor visual y la revisión visual las reciben en su entrada (la clave no existe si la pieza no las tiene, ni en piezas preparadas antes de este cambio) y sus instrucciones dicen que lo que él cuenta ahí de sí mismo no es una experiencia inventada. Las guardas de los textos de la imagen (alt y datos del diseño) las aceptan como respaldo, y una frase en primera persona copiada tal cual del post ya verificado no se vuelve a marcar (por ejemplo la tarjeta con la frase del post, [IMG-INF-13](#img-inf-13)).
   4. **Dado** una propuesta que no encaja en 14 días, **cuando** pasa el plazo, **entonces** queda «Sin usar», como las ideas.
 - **Brechas código/docs:** Validación en CI pendiente; no se ejecutaron pruebas locales.
 - **Cobertura QA:**
@@ -513,7 +514,7 @@ Las reglas son las del tablero «Infografías hechas con IA · reglas» (`Infogr
 | Toda cifra con fuente pública identificable y fecha | descarta | **dura**; la cifra sin fuente se quita del texto secundario (bajada, cuerpo, pasos, filas) y solo descarta si la cifra es la lámina (número, barras, línea, titular, encabezados) |
 | Fuente que no está en `public_facts` ni `sources` | descarta | se retira la cita (y la cifra que dependía de ella) |
 | Estimación sin la palabra «estimate» | descarta | se añade «(estimate)» |
-| Sin experiencias inventadas ni hechos privados del dueño (`guardas`) | descarta | **dura** |
+| Sin experiencias inventadas ni hechos privados del dueño (`guardas`); lo que él cuenta de sí mismo en `owner_captures` y una frase copiada tal cual del post verificado no lo son | descarta | **dura** |
 | Texto alternativo presente (8–1.500 caracteres) | descarta | se escribe desde el titular si falta; **dura** si sigue sin haber |
 | Emojis | descarta | se quitan; **dura** si queda alguno (la fuente no los dibuja) |
 | Legible: 28 px, contraste 4,5:1, nada se desborda | descarta | **dura**; si no cabe se quita el texto secundario y se dibuja otra vez |

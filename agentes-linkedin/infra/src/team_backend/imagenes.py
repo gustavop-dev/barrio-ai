@@ -155,6 +155,7 @@ def edit_photo(piece,photo,raw,instruction,client,public,suffix='',from_gustavo=
 
 
 def _check_call(piece,images,context,client,original=None,instruction='',key=None,from_gustavo=False):
+    context=with_own(context,piece)  # his own words for this post, when the piece has them
     request={'piece':str(piece.id),'sha256':[sha(raw) for raw in images],
         'context':orquestacion.plain(context),'original':sha(original) if original else '', 'instruction':instruction}
     name=identidad.of_account(piece.account).name
@@ -213,7 +214,7 @@ def _photo(piece,photo,choice,index,client,public,private):
     elif instruction and not edited:reason+='; sale el original'
     elif framing:reason+='; ya tiene el tamaño de LinkedIn: sale tal cual' if ready else '; sale tal cual'
     alt=(choice.get('alt') or '').strip()
-    if not alt or len(alt)>1500 or guardas.private_leaks(alt,private) or guardas.invented_experience(alt,public):
+    if not alt or len(alt)>1500 or guardas.private_leaks(alt,private,own=_own(piece)) or guardas.invented_experience(alt,public,own=_own(piece),post=piece.final_text):
         raise ValueError('Foto sin texto alternativo público válido')
     row=PieceImage(piece=piece,source_photo=photo,position=index,kind='foto',mime=mime,width=width,height=height,
                    sha256=sha(output),alt=alt,edited=edited,cropped=bool(cropped),ai_edit=photo.ai_edit,reason=reason,review=review)
@@ -254,8 +255,9 @@ lista: de 2 a 6 puntos en steps, sin numerar (el código los numera); un detalle
 source.ref debe ser una key de public_facts o un id de sources, nunca una idea sin confirmar. Un dato lleva label
 (el nombre de la fuente) y date; source.estimate exige la palabra estimate en label. Sin datos usa source vacío y
 estimate=false. Una cifra sin fuente no sale: el código la quita.
-Todo texto público en inglés. Alt describe el dato y su conclusión. No atribuyas a {nombre} experiencias sin
-hechos públicos ni inventes casos. La portada resalta una palabra (highlight).
+Todo texto público en inglés. Alt describe el dato y su conclusión. No atribuyas a {nombre} experiencias que no
+estén en sus hechos públicos o en lo que {nombre} cuenta de sí mismo en owner_captures (sus palabras en la idea de este
+post, si llega), ni inventes casos. La portada resalta una palabra (highlight).
 Una idea/foco por lámina. No copies el texto del post. Guía de estilo (el código la ajusta, no te rechaza por ella):
 titular de 8 palabras o menos, unas 30 palabras por lámina (40 en imagen única; más en tabla, comparación, lista,
 pasos y preguntas), espacio vacío.
@@ -311,8 +313,8 @@ def design(piece,public,private,client,findings=(),previous=None):
     canvas=chosen_layout(piece)=='lienzo'
     for attempt in range(ATTEMPTS):
         # Each correction is a new, bounded stage. A transport failure never triggers a second call.
-        payload={'kind':piece.image_kind,'brief':piece.brief,'post':piece.final_text,'public_facts':public,
-                 'sources':sources,'findings':failures,'previous_design':piece.image_spec if attempt else previous}
+        payload=with_own({'kind':piece.image_kind,'brief':piece.brief,'post':piece.final_text,'public_facts':public,
+                 'sources':sources,'findings':failures,'previous_design':piece.image_spec if attempt else previous},piece)
         runtime=orquestacion.current()
         if runtime:payload=runtime.snapshot(f'image_input:{attempt}',lambda:payload)
         free=canvas and attempt==0  # the canvas gets one try; its correction is the template design
@@ -355,9 +357,26 @@ def _render(data,kind,name):
     return pngs,dict(data,slides=slides)
 
 
-def _leaks(value,public,private):
-    content=json.dumps(value,ensure_ascii=False)
-    leaks=guardas.private_leaks(content,private)+guardas.invented_experience(content,public)
+def _own(piece,legacy=True):
+    """His own words in the captures «para un post» the piece used: what he told there about himself is not an invented
+    experience in its image either (capturas.piece_captures). `legacy=False` for what goes to a model inside the cycle."""
+    from . import capturas
+    return capturas.piece_captures(piece,legacy)
+
+
+def with_own(payload,piece):
+    """A designer's or a visual check's payload with `owner_captures`, only when the piece has them (the key is absent
+    otherwise, and for a piece prepared before they existed: its requests stay the ones of before)."""
+    own=_own(piece,legacy=False)
+    return dict(payload,owner_captures=own) if own else payload
+
+
+def _leaks(value,public,private,piece=None):
+    """Privacy and invented experience on a design's data. With its piece: his own words back it (as in the post), and
+    a first-person sentence copied word for word from the verified post is not judged again."""
+    content=json.dumps(value,ensure_ascii=False);own=_own(piece) if piece is not None else ()
+    leaks=guardas.private_leaks(content,private,own=own)+guardas.invented_experience(content,public,own=own,
+                                                                                        post=piece.final_text if piece is not None else '')
     if leaks:raise ValueError('; '.join(leaks))
 
 
@@ -367,7 +386,7 @@ def _templates(piece,data,public,private,sources,client,attempts,attempt):
     name=identidad.of_account(piece.account).name
     try:
         data=infografias.validate(data,piece.image_kind,public,sources)
-        _leaks(data,public,private)
+        _leaks(data,public,private,piece)
         pngs,data=_render(data,piece.image_kind,name)
     except (ValueError,TypeError,KeyError) as exc:
         attempts.append({'stage':'datos','failures':[str(exc)],'notes':notes})
@@ -397,7 +416,7 @@ def _canvas(piece,spec,public,private,sources,client,attempts,attempt):
     name=identidad.of_account(piece.account).name
     try:
         page=lienzo.validate(spec,public,sources)
-        _leaks(spec,public,private)
+        _leaks(spec,public,private,piece)
         raw=lienzo.render(page,spec,name)
     except (ValueError,OSError,TypeError,KeyError) as exc:
         attempts.append({'stage':'lienzo','failures':[str(exc)[:1000]]});return None

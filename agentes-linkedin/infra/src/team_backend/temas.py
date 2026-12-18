@@ -387,6 +387,16 @@ def _investigation(source):
     return dict(result,findings=[findings[n]],sources=[s for s in result.get('sources') or [] if s.get('id') in wanted],
                 usage={},diagnostic={})
 
+def opinion_prefix(topic):
+    """What the team writes before his stance in the note of an idea born from a topic. The topic is the model's line."""
+    return f"Tema propuesto por el equipo: {topic}. Su opinión: "
+
+def own_opinion(text,topic):
+    """His own words in such an idea: what follows the team's prefix. Empty when the text does not start with it: the
+    topic is never taken for something he said (capturas.own_words)."""
+    prefix=opinion_prefix(topic or '');text=text or ''
+    return text[len(prefix):].strip() if text.startswith(prefix) else ''
+
 def idea_from_opinion(user,question,text):
     """A capture «para un post» with the topic and his stance, queued for process_capture like any capture of his: it
     is understood (type, «lo antes posible», a date), routed to the editorial table and given its slot there. Called by
@@ -398,7 +408,7 @@ def idea_from_opinion(user,question,text):
     if web:about.update(title=source.get('titular') or '',site=source.get('medio') or '',published=source.get('fecha') or '')
     else:about.update(author=source.get('autor') or '',post_id=source.get('post_id') or '',times_median=source.get('veces'))
     capture=Capture(created_by=user,purpose=Capture.Purpose.POST,investigation=_investigation(source) if web else {},
-                    note=f"Tema propuesto por el equipo: {about['topic']}. Su opinión: {text}",
+                    note=opinion_prefix(about['topic'])+text,
                     routed_to={'photos':[],'team_topic':about},outcome=capturas._outcome('recibida','El equipo lo recibió'))
     if question.member_id:capture.member=question.member  # her topic, her idea
     capture.save()

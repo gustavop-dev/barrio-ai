@@ -45,20 +45,22 @@ def blocks(member=None):
     baseline=BASELINE_GUIDANCE if miembros.is_first(member) else []
     return public,private+baseline+([{'key':'orientacion','guidance':current}] if current else [])
 
-def text_checks(text,member=None,experience=True):
+def text_checks(text,member=None,experience=True,own=()):
     """private_leaks and invented_experience of a text written in one member's name, against HER blocks and naming her
     (organizaciones, phase 4): never another member's facts or guidance. `member=None`: the default member's blocks
     (MiembroRequerido among several active ones) and the name of always (OWNER): a check that is not told whose text it
-    is reads no identity. experience='figures': only invented_figures (the post's final gate, 19/11/2026)."""
+    is reads no identity. experience='figures': only invented_figures (the post's final gate, 19/11/2026). `own`: her
+    own words in the capture «para un post» this text was written from (own_text): a backing next to her facts, and a
+    sentence of hers that also sits in her private memory is not a leak there (private_leaks)."""
     public,private=blocks(member)
     if member is None:
         name=OWNER
     else:
         from . import identidad
         name=identidad.of(member).name
-    reasons=private_leaks(text,private,name)
-    if experience=='figures':return reasons+invented_figures(text,public,name)
-    return reasons+invented_experience(text,public,name) if experience else reasons
+    reasons=private_leaks(text,private,name,own)
+    if experience=='figures':return reasons+invented_figures(text,public,name,own)
+    return reasons+invented_experience(text,public,name,own) if experience else reasons
 
 def _words(value):
     raw=value if isinstance(value,str) else json.dumps(value,ensure_ascii=False)
@@ -70,11 +72,17 @@ def _shingles(value,n=6):
 
 OWNER='Gustavo'  # the name the reasons used before organizations; callers pass the member's (identidad.of(...).name)
 
-def private_leaks(text,private_guidance=(),name=OWNER):
-    """Reasons why `text` would expose private guidance; empty when it does not. `name`: whose guidance, for the reason."""
+def private_leaks(text,private_guidance=(),name=OWNER,own=()):
+    """Reasons why `text` would expose private guidance; empty when it does not. `name`: whose guidance, for the reason.
+    `own`: his own words in the capture «para un post» the text was written from (own_text). Six words in a row that he
+    wrote there himself are his to publish in that piece even when a private note of his says the same (17/12/2026), so
+    they are not compared; any other run of his private memory still is, and the fixed patterns (PRIVATE: priorities,
+    segment, conditions) stop the text whatever his capture says."""
     reasons=[]
     if PRIVATE.search(text or ''):reasons.append(f'Deja traslucir orientación privada de {name} (prioridades, segmento o condiciones)')
     shingles=_shingles(text or '')
+    own=own_text(own)
+    if own:shingles-=_shingles(own)
     for item in private_guidance:
         if shingles & _shingles(item.get('guidance','')):
             reasons.append(f'Reproduce orientación privada ({item.get("key")})');break
@@ -130,6 +138,34 @@ def _fact_text(fact):
     if not isinstance(fact,dict):return _plain(fact)
     return ' '.join([str(fact.get('key','')).replace('.',' ').replace('_',' '),_plain(fact.get('fact',''))])
 
+# What Gustavo tells about himself in his own capture «para un post» is a fact he authorized for the piece that uses it
+# (17/12/2026: «lo que yo mismo decidí compartir»). The guards take those words as one more backing, per piece: they are
+# never memory. A voice note says some numbers in words: 2 to 20 and the tens up to 90, in Spanish and English, count as
+# the figure a post would write. Left out on purpose, because the word is common with another meaning: «ten» (Spanish
+# «ten cuidado») and «once» (English «once»), so 10 is only «diez» and 11 only «eleven»; and «cien», «mil», «hundred»
+# and «thousand» («mil gracias», «a hundred times»): those figures back a text only when he wrote them in digits.
+SPOKEN={w:str(n) for n,names in enumerate(('dos two','tres three','cuatro four','cinco five','seis six','siete seven','ocho eight',
+    'nueve nine','diez','eleven','doce twelve','trece thirteen','catorce fourteen','quince fifteen','dieciseis sixteen',
+    'diecisiete seventeen','dieciocho eighteen','diecinueve nineteen','veinte twenty'),2) for w in names.split()}
+SPOKEN.update({w:n for n,names in (('30','treinta thirty'),('40','cuarenta forty'),('50','cincuenta fifty'),('60','sesenta sixty'),
+    ('70','setenta seventy'),('80','ochenta eighty'),('90','noventa ninety')) for w in names.split()})
+
+def own_text(own):
+    """Her own words as one text: a string, or the piece's owner_captures ([{id, text}]). Empty without any."""
+    if isinstance(own,str):return own.strip()
+    return ' '.join(str(item.get('text') if isinstance(item,dict) else item or '').strip() for item in own or []).strip()
+
+def _spoken(text):
+    return {SPOKEN[w] for w in re.findall(r'[a-z]+',_plain(text)) if w in SPOKEN}
+
+def _in_post(sentence,post):
+    """Whether a flagged sentence is one of the verified post, word for word: a whole first-person sentence of `post`
+    inside it, with no other experience wording around it (an image's line copied from the post it illustrates)."""
+    for line in SENTENCE.split(post or ''):
+        line=line.strip().rstrip('.!?…')  # a card may drop the closing mark
+        if line and EXPERIENCE.search(line) and line in sentence and not EXPERIENCE.search(sentence.replace(line,' ')):return True
+    return False
+
 def experience_claims(text):
     """First-person experience claims: (sentence, trigger) for each sentence that attributes lived experience. A question,
     a hypothesis or a sentence about what a source reports is skipped (NOT_LIVED)."""
@@ -141,17 +177,24 @@ def experience_claims(text):
         if match:claims.append((sentence,match.group(0)))
     return claims
 
-def invented_experience(text,public_facts,name=OWNER):
+def invented_experience(text,public_facts,name=OWNER,own=(),post=''):
     """Reasons why `text` attributes experience to Gustavo that his confirmed public facts do not support.
     With no public facts, any first-person experience is invented. With facts, each claim (the sentence around the
     trigger) is compared with them and flagged only when nothing backs it: a number about his work that no fact
     contains, or neither a content word nor a number in common with any fact. Narrow on purpose (one shared word is
-    enough, and having a team, company or clients counts as one family): the verifier stays the main judge."""
-    claims=experience_claims(text)
-    if not public_facts:
+    enough, and having a team, company or clients counts as one family): the verifier stays the main judge.
+    `own`: his own words in the capture «para un post» the text was written from (own_text), added to the facts for
+    that text only. They back a claim as loosely as a fact does (one shared content word or number, often none across
+    Spanish and English), so this neither proves a claim is his nor catches every addition: the verifier judges that,
+    with the same words in hand. What is passed as `own` is the caller's choice (capturas.own_words: his note and
+    transcript only); this function cannot tell his words from anyone else's.
+    `post`: the piece's verified final text, for the texts of its image: a sentence copied from it word for word was
+    already judged there and is not flagged again."""
+    claims=[c for c in experience_claims(text) if not _in_post(c[0],post)] if post else experience_claims(text);own=own_text(own)
+    if not public_facts and not own:
         return [f'Atribuye experiencia a {name} sin hechos públicos confirmados («{trigger}»)' for _,trigger in claims[:MAX_CLAIMS]]
-    facts=' '.join(_fact_text(f) for f in public_facts)
-    known_words,known_numbers=_evidence(facts),_numbers(facts)
+    facts=' '.join([_fact_text(f) for f in public_facts or []]+([_plain(own)] if own else []))
+    known_words,known_numbers=_evidence(facts),_numbers(facts)|_spoken(own)
     reasons=[]
     for sentence,trigger in claims:
         quote=sentence if len(sentence)<=160 else sentence[:157]+'...'
@@ -163,12 +206,13 @@ def invented_experience(text,public_facts,name=OWNER):
     return reasons
 
 
-def invented_figures(text,public_facts,name=OWNER):
+def invented_figures(text,public_facts,name=OWNER,own=()):
     """The concrete, checkable part of an invented experience: a figure (not a year) in a first-person experience
     sentence that no public fact contains («we cut their costs 40%», «I closed 12 clients»). The post's deterministic
     rule since 19/11/2026: the wording alone (invented_experience) only points sentences out to the verifier, because it
-    fired on opinions and general claims; a number about his work is a fact, and an invented one is never published."""
-    known=_numbers(' '.join(_fact_text(f) for f in public_facts or []));reasons=[]
+    fired on opinions and general claims; a number about his work is a fact, and an invented one is never published.
+    `own`: a figure he said himself in the capture «para un post» the text comes from is his, not invented."""
+    own=own_text(own);known=_numbers(' '.join(_fact_text(f) for f in public_facts or []))|_numbers(own)|_spoken(own);reasons=[]
     for sentence,_ in experience_claims(text):
         figures=sorted(n for n in _numbers(sentence)-known if not YEAR.fullmatch(n))
         if figures:

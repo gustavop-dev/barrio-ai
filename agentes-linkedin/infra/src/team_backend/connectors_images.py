@@ -197,7 +197,8 @@ class ImageConnector:
                 'la edición y nunca la hacen fallar. Un fondo o lugar que {nombre} pidió es '
                 'estilo de su foto, no un hecho inventado. Para infografías revisa los diez puntos de la regla, '
                 'incluyendo inglés correcto, una idea/foco, ninguna decoración, alt con dato y conclusión y todas las '
-                'afirmaciones contra public_facts y sources; nunca atribuyas hechos privados o no confirmados a {nombre}. '
+                'afirmaciones contra public_facts y sources, o lo que {nombre} cuenta de sí mismo en owner_captures (sus '
+                'palabras en la idea de este post, si llega); nunca atribuyas hechos privados o no confirmados a {nombre}. '
                 'Devuelve checks con los puntos 1 a 10, y ok=false si cualquiera falla. En fotos checks puede ser vacío.')
         if not original:system+=INFOGRAPHIC_CHECK+(CANVAS_CHECK if context.get('lienzo') else '')
         message=[{'type':'text','text':json.dumps(dict(context,instruction=instruction),ensure_ascii=False,default=str)}]
