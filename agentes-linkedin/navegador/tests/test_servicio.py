@@ -119,6 +119,21 @@ class StatusTests(ServiceCase):
         self.assertEqual((await self.get('prefixes=a.b&variables=x'))[0], 400)
         self.assertEqual((self.browser.launches, self.browser.fetches), (0, []))
 
+    async def test_resume_lifts_the_services_stop_but_not_a_lost_session(self):
+        store = self.client.server.app[SERVICE].account('prueba').store
+        response = await self.client.post('/v1/cuentas/prueba/reanudar', headers=AUTH)
+        self.assertEqual((response.status, await response.json()), (200, {'detenida': False, 'sesion': False, 'motivo': ''}))
+        store.stop('No se pudo descartar la solicitud; revisa el formulario a mano.')
+        response = await self.client.post('/v1/cuentas/prueba/reanudar', headers=AUTH)
+        self.assertEqual((await response.json())['motivo'], 'No se pudo descartar la solicitud; revisa el formulario a mano.')
+        self.assertIsNone(store.stopped())
+        store.stop('Sesión cerrada', session=True)
+        response = await self.client.post('/v1/cuentas/prueba/reanudar', headers=AUTH)
+        self.assertEqual((await response.json())['sesion'], True)
+        self.assertIsNotNone(store.stopped())
+        self.assertEqual((await self.client.post('/v1/cuentas/otra/reanudar', headers=AUTH)).status, 404)
+        self.assertEqual((await self.client.post('/v1/cuentas/prueba/reanudar')).status, 401)
+
     async def test_404_for_an_unknown_account(self):
         for account in ('otra', 'MAYUS', 'a.b'):
             with self.subTest(account=account):

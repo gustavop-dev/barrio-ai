@@ -147,6 +147,24 @@ async def queries(request):
     return web.json_response(found)
 
 
+async def resume(request):
+    """The owner resumed the account in the app, having looked at LinkedIn: lift the service's own stop too (before,
+    only `python -m navegador reanudar` on the server did, and every resume in the app was paused again by the next
+    call). A stop that was the session going away is not lifted: that one needs a new login (Conectar LinkedIn)."""
+    service, name = request.app[SERVICE], request.match_info['cuenta']
+    try:
+        store = service.account(name).store
+    except Refused as exc:
+        return reason(exc.status, exc.reason, exc.code, exc.retry_after, exc.since)
+    stopped = store.stopped() or {}
+    if stopped.get('sesion'):
+        return web.json_response({'detenida': True, 'sesion': True, 'motivo': str(stopped.get('motivo') or '')})
+    if stopped:
+        store.resume()
+        log.warning('cuenta=%s reanudada desde la app; estaba detenida: %s', name, str(stopped.get('motivo') or '')[:200])
+    return web.json_response({'detenida': False, 'sesion': False, 'motivo': str(stopped.get('motivo') or '')})
+
+
 def answer_login(login, status=200):
     return web.json_response(login.public(), status=status)
 
@@ -186,6 +204,7 @@ def build(settings, **deps):
     app.router.add_get('/health', health)
     app.router.add_post('/v1/cuentas/{cuenta}/llamadas', calls)
     app.router.add_get('/v1/cuentas/{cuenta}/consultas', queries)
+    app.router.add_post('/v1/cuentas/{cuenta}/reanudar', resume)
     app.router.add_post('/v1/cuentas/{cuenta}/conexion', connect_start)
     app.router.add_get('/v1/conexiones/{sesion}', connect_state)
     app.router.add_delete('/v1/conexiones/{sesion}', connect_cancel)
