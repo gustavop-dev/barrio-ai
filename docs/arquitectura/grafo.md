@@ -2,9 +2,9 @@
 
 <!-- Generado por scripts/grafo/mermaid.py. No editar a mano. -->
 
-Versión `6.19-investigacion-web` · SHA-256 `76001e5d47b41b63d02f9b534163ffb6b9323ff00ab9180d4469f28758c03b2a`.
+Versión `6.20-temas-equipo` · SHA-256 `5568f00f06dca935fec83cf69f1458410ad4e0173b702767e2005023b94f8ce7`.
 
-51 nodos (51 activos), 79 aristas y 18 ciclos.
+51 nodos (51 activos), 81 aristas y 19 ciclos.
 
 Pieza diaria, red, consulta de evidencia, referentes mensuales, experimentos de referentes, comunidad mensual y Perfil ejecutan sus llamadas mediante el registro y un ledger persistido. Las flechas de pasos y gates pertenecen al workflow determinista; no conceden permisos a los especialistas. Las respuestas vuelven al dueño del ciclo. Las variantes A/B de redacción comparten una llamada y los cinco lectores otra; sus contadores sobreviven a un reinicio.
 
@@ -151,6 +151,8 @@ flowchart TD
   perfil -->|"perfil_revision_assets · call · ≤2"| revision_perfil
   perfil -->|"perfil_reparar_explicacion · call · ≤1"| ciclo_perfil
   director_editorial -->|"plan_a_gustavo · handoff · ≤1"| gustavo
+  director_editorial -->|"temas_investigar · workflow_step · ≤1"| investigacion_web
+  director_editorial -->|"tema_a_gustavo · handoff · ≤TEAM_TOPICS_PER_ROUND=2"| gustavo
   postulaciones -->|"leer_formulario · workflow_step · ≤1"| lector_formulario
   postulaciones -->|"responder_postulacion · workflow_step · ≤1"| respuestas_postulacion
   postulaciones -->|"verificar_postulacion · workflow_step · ≤1"| verificador_postulacion
@@ -394,6 +396,28 @@ flowchart TD
     gustavo["Gustavo · veto · gate"]
   end
   director_editorial -->|"plan_a_gustavo · handoff · ≤1"| gustavo
+```
+
+## Temas del equipo
+
+Estado: `active`. Orquestador: `director_editorial`.
+
+- `propose_topics`: TEAM_TOPICS_DAYS=lunes,jueves tras TEAM_TOPICS_TIME=09:00 (hora local), una ronda por miembro y día mientras tenga cupo; TEAM_TOPICS_ENABLED=false (por defecto) lo apaga.
+
+```mermaid
+flowchart TD
+  classDef planned stroke-dasharray: 5 5,fill:#f5f5f5,color:#555;
+  subgraph grupo_editorial["editorial"]
+    director_editorial["Director editorial · orchestrator"]
+  end
+  subgraph grupo_operacion["operacion"]
+    gustavo["Gustavo · veto · gate"]
+  end
+  subgraph grupo_observatorio["observatorio"]
+    investigacion_web["Investigación web · specialist"]
+  end
+  director_editorial -->|"temas_investigar · workflow_step · ≤1"| investigacion_web
+  director_editorial -->|"tema_a_gustavo · handoff · ≤TEAM_TOPICS_PER_ROUND=2"| gustavo
 ```
 
 ## Revisión mensual
@@ -765,6 +789,7 @@ Los nombres siguientes enlazan las definiciones existentes. Las aristas con runt
 | `application_answers` | `json_schema` | [team_backend.respuestas_empleo.ANSWER_SCHEMA](../../agentes-linkedin/infra/src/team_backend/respuestas_empleo.py) |
 | `application_checks` | `json_schema` | [team_backend.respuestas_empleo.VERIFY_SCHEMA](../../agentes-linkedin/infra/src/team_backend/respuestas_empleo.py) |
 | `job_application` | `model` | [team_backend.models.JobApplication](../../agentes-linkedin/infra/src/team_backend/models.py) |
+| `team_topics` | `json_schema` | [team_backend.temas.SCHEMA](../../agentes-linkedin/infra/src/team_backend/temas.py) |
 
 ## Aristas y contratos
 
@@ -845,6 +870,8 @@ Los nombres siguientes enlazan las definiciones existentes. Las aristas con runt
 | `perfil_revision_assets` | `profile_assets_request` | `profile_assets_review` |
 | `perfil_reparar_explicacion` | `profile_explanation_request` | `profile_explanation` |
 | `plan_a_gustavo` | `weekly_plan` | `weekly_plan` |
+| `temas_investigar` | `research_request` | `research_result` |
+| `tema_a_gustavo` | `team_topics` | `capture` |
 | `leer_formulario` | `application_page` | `application_page` |
 | `responder_postulacion` | `application_page` | `application_answers` |
 | `verificar_postulacion` | `application_answers` | `application_checks` |

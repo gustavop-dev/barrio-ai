@@ -446,6 +446,11 @@ def tick(user,now=None):
     except Exception as exc:report['weekly_plan_error']=type(exc).__name__  # the plan never stops the rest
     try:report['monthly_review']=_monthly_review(user,now)
     except Exception as exc:report['monthly_review_error']=type(exc).__name__  # the monthly review never stops the rest
+    try:
+        from . import temas
+        topics=temas.queue(user,now)  # «Temas del equipo»: off by default, and then the report is the one of before
+        if topics:report['team_topics']=topics
+    except Exception as exc:report['team_topics_error']=type(exc).__name__  # a round of topics never stops the rest
     return report
 
 def inactive(account):

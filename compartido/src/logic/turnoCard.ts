@@ -2,7 +2,7 @@
 // (movil/src/turno/actions.ts re-exports them with its icons) and the PWA (oficina/src/pages/turno/TurnoCardView.tsx):
 // the type's label, the title, the two-line summary and whether «Ver más» has more, which actions ask first, the body
 // they POST, what the toast says, and what a swipe does on each card.
-import type { TurnoAction, TurnoCard, TurnoCardType, TurnoPriority } from '../api/types';
+import type { Question, TurnoAction, TurnoCard, TurnoCardType, TurnoPriority } from '../api/types';
 import { APPROVED_MESSAGE, vetoConsequence } from './events';
 import { messageText } from './personas';
 import { CHANGE_APPROVED, CHANGE_REJECTED, EDIT_CHANGE_TEXT, isChangeEndpoint, REJECT_CHANGE_TEXT, STRATEGY_CHANGE_MAX } from './revisionMensual';
@@ -51,6 +51,28 @@ export function cardTitle(card: TurnoCard): string {
   return card.title;
 }
 
+// ---------------------------------------------------------------- «Temas del equipo» (kind opinion)
+
+/** A topic the team proposes: he answers with his stance, which becomes a post idea instead of a stored fact. */
+export const isOpinion = (question: Pick<Question, 'kind'>) => question.kind === 'opinion';
+
+export const OPINION_LABEL = 'Tu opinión';
+export const OPINION_PLACEHOLDER = 'Tu postura en dos o tres frases; puede ser una nota de voz.';
+export const OPINION_SAVED = 'Guardado. Tu opinión va a la mesa editorial';
+export const OPINION_DECLINE_TEXT = 'El tema se cierra y el equipo no te lo vuelve a proponer.';
+/** The heading of a question's purpose under «Ver más»: where an opinion's topic came from, what a fact is for. */
+export const purposeLabel = (question: Pick<Question, 'kind'>) => (isOpinion(question) ? 'De dónde sale' : 'Para qué');
+
+/** The link to the referent's post or the news item behind an opinion's topic; null for any other question or link. */
+export function questionSource(question: Pick<Question, 'kind' | 'proposed_value'>): { url: string; label: string } | null {
+  if (!isOpinion(question)) return null;
+  const source = (question.proposed_value as { fuente?: Record<string, unknown> } | null)?.fuente;
+  const url = typeof source?.url === 'string' ? source.url : '';
+  if (!url.startsWith('https://')) return null;
+  if (source?.tipo === 'referente') return { url, label: typeof source.autor === 'string' && source.autor ? `Ver el post de ${source.autor}` : 'Ver el post' };
+  return { url, label: typeof source?.medio === 'string' && source.medio ? `Ver la noticia en ${source.medio}` : 'Ver la noticia' };
+}
+
 /** A notice's text: the LinkedIn permission that expires says when; any other notice, its body. */
 export function noticeText(card: TurnoCard): string {
   const extra = extras(card);
@@ -95,6 +117,7 @@ export function hasDetails(card: TurnoCard): boolean {
   if (card.profile_id) return cardSummary(card).length > SUMMARY_FITS;
   if (card.referent_change || card.referent_experiment || card.attempt || card.conversation || card.message || card.approval || card.day_request) return true;
   if (card.strategy_change) return true;
+  if (card.question && questionSource(card.question)) return true; // the link to the post or the news item
   return cardSummary(card).length > SUMMARY_FITS;
 }
 

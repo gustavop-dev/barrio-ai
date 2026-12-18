@@ -2,7 +2,7 @@ import { APPROVAL_CARD, CONVERSATION_CARD, DAY_REQUEST_CARD, EXPIRING_CARD, ques
 import type { TurnoCard } from '@compartido/api/types';
 import { APPROVED_MESSAGE } from '@compartido/logic/events';
 import { strategyCardFixture } from '@compartido/fixtures/revision';
-import { cardSummary, cardTitle, hasDetails, modalFor, orderedActions, successMessage, SUMMARY_FITS, swipeIntents, withNote } from './actions';
+import { cardSummary, cardTitle, hasDetails, isOpinion, modalFor, orderedActions, purposeLabel, questionSource, successMessage, SUMMARY_FITS, swipeIntents, withNote } from './actions';
 import { commitSide, dragOffset, pastCommit, revealProgress } from './swipe';
 
 describe('card actions', () => {
@@ -148,5 +148,19 @@ describe('collapsed cards (title and a two-line summary; the rest under «Ver m�
     expect(hasDetails(APPROVAL_CARD)).toBe(true);
     expect(hasDetails(cardFixture({ id: 'aviso:corto', type: 'aviso', body: 'Corto.' }))).toBe(false);
     expect(hasDetails(cardFixture({ id: 'aviso:largo', type: 'aviso', body: 'x'.repeat(SUMMARY_FITS + 1) }))).toBe(true);
+  });
+  it('an opinion on a team topic shows where it came from, with the link to the post or the news item', () => {
+    const post = { tema: 'evals antes de lanzar', fuente: { tipo: 'referente', autor: 'Ana', url: 'https://www.linkedin.com/feed/update/urn:li:activity:1' } };
+    const news = { tema: 'pilotos de agentes', fuente: { tipo: 'web', medio: 'news.example.com', url: 'https://news.example.com/a' } };
+    const opinion = questionCard({ kind: 'opinion', purpose: 'Corto.', proposed_value: post });
+    expect(isOpinion(opinion.question!)).toBe(true);
+    expect(purposeLabel(opinion.question!)).toBe('De dónde sale');
+    expect(questionSource(opinion.question!)).toEqual({ url: post.fuente.url, label: 'Ver el post de Ana' });
+    expect(hasDetails(opinion)).toBe(true); // the link is under «Ver más» even with a short purpose
+    expect(questionSource(questionCard({ kind: 'opinion', proposed_value: news }).question!)).toEqual({ url: news.fuente.url, label: 'Ver la noticia en news.example.com' });
+    // Only https links, and only on an opinion: a fact question keeps «Para qué» and has no source.
+    expect(questionSource(questionCard({ kind: 'opinion', proposed_value: { fuente: { tipo: 'web', url: 'javascript:alert(1)' } } }).question!)).toBeNull();
+    expect(questionSource(questionCard({ proposed_value: post }).question!)).toBeNull();
+    expect(purposeLabel(questionCard().question!)).toBe('Para qué');
   });
 });

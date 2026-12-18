@@ -4,6 +4,7 @@ import { undoPregunta } from '../../api/endpoints';
 import { useAnswerPregunta, useDeclinePregunta, usePostponePregunta } from '../../api/hooks';
 import { keys } from '../../api/queryClient';
 import type { Question, QuestionAnswer } from '../../api/types';
+import { isOpinion, OPINION_DECLINE_TEXT, OPINION_LABEL, OPINION_PLACEHOLDER, OPINION_SAVED } from '../../../../compartido/src/logic/turnoCard';
 import { useCapture } from '../../capture/CaptureContext';
 import { IconMicrofono } from '../../components/icons';
 import { Button, ConfirmModal, ErrorRetry, errorMessage, isConflict, useToast } from '../../components/ui';
@@ -143,8 +144,8 @@ function AnswerField({
     default:
       return (
         <div className="field">
-          <label htmlFor={`${id}-text`}>Tu respuesta</label>
-          <textarea id={`${id}-text`} rows={3} placeholder={DETAIL_PLACEHOLDER} value={text} onChange={(event) => onText(event.target.value)} />
+          <label htmlFor={`${id}-text`}>{isOpinion(question) ? OPINION_LABEL : 'Tu respuesta'}</label>
+          <textarea id={`${id}-text`} rows={3} placeholder={isOpinion(question) ? OPINION_PLACEHOLDER : DETAIL_PLACEHOLDER} value={text} onChange={(event) => onText(event.target.value)} />
         </div>
       );
   }
@@ -192,7 +193,7 @@ export function QuestionForm({ question, cardId, resolved = false }: { question:
     exits.begin(card);
     try {
       await answer.mutateAsync({ questionId: question.id, answer: body });
-      toast.show('Guardado. El equipo ya puede usarlo', { undo: () => void undo() });
+      toast.show(isOpinion(question) ? OPINION_SAVED : 'Guardado. El equipo ya puede usarlo', { undo: () => void undo() });
       exits.resolve(card, { kind: 'done', lead: 'check', by: buttonKey.answer });
     } catch {
       // Shown under the form through answer.error.
@@ -232,7 +233,8 @@ export function QuestionForm({ question, cardId, resolved = false }: { question:
     <>
       <form className="turno-question" onSubmit={submit} noValidate>
         <AnswerField question={question} value={value} text={text} onValue={setValue} onText={setText} phone={phone} />
-        <VisibilityField value={publicUse} onChange={setPublicUse} disabled={busy} />
+        {/* An opinion is material for a post, not a fact with a visibility. */}
+        {isOpinion(question) ? null : <VisibilityField value={publicUse} onChange={setPublicUse} disabled={busy} />}
         <ErrorRetry error={answer.error ?? postpone.error} />
         <div className="turno-actions">
           {resolved ? (
@@ -273,7 +275,7 @@ export function QuestionForm({ question, cardId, resolved = false }: { question:
             setDeclining(false);
           }}
         >
-          <p>La pregunta se cierra y el equipo no volverá a hacerla. Tampoco podrá contar esto en público.</p>
+          <p>{isOpinion(question) ? OPINION_DECLINE_TEXT : 'La pregunta se cierra y el equipo no volverá a hacerla. Tampoco podrá contar esto en público.'}</p>
         </ConfirmModal>
       ) : null}
     </>

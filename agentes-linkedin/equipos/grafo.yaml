@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "graph_version": "6.19-investigacion-web",
+  "graph_version": "6.20-temas-equipo",
   "scope": "runtime",
   "description": "Inventario del código actual. No concede permisos ni despacha llamadas. Las aristas workflow_step pertenecen al código; los eventos de la escena no son invocaciones entre especialistas.",
   "groups": {
@@ -737,6 +737,11 @@
       "kind": "model",
       "binding": "team_backend.models.JobApplication",
       "description": "Postulación privada persistida."
+    },
+    "team_topics": {
+      "binding": "team_backend.temas.SCHEMA",
+      "kind": "json_schema",
+      "description": "team_topics"
     }
   },
   "nodes": [
@@ -792,13 +797,15 @@
       "output_schemas": [
         "brief",
         "community_study",
-        "weekly_plan"
+        "weekly_plan",
+        "team_topics"
       ],
       "activity": {
         "job_kinds": [
           "prepare_piece",
           "community_study",
-          "plan_week"
+          "plan_week",
+          "propose_topics"
         ],
         "event_roles": [
           "director_editorial"
@@ -1849,7 +1856,8 @@
       "budget_ref": "ninguno",
       "input_schemas": [
         "proposal",
-        "weekly_plan"
+        "weekly_plan",
+        "team_topics"
       ],
       "output_schemas": [
         "veto",
@@ -4390,6 +4398,46 @@
       "condition": "Artefacto persistido: Gustavo lo ve en el Calendario y puede cambiar un tipo, mover dos días o descartar una idea; si no toca nada, se sigue tal cual."
     },
     {
+      "id": "temas_investigar",
+      "from": "director_editorial",
+      "to": "investigacion_web",
+      "cycles": [
+        "temas_equipo"
+      ],
+      "request_kind": "workflow_step",
+      "request_schema": "research_request",
+      "response_schema": "research_result",
+      "max_calls_per_cycle": 1,
+      "response_required": false,
+      "status": "active",
+      "condition": "Una investigación por ronda (key tool:temas:<fecha>) con una pregunta pública fija a partir de los pilares; se omite si dejaría al día con menos de TEAM_TOPICS_RESEARCH_RESERVE investigaciones para la pieza.",
+      "runtime": {
+        "purposes": {
+          "anthropic": [
+            "web-research-tool"
+          ]
+        }
+      }
+    },
+    {
+      "id": "tema_a_gustavo",
+      "from": "director_editorial",
+      "to": "gustavo",
+      "cycles": [
+        "temas_equipo"
+      ],
+      "request_kind": "handoff",
+      "request_schema": "team_topics",
+      "response_schema": "capture",
+      "max_calls_per_cycle": {
+        "setting": "TEAM_TOPICS_PER_ROUND",
+        "default": 2
+      },
+      "response_required": false,
+      "status": "active",
+      "condition": "Pregunta de tipo opinion en Tu turno, con plazo de 5 días. Su respuesta no es un dato de memoria: se vuelve una idea para la mesa editorial; «No quiero compartir esto» solo cierra ese tema."
+    },
+    {
       "id": "leer_formulario",
       "from": "postulaciones",
       "to": "lector_formulario",
@@ -4964,6 +5012,51 @@
         ],
         "checkpoint_resume": false,
         "note": "Un plan por semana (WeeklyPlan.week_start único); los cambios de Gustavo quedan en su historial."
+      }
+    },
+    {
+      "id": "temas_equipo",
+      "label": "Temas del equipo",
+      "status": "active",
+      "orchestrator": "director_editorial",
+      "participants": [
+        "director_editorial",
+        "investigacion_web",
+        "gustavo"
+      ],
+      "triggers": [
+        {
+          "kind": "propose_topics",
+          "cadence": "TEAM_TOPICS_DAYS=lunes,jueves tras TEAM_TOPICS_TIME=09:00 (hora local), una ronda por miembro y día mientras tenga cupo; TEAM_TOPICS_ENABLED=false (por defecto) lo apaga.",
+          "binding": "team_backend.temas.queue",
+          "deduplication": "ID determinista del job por día y miembro; un post de referente o una URL de fuente se propone una sola vez."
+        }
+      ],
+      "loops": [],
+      "gates": [],
+      "limits": {
+        "budget_refs": [
+          "editorial",
+          "research"
+        ],
+        "max_depth": 1,
+        "calls": 2,
+        "cycle_cost_cap": null,
+        "timeout": "Provider timeout.",
+        "scope": "Por ronda: una investigación web (purpose web-research-tool, dentro de WEB_RESEARCH_DAILY_LIMIT) y una llamada barata (TEAM_TOPICS_MODEL, purpose team-topics). Como mucho TEAM_TOPICS_PER_ROUND temas por ronda, TEAM_TOPICS_PER_WEEK por semana y TEAM_TOPICS_MAX_OPEN abiertos."
+      },
+      "ledger": {
+        "status": "existing_records_only",
+        "records": [
+          "Job",
+          "TeamQuestion",
+          "WebResearchRun",
+          "Capture",
+          "AuditEvent",
+          "usage_ledger"
+        ],
+        "checkpoint_resume": false,
+        "note": "Cada tema es una TeamQuestion de tipo opinion con su origen (tema:outlier:<post> o tema:web:<run>:<n>); su respuesta crea una Capture en estado idea."
       }
     },
     {
@@ -5563,7 +5656,8 @@
       "monthly_review": "analista_barrio_resultados",
       "prepare_buyer_draft": "relaciones_comunidad",
       "prepare_job_application": "postulaciones",
-      "send_job_application": "postulaciones"
+      "send_job_application": "postulaciones",
+      "propose_topics": "director_editorial"
     },
     "stage_roles": {
       "director": [

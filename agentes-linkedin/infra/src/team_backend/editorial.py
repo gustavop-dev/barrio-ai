@@ -434,10 +434,12 @@ def direction(member=None):
 
 def stage_system(name,member=None):
     """A stage's instructions for her: her name, her direction and, for the stages that write, her voice. With
-    REFERENTES_MOLDE on, the director and the writers also read how to use a referent's mold (MOLD_RULES)."""
-    from . import moldes
+    REFERENTES_MOLDE on, the director and the writers also read how to use a referent's mold (MOLD_RULES); with
+    TEAM_TOPICS_ENABLED on, the director reads what an idea born from a team topic is (temas.DIRECTOR_RULES)."""
+    from . import moldes, temas
     ident=identidad.of(member)
     template=STAGES[name][0]+(MOLD_RULES[name] if name in MOLD_RULES and moldes.enabled() else '')
+    if name=='director' and temas.enabled():template+=temas.DIRECTOR_RULES  # off: the instructions of before
     system=ident.render(template)
     if '{direccion}' in system:system=system.replace('{direccion}',direction(ident))
     if name in VOICED_STAGES:system=voz.with_voice(system,ident)

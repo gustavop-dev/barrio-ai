@@ -44,6 +44,7 @@ El circuito que prepara, verifica y publica la pieza diaria de Gustavo en Linked
 | [EDI-31](#edi-31) | El molde de un referente: la variante A sobre él, la B libre | backend | implementado |
 | [EDI-32](#edi-32) | Caché de prompts en cada etapa | backend | implementado |
 | [EDI-33](#edi-33) | Memoria de la pieza para las etapas posteriores al director | backend | implementado (apagado) |
+| [EDI-34](#edi-34) | El equipo propone temas de actualidad y su opinión se vuelve una idea | backend · PWA · app | implementado (apagado) |
 
 ---
 
@@ -689,6 +690,34 @@ FROM usage_ledger
 WHERE provider = 'anthropic' AND purpose LIKE 'editorial-%' AND status = 'complete' AND created_at >= '2026-12-01'
 GROUP BY 1 ORDER BY 1;
 ```
+
+## Temas del equipo
+
+Gustavo, 17/12/2026: «por ahora todo el contenido sale de mi cabeza… que vean qué está pasando hoy en el mundo, que investiguen los posts virales de nuestros referentes y me propongan: ey, hablemos de esto, y yo ya doy la opinión».
+
+### EDI-34 · El equipo propone temas de actualidad y su opinión se vuelve una idea <a id="edi-34"></a>
+
+- **Dónde:** backend · PWA · app
+- **Estado:** implementado (apagado: `TEAM_TOPICS_ENABLED=false`)
+- **Qué hace para Gustavo:** una o dos veces por semana el equipo le trae temas a Tu turno: «Hablemos de esto: <tema>. ¿Qué piensas tú?». Unos salen de posts de sus referentes que superaron con claridad su alcance habitual; otros, de lo que pasó esa semana en su territorio según una investigación web. Cada tarjeta dice de dónde sale («Ana publicó sobre esto y tuvo 4 veces su alcance habitual», «Noticia del 14 dic: <titular> — <medio>»), por qué le importa a su audiencia y enlaza al post o a la noticia. Él responde con su postura en dos o tres frases, escrita o con una nota de voz, y esa opinión pasa a la mesa editorial como una idea más para sus posts.
+- **Código:** `temas.py` (`queue`, `run`, `outlier_candidates`, `world`, `web_candidates`, `write_topics`, `choose`, `card_text`, `idea_from_opinion`, `withdraw_idea`); `preguntas.ask_opinion`, `_answer_opinion` y la rama de `undo`; `TeamQuestion.Kind.OPINION` (migración `0070`); `capturas.ideas_for_director` (`team_topic` y el orden) y `_route_question`; `estrategia.plan_system` y `editorial.stage_system` añaden `temas.PLAN_RULES` y `temas.DIRECTOR_RULES` solo con el interruptor encendido; trabajo `propose_topics` (`operador.run_job`, ciclo `temas_equipo` del grafo). PWA y app: `compartido/src/logic/turnoCard.ts` (`isOpinion`, `questionSource`, `purposeLabel`), `QuestionForm.tsx` y la tarjeta de Tu turno.
+- **Configuración:** `TEAM_TOPICS_ENABLED` (false), `TEAM_TOPICS_DAYS` (lunes,jueves), `TEAM_TOPICS_TIME` (09:00, hora local), `TEAM_TOPICS_PER_ROUND` (2), `TEAM_TOPICS_PER_WEEK` (4), `TEAM_TOPICS_MAX_OPEN` (3), `TEAM_TOPICS_RESEARCH_RESERVE` (2), `TEAM_TOPICS_MODEL` (`claude-haiku-5-5`).
+- **Costo por ronda:** como mucho una investigación web (propósito `web-research-tool`, clave `tool:temas:<fecha>`, dentro de `WEB_RESEARCH_DAILY_LIMIT`) y una llamada barata (propósito `team-topics`) que escribe los temas. Cada opinión que responde se procesa como cualquier captura suya (`process_capture`). Con dos rondas por semana: dos investigaciones y dos llamadas baratas.
+- **Correcciones de la revisión (17/12/2026):** una segunda respuesta por captura a un tema ya cerrado no se guarda como dato privado: queda solo en «Lo que enviaste» (`capturas.CLOSED_OPINION_TEXT`); la hoja de captura de la PWA no ofrece «Público/Privado» para una opinión; la investigación web de la ronda no se paga cuando solo queda un lugar y hay un post de referente, y si falla la ronda sigue con los referentes (`web_error` en el reporte); el «por qué» pasa las mismas reglas que el tema (sin enlaces ni citas del post); los enlaces se comparan conservando lo que nombra la página (`?id=`, `?v=`). **Sin corregir:** un tema vencido solo se retira cuando corre una ronda (sin cupo o sin presupuesto queda abierto y respondible); si en el audio de la respuesta pide «investiguen X», esa investigación se paga dos veces (la de la respuesta y la de la idea); una respuesta de voz se corta a 2.000 caracteres al volverse idea; los topes no son atómicos si una ronda manual coincide con la del piloto.
+- **Criterios de aceptación:**
+  1. **Dado** `TEAM_TOPICS_ENABLED=false`, **cuando** corre el piloto, **entonces** no se encarga ninguna ronda, no se pregunta nada y las instrucciones del plan semanal y del director son las de antes, palabra por palabra.
+  2. **Dado** un día de ronda después de su hora, **cuando** corre el piloto, **entonces** encarga un trabajo `propose_topics` por miembro activo y día (id determinista), solo si a ese miembro le cabe un tema y hay presupuesto.
+  3. **Dado** posts de referentes de los últimos 14 días que superaron su norma, **cuando** corre la ronda, **entonces** son candidatos los marcados por la regla guardada (`outlier`), mejores primero, y después los de la regla más suelta (`estrategia.observed_outliers`); de cualquier tipo de referente y nunca un anuncio de vacantes ni una promoción.
+  4. **Dado** que la web está disponible y al día le quedarían al menos `TEAM_TOPICS_RESEARCH_RESERVE` investigaciones después de esta, **cuando** corre la ronda, **entonces** hace una sola investigación con una pregunta pública fija construida con los pilares (sin su nombre, sus clientes ni su memoria) y cada hallazgo con fuente propia es un candidato; si no, la ronda sigue solo con los referentes.
+  5. **Dado** los candidatos, **cuando** el modelo escribe los temas, **entonces** el código descarta el que no es apto, el que repite cinco palabras seguidas del post, el que lleva un enlace y el que repite un tema propuesto en los últimos 30 días; un tema nunca cita el post: la tarjeta lleva el tema, el nombre del autor y el enlace.
+  6. **Dado** varios temas aptos, **cuando** se eligen, **entonces** alternan uno de referente y uno del mundo, como mucho `TEAM_TOPICS_PER_ROUND` por ronda y `TEAM_TOPICS_PER_WEEK` por semana, y nunca quedan más de `TEAM_TOPICS_MAX_OPEN` esperándolo; sin cupo, la ronda no lee ni paga nada.
+  7. **Dado** un post o una URL de fuente ya propuestos, **cuando** corre otra ronda, **entonces** no se vuelven a proponer, haya respondido, pospuesto o cerrado el tema.
+  8. **Dado** un tema elegido, **cuando** se pregunta, **entonces** es una pregunta de tipo `opinion` con plazo de 5 días, que pregunta el Investigador de referentes (post) o el Director editorial (noticia), con aviso push; pasado el plazo sin respuesta, la siguiente ronda la retira.
+  9. **Dado** su respuesta, **cuando** la envía, **entonces** no se guarda como dato en «Lo que el equipo sabe de ti»: se crea una idea «Tema propuesto por el equipo: <tema>. Su opinión: <respuesta>» que se procesa como cualquier idea suya (tipo, «lo antes posible», fecha pedida, hueco). La de una noticia lleva como investigación el hallazgo y la fuente de los que salió el tema, que llegan a los redactores y al verificador; la de un post lleva el post de origen, que el plan puede citar como `referent_outlier`.
+  10. **Dado** «No quiero compartir esto», **cuando** lo confirma, **entonces** solo se cierra ese tema. **Dado** «Deshacer» en los 15 minutos siguientes, **cuando** lo pulsa, **entonces** la idea sale de la mesa y el tema se reabre; si un brief ya la usó, la API responde 409.
+  11. **Dado** cinco ideas propias en la mesa, **cuando** el director o el plan leen las ideas, **entonces** una idea nacida de un tema del equipo no ocupa ninguno de esos lugares; solo entra en los que sus ideas dejan libres, salvo que él haya pedido publicarla cuanto antes.
+- **Límites conocidos:** la pregunta web se escribe en español con los pilares; las fuentes preferidas son las de `WEB_RESEARCH_PREFERRED_DOMAINS`. Si responde con audio quedan dos envíos en «Lo que enviaste»: su respuesta («Tu opinión quedó como idea en la mesa editorial») y la idea. El estado de flujos no tiene todavía una etapa propia para las rondas.
+- **Cobertura QA:** `tests/test_temas.py` (apagado, ronda con post y noticia, tarjeta, topes, plazo, sin repetir, encargo y trabajo, respuesta que se vuelve idea con sus fuentes y sin dato en memoria, deshacer, respuesta por captura, prioridad de sus ideas, pregunta pública segura); `tests/test_grafo.py` y `test_grafo_propositos.py` (ciclo y propósitos); `movil/src/turno/actions.test.ts` (enlace y rótulo de la tarjeta). Pendiente de CI.
 
 ## Retiradas
 

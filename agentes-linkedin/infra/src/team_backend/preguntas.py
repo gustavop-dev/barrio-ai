@@ -6,9 +6,14 @@ the only source of facts the voice may tell in public (`uso_publico`). «Más ta
 out of the counter; «No quiero compartir esto» closes the key for good; «Deshacer» restores the memory as it was
 for a few minutes after answering. Pending memory proposals arrive as confirmation questions.
 
+«Temas del equipo» (temas.py) asks with kind `opinion`: a current topic the team found, to which he gives his stance.
+That answer is never a stored fact: it becomes an editorial idea (temas.idea_from_opinion); declining it only closes
+that topic.
+
 Each member has her own (organizaciones, phase 4): a question is asked to one member (TeamQuestion.member), her answer
 is her memory (hechos.py), and what she knows, declined or was asked is hers: one open question per member and key.
 `member=None` everywhere means the default member (MiembroRequerido among several active ones, never a guess)."""
+import hashlib
 import re
 import uuid
 from datetime import date, timedelta
@@ -79,6 +84,24 @@ def ask(agent,question,purpose,memory_key,suggested_public=False,origin='',answe
     return item
 
 
+def ask_opinion(agent,question,purpose,origin,topic,deadline=None,member=None):
+    """«Temas del equipo»: ask a member what she thinks of a topic the team found (temas.py). `topic` ({tema, por_que,
+    fuente}) travels in proposed_value; one question per origin and member, whatever happened to the first one."""
+    member=miembros.resolve(member)
+    question=(question or '').strip();origin=(origin or '')[:120]
+    if not question or not origin or miembros.own(TeamQuestion.objects.filter(kind=TeamQuestion.Kind.OPINION,origin=origin),member).exists():return None
+    key='tema.'+hashlib.sha256(origin.encode()).hexdigest()[:16]
+    try:
+        with transaction.atomic():
+            item=TeamQuestion.objects.create(kind=TeamQuestion.Kind.OPINION,agent=agent[:60],question=question[:1000],purpose=(purpose or '').strip()[:1000],
+                                             memory_key=key,proposed_value=topic or {},origin=origin,deadline=deadline,member=member)
+    except IntegrityError:return None
+    audit(None,'team.question_asked',item.id,agent=agent,key=key,kind='opinion')
+    from .notificaciones import avisar
+    avisar('question',f'{agent_label(agent)} te propone un tema',question[:200],member=member)  # hers
+    return item
+
+
 def withdraw_origin(origin,reason='Propuesta reemplazada',keys=None):
     """Retire pending requests, including postponed ones; preserve answers and history."""
     rows=TeamQuestion.objects.filter(origin=origin,state=TeamQuestion.State.OPEN)
@@ -144,6 +167,7 @@ def for_app(qs,app):
 
 def agent_label(agent):
     return {'director_editorial':'Director editorial','posicionamiento':'Posicionamiento','perfil':'Perfil',
+            'investigador_referentes':'Investigador de referentes',
             'analista_barrio_resultados':'Analista del barrio','relaciones_comunidad':'Relaciones con la comunidad',
             'conversaciones_inbox':'Conversaciones e inbox'}.get(agent,agent.replace('_',' ').capitalize())
 
@@ -203,6 +227,7 @@ def answer(user,question_id,text='',public_use=None,accept=False,value=None,free
     with transaction.atomic():
         item=TeamQuestion.objects.select_for_update().get(id=question_id);_hers(user,item)
         if item.state!=TeamQuestion.State.OPEN:raise Conflict('La pregunta ya no está abierta.')
+        if item.kind==TeamQuestion.Kind.OPINION:return _answer_opinion(user,item,text)
         public=(item.suggested_public if public_use is None else bool(public_use)) and not memory.employment_key(item.memory_key)
         if item.kind==TeamQuestion.Kind.CONFIRM and accept and not text:
             stored=dict(item.proposed_value,uso_publico=public);shown='(confirmado tal como estaba)'
@@ -224,6 +249,18 @@ def answer(user,question_id,text='',public_use=None,accept=False,value=None,free
         transaction.on_commit(lambda:fact_answered(item.memory_key))
     return item
 
+def _answer_opinion(user,item,text):
+    """His stance on a topic the team proposed: an editorial idea (temas.idea_from_opinion), never a fact in memory.
+    Runs inside answer()'s transaction, with the question locked."""
+    if not text:raise ValueError('Escribe tu postura sobre el tema')
+    from . import temas
+    capture=temas.idea_from_opinion(user,item,text)
+    item.state=TeamQuestion.State.ANSWERED;item.answer=text;item.public_use=None;item.memory_version=None
+    item.proposed_value=dict(item.proposed_value or {},idea=str(capture.id))
+    item.answered_by=user;item.answered_at=timezone.now();item.save()
+    audit(user,'team.question_answered',item.id,key=item.memory_key,kind='opinion',idea=str(capture.id))
+    return item
+
 def undo(user,question_id):
     """«Deshacer» right after answering: the memory goes back to its previous confirmed state and the question reopens."""
     require(user,'confirm_memory')
@@ -231,7 +268,17 @@ def undo(user,question_id):
         item=TeamQuestion.objects.select_for_update().get(id=question_id);_hers(user,item)
         if item.state!=TeamQuestion.State.ANSWERED or item.answered_by_id!=user.pk or not item.answered_at \
            or item.answered_at<timezone.now()-UNDO_WINDOW:
-            raise Conflict('Ya no se puede deshacer esta respuesta; corrige el dato en «Lo que el equipo sabe de ti».')
+            raise Conflict('Ya no se puede deshacer esta respuesta; corrige el dato en «Lo que el equipo sabe de ti».'
+                           if item.kind!=TeamQuestion.Kind.OPINION else 'Ya no se puede deshacer esta respuesta.')
+        if item.kind==TeamQuestion.Kind.OPINION:
+            # Nothing was written to memory: the idea leaves the editorial table and the topic reopens.
+            from . import temas
+            temas.withdraw_idea(user,item)
+            value=dict(item.proposed_value or {});value.pop('idea',None)
+            item.state=TeamQuestion.State.OPEN;item.answer='';item.proposed_value=value
+            item.answered_by=None;item.answered_at=None;item.save()
+            audit(user,'team.question_undone',item.id,key=item.memory_key,kind='opinion')
+            return item
         previous=[r for r in hechos.confirmed_history(item.member,item.memory_key) if item.memory_version and r['version']<item.memory_version]
         restored=previous[0]['value'] if previous else {'retirado':True,'motivo':'Respuesta deshecha'}
         hechos.set_fact(item.member,item.memory_key,restored,f'user:{user.pk}',f'Gustavo deshizo su respuesta ({item.id})')
@@ -254,7 +301,7 @@ def postpone(user,question_id):
     return item
 
 def decline(user,question_id):
-    """«No quiero compartir esto»: the key is never asked again."""
+    """«No quiero compartir esto»: the key is never asked again. On an opinion it closes that topic and nothing else."""
     require(user,'confirm_memory')
     with transaction.atomic():
         item=TeamQuestion.objects.select_for_update().get(id=question_id);_hers(user,item)

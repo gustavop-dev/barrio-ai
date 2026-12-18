@@ -244,8 +244,9 @@ def comment_questions(now,days=30,limit=8,member=None):
 
 def owner_captures(now,days=30,limit=6,member=None):
     """Her recent ideas: where buyer questions and objections she heard show up. Internal input, never public text."""
+    # An idea born from a team topic (temas.py) is his opinion on a current topic, not something a buyer told him.
     rows=miembros.own(Capture.objects.all(),member).filter(state__in=[Capture.State.IDEA,Capture.State.USED],purpose__in=['post','propuesta'],
-                                created_at__gte=now-timedelta(days=days)).order_by('-created_at')[:limit]
+                                created_at__gte=now-timedelta(days=days)).exclude(routed_to__has_key='team_topic').order_by('-created_at')[:limit]
     return [{'id':str(c.id),'text':' '.join(c.text.split())[:300]} for c in rows]
 
 def results_by_type(now,days=30,member=None):
@@ -679,8 +680,8 @@ def _locked_dates(plan,today):
     return [s['date'] for s in plan.slots if s.get('owner_edited') or date.fromisoformat(s['date'])<=today]
 
 def plan_system(member=None):
-    from . import moldes
-    return identidad.of(member).render(PLAN_SYSTEM+(MOLD_PLAN_RULES if moldes.enabled() else ''))
+    from . import moldes, temas
+    return identidad.of(member).render(PLAN_SYSTEM+(MOLD_PLAN_RULES if moldes.enabled() else '')+(temas.PLAN_RULES if temas.enabled() else ''))
 
 def run(user,monday,origin_job='',member=None):
     """plan_week job: one paid call that plans the ideas of HER week inside the organization's structure and pillars. Owner
@@ -703,7 +704,8 @@ def run(user,monday,origin_job='',member=None):
     days=[{'date':s['date'],'weekday':date.fromisoformat(s['date']).strftime('%A'),'type':s['type'],'label':LABELS[s['type']],
            'locked':s['date'] in locked,**({'sales_purpose':s.get('modality')} if s['type']=='S' else {}),
            **({'pain':pain(monday)} if s['type']=='P' else {})} for s in plan.slots]
-    ideas=[{k:i.get(k) for k in ('id','text','date','purpose','gasp_type')} for i in capturas.ideas_for_director(now,member) if not i.get('expected_slot')]
+    ideas=[{**{k:i.get(k) for k in ('id','text','date','purpose','gasp_type')},**({'team_topic':i['team_topic']} if i.get('team_topic') else {})}
+           for i in capturas.ideas_for_director(now,member) if not i.get('expected_slot')]
     kept=[i for p in _plans(member).filter(week_start__gte=monday-timedelta(days=14),week_start__lte=monday) for i in p.kept_ideas][-10:]
     request={'week':{'start':monday,'days':days,'max_infographics':imagenes.infographic_cap()},'audience_signals':signals,'growth_models':signals['referent_outlier'],
              'history':history,'performance_30d':editorial._performance(now,member),'ideas_from_gustavo':ideas,'kept_ideas':kept,
