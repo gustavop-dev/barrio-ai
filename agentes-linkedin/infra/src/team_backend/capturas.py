@@ -602,11 +602,15 @@ def ideas_for_director(now=None,member=None):
 # What he tells about himself, in first person, in his own capture «para un post» is a fact he authorized for the piece
 # that uses that idea (Gustavo, 17/12/2026: what he chose to share is his to share). Per piece: it is never written to
 # memory as a public fact (that stays his decision).
-OWN_PURPOSES=(Capture.Purpose.POST.value,Capture.Purpose.PROPOSAL.value)
+# Without a purpose too: he almost never picks one (18/12/2026: 20 of his 28 ideas in production had none, among them the
+# two personal ones this rule was written for), and a capture of his that the team took to the editorial table is his
+# idea for a post all the same. Only a capture he labelled as something else (a fact, an answer, a gallery photo) is not.
+OWN_PURPOSES=('',Capture.Purpose.POST.value,Capture.Purpose.PROPOSAL.value)
 
 def _idea_words(capture):
     """What own_words reads of a capture, with the names ideas_for_director gives them. own_facts: he sent it to be
-    published (its purpose is a post or a post proposal, or he asked for it «lo antes posible» or with a date)."""
+    published (an idea of his on the editorial table: sent as a post, as a post proposal or with no purpose, or asked for
+    «lo antes posible» or with a date; not one he labelled as a fact, an answer or a gallery photo)."""
     return {'id':str(capture.id),'text':_clip(capture.text,6000),
             'own_facts':capture.purpose in OWN_PURPOSES or bool(capture.publish_asap) or bool(capture.publish_at),
             **({'team_topic':_team_topic(capture)} if (capture.routed_to or {}).get('team_topic') else {})}
