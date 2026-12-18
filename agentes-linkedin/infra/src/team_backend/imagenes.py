@@ -213,7 +213,7 @@ def _photo(piece,photo,choice,index,client,public,private):
     elif instruction and not edited:reason+='; sale el original'
     elif framing:reason+='; ya tiene el tamaño de LinkedIn: sale tal cual' if ready else '; sale tal cual'
     alt=(choice.get('alt') or '').strip()
-    if not alt or len(alt)>1500 or guardas.private_leaks(alt,private) or guardas.invented_experience(alt,public):
+    if not alt or len(alt)>1500 or guardas.private_leaks(alt,private) or guardas.invented_experience(alt,public,own=_own(piece)):
         raise ValueError('Foto sin texto alternativo público válido')
     row=PieceImage(piece=piece,source_photo=photo,position=index,kind='foto',mime=mime,width=width,height=height,
                    sha256=sha(output),alt=alt,edited=edited,cropped=bool(cropped),ai_edit=photo.ai_edit,reason=reason,review=review)
@@ -355,9 +355,16 @@ def _render(data,kind,name):
     return pngs,dict(data,slides=slides)
 
 
-def _leaks(value,public,private):
+def _own(piece):
+    """His own words in the captures «para un post» the piece used: what he told there about himself is not an invented
+    experience in its image either (capturas.piece_captures)."""
+    from . import capturas
+    return capturas.piece_captures(piece)
+
+
+def _leaks(value,public,private,piece=None):
     content=json.dumps(value,ensure_ascii=False)
-    leaks=guardas.private_leaks(content,private)+guardas.invented_experience(content,public)
+    leaks=guardas.private_leaks(content,private)+guardas.invented_experience(content,public,own=_own(piece) if piece is not None else ())
     if leaks:raise ValueError('; '.join(leaks))
 
 
@@ -367,7 +374,7 @@ def _templates(piece,data,public,private,sources,client,attempts,attempt):
     name=identidad.of_account(piece.account).name
     try:
         data=infografias.validate(data,piece.image_kind,public,sources)
-        _leaks(data,public,private)
+        _leaks(data,public,private,piece)
         pngs,data=_render(data,piece.image_kind,name)
     except (ValueError,TypeError,KeyError) as exc:
         attempts.append({'stage':'datos','failures':[str(exc)],'notes':notes})
@@ -397,7 +404,7 @@ def _canvas(piece,spec,public,private,sources,client,attempts,attempt):
     name=identidad.of_account(piece.account).name
     try:
         page=lienzo.validate(spec,public,sources)
-        _leaks(spec,public,private)
+        _leaks(spec,public,private,piece)
         raw=lienzo.render(page,spec,name)
     except (ValueError,OSError,TypeError,KeyError) as exc:
         attempts.append({'stage':'lienzo','failures':[str(exc)[:1000]]});return None

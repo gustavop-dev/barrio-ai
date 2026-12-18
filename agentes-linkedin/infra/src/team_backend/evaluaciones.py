@@ -207,12 +207,13 @@ def verifier_request(run,piece,text,claims,second=None):
     return stage_request(run,'verificador',editorial.verifier_payload(piece,run.editorial_memory(),_frozen(piece.brief),text,claims,second))
 
 def repair_request(run,piece,text,claims,findings):
-    return stage_request(run,'reparacion',dict(run.editorial_memory(),brief=_frozen(piece.brief),text=text,claims=claims,findings=findings,
-                         sources=piece.signals))
+    return stage_request(run,'reparacion',editorial.with_own(dict(run.editorial_memory(),brief=_frozen(piece.brief),text=text,claims=claims,
+                         findings=findings,sources=piece.signals),editorial.owner_captures(piece)))
 
 def selection_request(run,piece,panel=True):
     extra={'panel':piece.panel} if panel else {}
-    return stage_request(run,'seleccion',dict(run.editorial_memory(),brief=_frozen(piece.brief),variants=piece.variants,**extra,sources=piece.signals))
+    return stage_request(run,'seleccion',editorial.with_own(dict(run.editorial_memory(),brief=_frozen(piece.brief),variants=piece.variants,**extra,
+                         sources=piece.signals),editorial.owner_captures(piece)))
 
 MEMORY_STAGES=('redactor','seleccion','verificador')
 
@@ -224,13 +225,13 @@ def memory_requests(run,piece):
     director=(context or {}).get('director_input') or {}
     memory=run.editorial_memory();public=memory['public_facts'];frozen=_frozen(piece.brief);results=list(piece.research)
     pieza=memoria_pieza.build(piece.brief,director,results,public)
-    text,claims=gate_input(piece)
-    writers=dict(memory,brief=frozen,sources=piece.signals)
+    text,claims=gate_input(piece);own=editorial.owner_captures(piece)  # his own words in the ideas it used, as in _run
+    writers=editorial.with_own(dict(memory,brief=frozen,sources=piece.signals),own)
     if isinstance(piece.brief.get('molde'),dict):
         from . import moldes
         writers['molde_variante_a']=moldes.for_writer(piece.brief['molde'])
-    bases={'redactor':writers,'seleccion':dict(memory,brief=frozen,variants=piece.variants,panel=piece.panel,sources=piece.signals),
-           'verificador':editorial.verifier_payload(piece,memory,frozen,text,claims)}
+    bases={'redactor':writers,'seleccion':editorial.with_own(dict(memory,brief=frozen,variants=piece.variants,panel=piece.panel,sources=piece.signals),own),
+           'verificador':editorial.verifier_payload(piece,memory,frozen,text,claims,own=own)}
     units={'redactor':[piece.brief.get('approach')]+editorial.STAGES['redactor'][2]}
     out={}
     for stage,base in bases.items():
@@ -341,7 +342,7 @@ def repair_model():
 
 def expects_repair(run,piece,text):
     """Whether a run will likely pay a repair round: the rules stop the text, or the piece needed one before."""
-    return editorial.repair_enabled() and bool(editorial.text_rules(text,run.public,run.private) or (piece.verification or {}).get('repair'))
+    return editorial.repair_enabled() and bool(editorial.text_rules(text,run.public,run.private,own=editorial.owner_captures(piece)) or (piece.verification or {}).get('repair'))
 
 def models_for(agent):
     if agent=='director':return []
@@ -587,7 +588,7 @@ def _check(run,piece,text,claims,model,second=None):
     through, with the strategy's soft findings added to its review as in production."""
     policy=compuertas.gate_policy(piece)
     hard,soft=editorial.strategy_issues(piece,text,policy)
-    issues=editorial.text_rules(text,run.public,run.private,policy)+hard
+    issues=editorial.text_rules(text,run.public,run.private,policy,editorial.owner_captures(piece))+hard
     if issues:return None,issues+soft,issues+soft
     review=compuertas.with_code_findings(run.claude('verificador',verifier_request(run,piece,text,claims,second),model),soft)
     return review,editorial._blocking(review),[]
@@ -694,7 +695,7 @@ def run_panel(run,cases,model,results):
         with_panel=run.claude('lectores',selection_request(run,piece,True),model)
         without=run.claude('lectores',selection_request(run,piece,False),model)
         stored,first,second=((x.get('final_text') or '').strip() for x in (original,with_panel,without))
-        rules=lambda text:editorial.text_rules(text,run.public,run.private) if text else []
+        own=editorial.owner_captures(piece);rules=lambda text:editorial.text_rules(text,run.public,run.private,own=own) if text else []
         return {'original':original.get('decision'),'con_panel':with_panel.get('decision'),'sin_panel':without.get('decision'),
                 'similitud_ablacion':similarity(first,second),'similitud_ruido':similarity(first,stored),
                 'reglas_con_panel':rules(first),'reglas_sin_panel':rules(second),
@@ -706,7 +707,7 @@ def run_memory(run,cases,model,results):
     schemas={'redactor':editorial.WRITER_SCHEMA,'seleccion':editorial.SELECTION_SCHEMA,'verificador':editorial.VERIFIER_SCHEMA}
     def one(case):
         requests=memory_requests(run,case['piece']);answers={key:run.claude('memoria',request,model) for key,request in requests.items()}
-        rules=lambda text:editorial.text_rules(text,run.public,run.private) if text else []
+        own=editorial.owner_captures(case['piece']);rules=lambda text:editorial.text_rules(text,run.public,run.private,own=own) if text else []
         texts={mode:[(answers[('redactor',mode)].get(v) or {}).get('text') or '' for v in ('variant_a','variant_b')] for mode in ('off','on')}
         final={mode:(answers[('seleccion',mode)].get('final_text') or '').strip() for mode in ('off','on')}
         return {'seleccion_igual':answers[('seleccion','off')].get('decision')==answers[('seleccion','on')].get('decision'),
@@ -774,7 +775,8 @@ def replay_case(run,piece):
     """The current deterministic layer (rules, severity, policy) on what was stored for one piece. No model call: the stored
     verifier findings are reused; a text the rules stopped before the verifier ever ran needs a paid replay."""
     v=piece.verification or {};policy=compuertas.gate_policy(piece);fate=piece_fate(piece)
-    rules=editorial.text_rules(piece.final_text,run.public,run.private,policy)+editorial.strategy_issues(piece,piece.final_text,policy)[0]
+    own=editorial.owner_captures(piece)  # his own words in the ideas the piece used: a backing for its figures, as in production
+    rules=editorial.text_rules(piece.final_text,run.public,run.private,policy,own)+editorial.strategy_issues(piece,piece.final_text,policy)[0]
     now,observations='blocked',[]
     if rules:hard=rules
     elif v.get('model_verdict') is None:hard=None
@@ -786,7 +788,7 @@ def replay_case(run,piece):
             'desenlace':fate,'gustavo':owner_label(piece,fate),
             'duras':sorted({compuertas.category(r) for r in (hard or [])}),
             'observaciones':sorted({o['issue'] for o in observations}),
-            'contexto':'desconocido' if not stored else 'igual' if stored==editorial.context_hashes(run.editorial_memory()) else 'cambiado'}
+            'contexto':'desconocido' if not stored else 'igual' if editorial.same_context(stored,editorial.context_hashes(run.editorial_memory(),own)) else 'cambiado'}
 
 def replay_gates(run):
     """«Repetición» of the post gate on stored decisions (Gustavo, 2026-11-14): agreement with what passed, past blocks that

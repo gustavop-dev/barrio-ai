@@ -596,7 +596,53 @@ def ideas_for_director(now=None,member=None):
              'expected_slot':c.publish_asap_expected_slot.isoformat() if c.publish_asap_expected_slot else None,
              'extra':is_extra(c),'gasp_type':(c.understanding or {}).get('gasp_type') if (c.understanding or {}).get('gasp_type') in ('G','A','S','P') else None,
              'photos':[{'id':str(p.id),'note':p.note,'ai_edit':p.ai_edit} for p in c.photos.filter(category='posts')],
-             **({'team_topic':_team_topic(c)} if (c.routed_to or {}).get('team_topic') else {})} for c in rows]
+             **({'team_topic':_team_topic(c)} if (c.routed_to or {}).get('team_topic') else {}),
+             'own_facts':bool(own_words(_idea_words(c)))} for c in rows]
+
+# What he tells about himself, in first person, in his own capture «para un post» is a fact he authorized for the piece
+# that uses that idea (Gustavo, 17/12/2026: what he chose to share is his to share). Per piece: it is never written to
+# memory as a public fact (that stays his decision).
+OWN_PURPOSES=(Capture.Purpose.POST.value,Capture.Purpose.PROPOSAL.value)
+
+def _idea_words(capture):
+    """What own_words reads of a capture, with the names ideas_for_director gives them. own_facts: he sent it to be
+    published (its purpose is a post or a post proposal, or he asked for it «lo antes posible» or with a date)."""
+    return {'id':str(capture.id),'text':_clip(capture.text,6000),
+            'own_facts':capture.purpose in OWN_PURPOSES or bool(capture.publish_asap) or bool(capture.publish_at),
+            **({'team_topic':_team_topic(capture)} if (capture.routed_to or {}).get('team_topic') else {})}
+
+def own_words(idea):
+    """His own words in one idea of ideas_for_director, or '' when it is not a capture he sent to be published
+    (own_facts; an idea frozen in a context of before that key is read by its purpose, «lo antes posible» and its date).
+    An idea the team only classified as one gives nothing. The words are his note and transcript; of an idea born from a
+    team topic, only what follows «Su opinión:» (the topic is the model's line). Its investigation, its photos' notes
+    and anything else are not his words about himself and are never included."""
+    if not isinstance(idea,dict):return ''
+    sent=idea['own_facts'] if 'own_facts' in idea else idea.get('purpose') in OWN_PURPOSES or idea.get('publish_asap') or idea.get('extra')
+    if not sent:return ''
+    text=idea.get('text') if isinstance(idea.get('text'),str) else ''
+    if idea.get('team_topic'):
+        from . import temas
+        return temas.own_opinion(text,(idea['team_topic'] or {}).get('topic') if isinstance(idea['team_topic'],dict) else '')
+    return text.strip()
+
+def owner_captures(ideas,used):
+    """`owner_captures` of a piece: [{id, text}] with his own words in each idea the brief used (`used` ids, in the
+    brief's order), out of the ideas offered to its director. Empty when it used none or none carries his words."""
+    by_id={i.get('id'):i for i in ideas or [] if isinstance(i,dict)}
+    rows=[(i,own_words(by_id[i])) for i in dict.fromkeys(i for i in used or [] if isinstance(i,str)) if i in by_id]
+    return [{'id':i,'text':text} for i,text in rows if text]
+
+def piece_captures(piece):
+    """owner_captures of a stored piece, from its captures: the ideas its brief used, hers only. For what runs after
+    the preparation (a rework, the post's final gate, the image guards, a replay): the preparation itself reads the
+    ideas frozen in its context."""
+    brief=getattr(piece,'brief',None)
+    ids=[i for i in (brief.get('ideas_used') if isinstance(brief,dict) else None) or [] if isinstance(i,str) and UUID.fullmatch(i)]
+    if not ids:return []
+    rows=Capture.objects.filter(id__in=ids)
+    if getattr(piece,'member_id',None):rows=miembros.own(rows,piece.member)
+    return owner_captures([_idea_words(c) for c in rows],ids)
 
 def _team_topic(capture):
     """What the director reads about the topic behind an idea: where it came from, never the question's id."""

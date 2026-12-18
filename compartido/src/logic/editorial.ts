@@ -90,10 +90,13 @@ export const ISSUE_LABEL: Record<string, string> = {
 
 export const CLAIM_LABEL: Record<string, string> = {
   public_fact: 'Hecho público',
+  // What he told about himself in the capture «para un post» the piece uses: authorized for that piece only.
+  owner_capture: 'Captura propia',
   observed_source: 'Fuente observada',
   general_knowledge: 'Conocimiento general',
   opinion: 'Opinión',
   supported_public_fact: 'Hecho público',
+  supported_owner_capture: 'Captura propia',
   supported_source: 'Fuente observada',
   unsupported: 'Sin respaldo',
 };

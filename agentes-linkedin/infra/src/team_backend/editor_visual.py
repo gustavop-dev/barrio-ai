@@ -120,11 +120,13 @@ def live_issues(piece, public, private):
     """The package against the CURRENT facts: privacy and invented experience on every alt and on the design data,
     and an infographic's figures against the public facts and sources it cites."""
     problems = []
+    from . import capturas
+    own = capturas.piece_captures(piece)  # what he told about himself in the capture the piece used is his, here too
     for row in piece.images.all():
-        problems += guardas.private_leaks(row.alt, private) + guardas.invented_experience(row.alt, public)
+        problems += guardas.private_leaks(row.alt, private) + guardas.invented_experience(row.alt, public, own=own)
     if piece.image_spec:
         content = json.dumps(piece.image_spec, ensure_ascii=False)
-        problems += guardas.private_leaks(content, private) + guardas.invented_experience(content, public)
+        problems += guardas.private_leaks(content, private) + guardas.invented_experience(content, public, own=own)
         if piece.image_kind in ('infografia', 'carrusel'):
             try:
                 infografias.validate(piece.image_spec, piece.image_kind, public, research.editorial_sources(piece))

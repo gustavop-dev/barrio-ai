@@ -268,8 +268,10 @@ def _apply(capture, piece, old):
     claims = piece.verification.get('claims') or piece.selection.get('claims') or []
     blocked = (piece.verification or {}).get('verdict') == 'blocked'
     extra = {'bloqueo': piece.verification.get('blocking_reasons') or []} if blocked else {}
-    decision, model = editorial._call_stage(piece, 'retoque', dict(memory, comment=capture.text, text=piece.final_text,
-        brief=frozen, claims=claims, image=_image_context(piece), sources=piece.signals, **extra))
+    # His own words in the ideas the piece used stay a backing for what he tells about himself (editorial.owner_captures).
+    decision, model = editorial._call_stage(piece, 'retoque', editorial.with_own(dict(memory, comment=capture.text,
+        text=piece.final_text, brief=frozen, claims=claims, image=_image_context(piece), sources=piece.signals, **extra),
+        editorial.owner_captures(piece)))
     kind = decision.get('decision')
     record = {'capture': str(capture.id), 'decision': kind, 'reason': decision.get('reason', ''),
               'changes': decision.get('changes') or [], 'summary': decision.get('summary_for_gustavo', ''), 'model': model,

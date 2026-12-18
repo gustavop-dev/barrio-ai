@@ -148,7 +148,9 @@ def post_issues(proposal):
     issues=compuertas.form_rules(text,compuertas.gate_policy(proposal.piece if proposal.piece_id else None))
     # Her memory only (phase 4). Of the first-person experience regex only an invented figure about her work is a rule of
     # the post (19/11/2026, editorial.text_rules); the verdict on this exact text, required below, judges the rest.
-    issues+=guardas.text_checks(text,_author(proposal),experience='figures')
+    # A figure he said himself in the capture «para un post» the piece used is his (capturas.piece_captures).
+    from . import capturas
+    issues+=guardas.text_checks(text,_author(proposal),experience='figures',own=capturas.piece_captures(proposal.piece) if proposal.piece_id else ())
     verification=proposal.piece.verification if proposal.piece_id else {}
     if (verification.get('override') or {}).get('text_sha256')==hashlib.sha256(text.encode()).hexdigest():
         # EDI-23: Gustavo dismissed the block of this exact text: only what LinkedIn needs remains (length, image).
