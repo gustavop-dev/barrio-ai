@@ -274,6 +274,10 @@ class AutoPrepareTests(EmploymentBase):
         self.assertEqual(postulaciones.resume_waiting(self.account),1)  # the first gave up; the second one goes
         first.refresh_from_db();self.assertFalse(first.stop_reason.startswith(postulaciones.WAITING))
         self.assertEqual(self.jobs(),3)
+    def test_a_form_that_could_not_be_closed_holds_the_queue(self):
+        postulaciones.prepare_fit(self.account,self.offers)
+        JobApplication.objects.filter(offer=self.offers[0]).update(stop_reason='Se detuvo. '+postulaciones.UNCLOSED+'; revisa LinkedIn a mano.')
+        self.assertEqual(postulaciones.resume_waiting(self.account),0);self.assertEqual(self.jobs(),0)
     def test_a_form_the_services_budget_never_let_open_waits_instead_of_stopping_for_good(self):
         app=JobApplication.objects.create(account=self.account,offer=self.offers[0],resume=self.resume,form={'browser':True})
         hechos.set_fact(self.member,'empleo.telefono',{'texto':'5550199'},'user:test','Synthetic confirmed phone')

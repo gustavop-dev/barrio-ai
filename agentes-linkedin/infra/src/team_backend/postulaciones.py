@@ -328,6 +328,7 @@ def auto_prepare(account=None):
 
 
 WAITING='En cola: se abre sola cuando haya cupo.'
+UNCLOSED='No se pudo confirmar el descarte del formulario'
 MAX_TRIES=4
 
 
@@ -337,6 +338,9 @@ def resume_waiting(account,now=None):
     if not auto_prepare(account) or account.paused:return 0
     member=miembros.member_for_account(account)
     if member is None or not member.active:return 0
+    # A form that could not be closed is a page we do not read well yet: no other one is opened until somebody looks.
+    if JobApplication.objects.filter(account=account,stop_reason__contains=UNCLOSED,
+                                     created_at__gte=(now or timezone.now())-timedelta(days=1)).exists():return 0
     rows=JobApplication.objects.filter(account=account,state='preparando',stop_reason__startswith=WAITING,sent_at__isnull=True,
         submit_attempted_at__isnull=True,offer__first_seen_at__gte=(now or timezone.now())-timedelta(days=3)).order_by('created_at')
     for app in rows[:20]:
@@ -574,6 +578,10 @@ def send(application,user=None,connector=None,externo_client=None):
                         for q,row in zip(page.questions,proposed)]
             rows=answers.verify(page,candidates,facts,offer)
             if not approved:rows=answers.propose(page,rows,facts,offer)
+            for q,row in zip(page.questions,rows):  # an optional free text nobody can answer goes blank: it is not a
+                # reason to close the form and ask (a «Cover letter» closed the first real one, 2026-12-18)
+                if row['answer']=='preguntar' and not q.required and q.kind=='text' and not row.get('proposal') and not _phone(q):
+                    row.update(answer='',source='regla:opcional_en_blanco',certainty=1)
             code=next((x for x in page.questions if _country_code(x)),None)
             for q,row in zip(page.questions,rows):
                 key=answers.question_key(q)
@@ -662,7 +670,7 @@ def send(application,user=None,connector=None,externo_client=None):
         if session and not submitted:
             try:connector.application_discard(app.offer.external_id,session)
             except Exception:
-                app.stop_reason=(app.stop_reason+' No se pudo confirmar el descarte del formulario; revisa LinkedIn a mano.').strip();app.save()
+                app.stop_reason=(app.stop_reason+' '+UNCLOSED+'; revisa LinkedIn a mano.').strip();app.save()
 
 
 def job_stopped(job,reason):

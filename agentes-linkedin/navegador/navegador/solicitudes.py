@@ -258,7 +258,7 @@ class Application:
         # OBSERVED 2026-12-18: the form is now a dialog, and the confirmation is a second dialog with a close button of
         # the same label; other things on the page can carry it too. The form's own close is the one inside the form's
         # container, and only what is shown counts. The counts go in the reason, for whoever reads the log.
-        confirm=self.tab.locator('button:visible').filter(has_text=re.compile(r'^\s*Descartar\s*$'))
+        confirm=self.tab.locator('button:visible:not([aria-label])').filter(has_text=re.compile(r'^\s*Descartar\s*$'))
         if not await confirm.count():  # the confirmation is not already open (a first try that stopped half way)
             root=(await self.tab.evaluate_handle(ROOT)).as_element()
             found=await (root.query_selector_all('button[aria-label="Descartar"]') if root else close.element_handles())
@@ -266,7 +266,9 @@ class Application:
             if len(shown)!=1:
                 raise Changed(f'No hay exactamente un control «Descartar» del formulario ({len(shown)} de {await close.count()}); se descartó la solicitud.')
             await shown[0].click(timeout=TIMEOUT)
-        save=self.tab.locator('button:visible').filter(has_text=re.compile(r'^\s*Guardar\s*$'))
+        # OBSERVED 2026-12-18 (production): the job page's own «Guardar» (aria-label «Guardar empleo») shows the same
+        # text behind the confirmation; the confirmation's two buttons carry no aria-label.
+        save=self.tab.locator('button:visible:not([aria-label])').filter(has_text=re.compile(r'^\s*Guardar\s*$'))
         await save.first.wait_for(state='visible',timeout=TIMEOUT)
         if await save.count()!=1 or await confirm.count()!=1:
             raise Changed(f'La confirmación del descarte no se reconoce ({await confirm.count()} «Descartar», {await save.count()} «Guardar»); se descartó la solicitud.')

@@ -153,7 +153,7 @@ class Account:
 
     async def close(self):
         if not await self._discard_application():
-            self.store.stop('No se pudo descartar la solicitud antes de cerrar; revisa LinkedIn a mano.',self.clock())
+            log.warning('cuenta=%s el formulario de solicitud no se pudo descartar antes de cerrar',self.name)
         page, self.page = self.page, None
         if page is not None:
             await page.close()
@@ -424,7 +424,9 @@ class Account:
             if isinstance(exc,pagina.Stop):
                 await self._stop(str(exc),exc.session)
             elif not discarded:
-                await self._stop('No se pudo descartar la solicitud; revisa el formulario a mano.')
+                # A form left open is ours to mend, not LinkedIn pushing back: it used to stop the whole account (and
+                # with it the office's reads, 2026-12-18). The backend holds further applications; the rest goes on.
+                log.warning('cuenta=%s el formulario de solicitud no se pudo descartar; la cuenta sigue',self.name)
             if pressed:raise Refused(504,'El envío pudo haber salido; no se repetirá.') from None
             if isinstance(exc,Refused):raise
             if isinstance(exc,pagina.Stop):raise Refused(409,'LinkedIn frenó la solicitud; la cuenta se detiene.') from None
