@@ -188,3 +188,5 @@ Lista cuando: una respuesta real cambia sola el estado de su postulación y avis
 ## Preparación automática (17/12/2026)
 
 Con `POSTULACIONES_PREPARAR_SOLAS=true` (y el envío de LinkedIn encendido), al terminar cada ronda de ofertas se encola la preparación de las ofertas aptas de solicitud sencilla que la ronda leyó, hasta `POSTULACIONES_TOPE_DIARIO` postulaciones nuevas por día, con el currículum que LinkedIn tiene guardado. Cada una se detiene en la aprobación del miembro (tarjeta en la bandeja de 02): preparar nunca es enviar. Una oferta que ya tiene postulación, en cualquier estado, no se toca.
+
+Con `POSTULACIONES_DUDOSAS=true` (volumen primero) también se preparan las ofertas dudosas, después de las aptas, salvo las que nombran una barrera que el miembro no puede pasar: ciudadanía, residencia, permiso de trabajo, autorización de seguridad o presencia en una oficina. Las no aptas nunca se preparan.

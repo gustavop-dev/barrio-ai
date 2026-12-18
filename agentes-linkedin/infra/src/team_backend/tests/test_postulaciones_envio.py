@@ -273,6 +273,17 @@ class AutoPrepareTests(EmploymentBase):
               self.new_offer('302',eligibility='apta',apply_kind='linkedin',status='descartada'),self.offers[0]]
         JobApplication.objects.create(account=self.account,offer=self.offers[0],state='descartada')
         self.assertEqual(postulaciones.prepare_fit(self.account,rows),0);self.assertEqual(self.jobs(),0)
+    def test_doubtful_offers_go_after_the_fit_ones_when_volume_comes_first_but_never_one_with_a_barrier(self):
+        rows=[self.new_offer('400',eligibility='dudosa',apply_kind='linkedin',reasons=['no_lo_dice']),
+              self.new_offer('401',eligibility='dudosa',apply_kind='linkedin',reasons=['solo_residentes','latinoamerica']),
+              self.new_offer('402',eligibility='dudosa',apply_kind='linkedin',reasons=['pide_ciudadania_o_permiso']),
+              self.new_offer('403',eligibility='no_apta',apply_kind='linkedin',reasons=['pide_mas_anios']),self.offers[0]]
+        self.assertEqual(postulaciones.prepare_fit(self.account,rows[:4]),0)
+        with patch.dict(os.environ,{'POSTULACIONES_DUDOSAS':'true','POSTULACIONES_TOPE_DIARIO':'10'}):
+            self.assertEqual(postulaciones.prepare_fit(self.account,rows),2)
+        made=list(JobApplication.objects.order_by('created_at').values_list('offer__external_id',flat=True))
+        self.assertEqual(made,[self.offers[0].external_id,'400'])
+
     def test_off_paused_or_without_a_resume_on_linkedin_nothing_is_prepared(self):
         with patch.dict(os.environ,{'POSTULACIONES_PREPARAR_SOLAS':'false'}):self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0)
         with patch.dict(os.environ,{'POSTULACIONES_ENVIO_ENABLED':'false'}):self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0)
