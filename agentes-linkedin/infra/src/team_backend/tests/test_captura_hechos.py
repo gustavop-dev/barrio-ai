@@ -211,8 +211,9 @@ class PieceCapturesTests(TestCase):
         return Capture.objects.create(created_by=self.user,note=note,member=member or self.member,**dict({'purpose':'post','state':'usado'},**extra))
 
     def piece(self,brief,member=True,text=GOOD_POST):
-        now=timezone.now()
-        return EditorialPiece.objects.create(account=self.account,slot_date=now.date(),scheduled_for=now+timezone.timedelta(hours=2),
+        now=timezone.now();self.days=getattr(self,'days',0)+1  # one open piece per member and day: each on its own day
+        return EditorialPiece.objects.create(account=self.account,slot_date=now.date()+timezone.timedelta(days=self.days),
+                                             scheduled_for=now+timezone.timedelta(days=self.days),
                                              state='ready',final_text=text,brief=brief,member=self.member if member else None)
 
     def test_the_ids_its_preparation_kept_are_the_ones_read(self):
