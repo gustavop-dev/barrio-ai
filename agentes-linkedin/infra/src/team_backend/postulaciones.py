@@ -327,6 +327,21 @@ def auto_prepare(account=None):
     return sending_enabled(account) and os.environ.get('POSTULACIONES_PREPARAR_SOLAS','false').strip().lower()=='true'
 
 
+BARRIERS={'pide_ciudadania_o_permiso','pide_residir_en_el_pais','no_patrocina_y_lo_exige','pide_autorizacion_de_seguridad','pide_presencia'}
+
+
+def doubtful_too():
+    """POSTULACIONES_DUDOSAS=true: volume first. A doubtful offer is prepared too, after the fit ones, unless one of its
+    reasons is a barrier the member cannot pass (citizenship, residence, a work permit, a clearance, going to an office)."""
+    return os.environ.get('POSTULACIONES_DUDOSAS','false').strip().lower()=='true'
+
+
+def _wanted(offer):
+    if (offer.apply_kind,offer.status)!=('linkedin','nueva'):return False
+    if offer.eligibility=='apta':return True
+    return offer.eligibility=='dudosa' and doubtful_too() and not (set(offer.reasons)&(BARRIERS|set(ofertas.AGAINST)))
+
+
 def prepare_fit(account,offers,now=None):
     """Queue the preparation of the offers a round just read that the member can apply to inside LinkedIn, with the
     résumé LinkedIn has. Returns how many were queued. An offer with an application of any state is left alone."""
@@ -337,9 +352,8 @@ def prepare_fit(account,offers,now=None):
     if member is None or not member.active or resume is None:return 0
     day=timezone.localtime(now or timezone.now()).replace(hour=0,minute=0,second=0,microsecond=0)
     room=daily_cap()-JobApplication.objects.filter(account=account,created_at__gte=day).count();queued=0
-    for offer in offers:
+    for offer in sorted((o for o in offers if _wanted(o)),key=lambda o:o.eligibility!='apta'):
         if queued>=room:break
-        if (offer.eligibility,offer.apply_kind,offer.status)!=('apta','linkedin','nueva'):continue
         try:
             with transaction.atomic():
                 ConnectorAccount.objects.select_for_update().get(pk=account.pk)
