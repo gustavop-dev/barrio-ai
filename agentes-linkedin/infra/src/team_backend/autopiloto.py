@@ -426,6 +426,8 @@ def tick(user,now=None):
         except Exception as exc:report['canary_error']=type(exc).__name__  # the canary never stops the rest of the tick
         try:report['job_offers']=report.get('job_offers',0)+_job_offers(user,account,now)
         except Exception as exc:report['job_offers_error']=type(exc).__name__  # offers never stop the rest of the tick
+        try:report['job_applications']=report.get('job_applications',0)+_job_applications(account,now)
+        except Exception as exc:report['job_applications_error']=type(exc).__name__  # never stops the rest of the tick
         try:report['inbox']=report.get('inbox',0)+_inbox(user,account,now)
         except Exception as exc:report['inbox_error']=type(exc).__name__  # the inbox never stops the rest of the tick
         try:report['replies']=report.get('replies',0)+_replies(user,account,now)
@@ -801,6 +803,14 @@ def _canary(user,account,now):
     _,created=enqueue_operation(user,'check_linkedin',{'account':str(account.id)},
                                 request_id=_job_id('canary',account.id,day,canario.tries(account,now)))
     return int(created)
+
+def _job_applications(account,now):
+    """Waiting applications (postulaciones.resume_waiting, behind POSTULACIONES_PREPARAR_SOLAS): one at a time, never
+    while another of the account or its offers round is queued or running."""
+    from . import postulaciones
+    if not operador.within_read_window(now):return 0
+    if _pending('send_job_application',account=str(account.id)) or _pending('search_job_offers',account=str(account.id)):return 0
+    return postulaciones.resume_waiting(account,now)
 
 def _job_offers(user,account,now):
     """Job offers (ofertas.py, behind OFERTAS_ENABLED): queue search_job_offers once per local day from OFERTAS_HORA for an

@@ -1,7 +1,8 @@
 """Fixed Easy Apply DOM steps. No caller-supplied selectors, URLs, scripts or upload paths.
 
 OBSERVED 2026-12-15: progress, lazy-column, footer, native fields, saved résumé radio labels,
-follow checkbox and two-stage discard; this is not a dialog. Review values and success markup
+follow checkbox and two-stage discard; this is not a dialog. OBSERVED 2026-12-18: it is a dialog now
+(dialog[data-testid=dialog]), and so is the discard confirmation, whose own close has the same label. Review values and success markup
 have NOT been observed: unsupported summaries/confirmations fail closed, never imply success.
 """
 import re
@@ -196,7 +197,9 @@ class Application:
                     for option in await self.root.query_selector_all('[role="option"]'):
                         label=await option.get_attribute('aria-label') or ' '.join((await option.inner_text()).split())
                         if await option.is_visible() and label==value:options.append(option)
-                    if len(options)!=1:raise Changed('No hay una única opción de ubicación dentro del formulario.')
+                    # OBSERVED 2026-12-18: the list repeats the very same place (three rows with one text); rows are
+                    # taken by their whole text, so any of them is the place asked for. None is still a stop.
+                    if not options:raise Changed('La lista de ubicaciones no trae la ubicación pedida.')
                     await options[0].click(timeout=TIMEOUT)
             await self.tab.wait_for_timeout(150)
         result=await self.read()
@@ -252,13 +255,23 @@ class Application:
         # and that is not a reason to stop the account.
         if not await self.tab.locator(PROGRESS).count() and not await close.count():
             return {'session':self.session,'discarded':True}
-        await (await one(close,'Descartar')).click(timeout=TIMEOUT)
-        save=self.tab.get_by_role('button',name='Guardar',exact=True)
+        # OBSERVED 2026-12-18: the form is now a dialog, and the confirmation is a second dialog with a close button of
+        # the same label; other things on the page can carry it too. The form's own close is the one inside the form's
+        # container, and only what is shown counts. The counts go in the reason, for whoever reads the log.
+        confirm=self.tab.locator('button:visible').filter(has_text=re.compile(r'^\s*Descartar\s*$'))
+        if not await confirm.count():  # the confirmation is not already open (a first try that stopped half way)
+            root=(await self.tab.evaluate_handle(ROOT)).as_element()
+            found=await (root.query_selector_all('button[aria-label="Descartar"]') if root else close.element_handles())
+            shown=[b for b in found if await b.is_visible()]
+            if len(shown)!=1:
+                raise Changed(f'No hay exactamente un control «Descartar» del formulario ({len(shown)} de {await close.count()}); se descartó la solicitud.')
+            await shown[0].click(timeout=TIMEOUT)
+        save=self.tab.locator('button:visible').filter(has_text=re.compile(r'^\s*Guardar\s*$'))
         await save.first.wait_for(state='visible',timeout=TIMEOUT)
-        await one(save,'Guardar')
-        confirm=self.tab.locator('button').filter(has_text=re.compile(r'^\s*Descartar\s*$'))
-        await (await one(confirm,'Descartar')).click(timeout=TIMEOUT)
-        await save.wait_for(state='hidden',timeout=TIMEOUT)
+        if await save.count()!=1 or await confirm.count()!=1:
+            raise Changed(f'La confirmación del descarte no se reconoce ({await confirm.count()} «Descartar», {await save.count()} «Guardar»); se descartó la solicitud.')
+        await confirm.click(timeout=TIMEOUT)
+        await save.first.wait_for(state='hidden',timeout=TIMEOUT)
         if await self.tab.locator(PROGRESS).count():raise Changed('No se pudo comprobar el descarte de la solicitud.')
         await self.guard()
         return {'session':self.session,'discarded':True}
