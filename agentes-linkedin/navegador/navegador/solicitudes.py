@@ -262,8 +262,14 @@ class Application:
         follow=[]
         for c in await self.root.query_selector_all('input[type="checkbox"]'):
             label=await c.evaluate("e=>e.getAttribute('aria-label') || [...(e.labels||[])].map(l=>l.textContent.trim()).join(' ').trim() || ((e.type==='radio'||e.type==='checkbox') && (w=>w && (w.innerText.trim().replace(/[ \\n\\t]+/g,' ') || w.getAttribute('aria-label')))(e.closest('[role=radio],[role=checkbox],[aria-label]'))) || ''")
-            if re.search(r'\b(sigue|seguir|siguiendo|follow)\b',label,re.I):follow.append(c)
-        if len(follow)!=1 or await follow[0].is_checked():raise Changed('Debe estar desmarcada la única casilla de seguir a la empresa.')
+            # OBSERVED 2026-12-19: one of the markups LinkedIn serves has no role=checkbox above the input and an empty
+            # <label>; the sentence is the text next to it.
+            near=await c.evaluate("""e=>{let p=e.parentElement;for(let i=0;i<5&&p;i++){const t=(p.innerText||'').trim().replace(/\\s+/g,' ');
+                if(t)return t.length<=200?t:'';p=p.parentElement}return ''}""")
+            if re.search(r'\b(sigue|seguir|siguiendo|follow)\b',f'{label} {near}',re.I):follow.append(c)
+        if len(follow)!=1:raise Changed(f'Debe haber una única casilla de seguir a la empresa (hay {len(follow)}).')
+        if await follow[0].is_checked() or await follow[0].evaluate("e=>!!e.closest('[aria-checked=true]')"):
+            raise Changed('Debe estar desmarcada la única casilla de seguir a la empresa.')
         if await self.tab.get_by_text('Solicitud enviada',exact=True).count():
             raise Changed('La página ya mostraba una confirmación; requiere revisión manual.')
         return await self.button('Enviar solicitud')
