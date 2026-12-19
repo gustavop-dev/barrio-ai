@@ -345,10 +345,14 @@ function ConversationDetails({ card }: { card: TurnoCardData }) {
   );
 }
 
+const PAIR_LABELS = ['Mensaje 1 de 2 · el saludo', 'Mensaje 2 de 2 · la pregunta'];
+
 /** «Mensaje sugerido» (INT-04): who, what they talked about on his post, and the drafted first message to copy. */
 function MessageDetails({ card }: { card: TurnoCardData }) {
   const message = card.message!;
   const person = message.person;
+  // The soft first contact is two messages sent one after the other: each one with its own copy button.
+  const pair = message.texts && message.texts.length > 1 ? message.texts : null;
   return (
     <>
       <View style={styles.person}>
@@ -383,21 +387,41 @@ function MessageDetails({ card }: { card: TurnoCardData }) {
           </>
         ) : null}
       </View>
-      <View style={styles.block}>
-        <T variant="etiqueta" soft>
-          {message.text_label || 'Mensaje sugerido'}
-        </T>
-        <View style={styles.quote}>
-          <T selectable testID="suggested-message">
-            {message.text}
+      {pair ? (
+        pair.map((text, index) => (
+          <View style={styles.block} key={index}>
+            <T variant="etiqueta" soft>
+              {PAIR_LABELS[index] ?? `Mensaje ${index + 1} de ${pair.length}`}
+            </T>
+            <View style={styles.quote}>
+              <T selectable testID={`suggested-message-${index + 1}`}>
+                {text}
+              </T>
+            </View>
+            <View style={styles.chips}>
+              <CopyButton text={text} testID={`copy-suggested-message-${index + 1}`} />
+            </View>
+          </View>
+        ))
+      ) : (
+        <View style={styles.block}>
+          <T variant="etiqueta" soft>
+            {message.text_label || 'Mensaje sugerido'}
           </T>
+          <View style={styles.quote}>
+            <T selectable testID="suggested-message">
+              {message.text}
+            </T>
+          </View>
+          <View style={styles.chips}>
+            <CopyButton text={message.text} testID="copy-suggested-message" />
+          </View>
         </View>
-        <View style={styles.chips}>
-          <CopyButton text={message.text} testID="copy-suggested-message" />
-        </View>
-      </View>
+      )}
       <T variant="detalle" soft>
-        La app nunca envía mensajes: lo envías tú desde LinkedIn.
+        {pair
+          ? 'La app nunca envía mensajes: envías los dos tú desde LinkedIn, uno después del otro.'
+          : 'La app nunca envía mensajes: lo envías tú desde LinkedIn.'}
       </T>
     </>
   );

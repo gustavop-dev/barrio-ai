@@ -1033,6 +1033,12 @@ export interface TurnoPerson {
 /** The «Mensaje sugerido» of a `mensaje` card: the team never sends it (INB-08); Gustavo copies it and sends it himself. */
 export interface TurnoMessage {
   text: string;
+  /**
+   * The soft first contact of the buyer's journey (BUYER_SOFT_FIRST_MESSAGE_ENABLED, since 18/12/2026) is two messages he
+   * sends one after the other: the greeting, then the question. Present only then, in sending order; `text` keeps both,
+   * separated by a blank line. The apps show each one with its own copy button.
+   */
+  texts?: string[];
   /** What the person commented, and the team's last public reply to them. */
   comment: string;
   reply: string;

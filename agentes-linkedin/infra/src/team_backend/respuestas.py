@@ -775,15 +775,16 @@ def dm_lines(text):
     if not text:return 0
     return max(len([line for line in text.splitlines() if line.strip()]),len(DM_SENTENCE.split(text)))
 
-def dm_text_issues(text,reference='',member=None):
+def dm_text_issues(text,reference='',member=None,sized=True):
     """BIB-09-primer-mensaje rules about the first message itself (the ones a redraft can fix). `reference` is what the
-    person wrote: the message goes in their language. An empty message has nothing to check."""
+    person wrote: the message goes in their language. An empty message has nothing to check. `sized=False`: without the
+    length and the three lines (the soft pair counts each of its two messages: mensajes_comprador.soft_text_issues)."""
     text=(text or '').strip()
     if not text:return []
     issues=[]
     from .autopiloto import EMAIL, HASHTAG, PHONE, URL
-    if len(text)>DM_MAX_CHARS:issues.append(f'Primer mensaje de más de {DM_MAX_CHARS} caracteres ({len(text)})')
-    lines=dm_lines(text)
+    if sized and len(text)>DM_MAX_CHARS:issues.append(f'Primer mensaje de más de {DM_MAX_CHARS} caracteres ({len(text)})')
+    lines=dm_lines(text) if sized else 0
     if lines>DM_MAX_LINES:issues.append(f'Primer mensaje de más de {DM_MAX_LINES} líneas ({lines})')
     for pattern,reason in ((URL,'Primer mensaje con enlaces'),(EMAIL,'Primer mensaje con un correo'),
                            (PHONE,'Primer mensaje con un número de teléfono'),(HASHTAG,'Primer mensaje con hashtags')):
