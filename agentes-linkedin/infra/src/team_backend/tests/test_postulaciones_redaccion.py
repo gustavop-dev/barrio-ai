@@ -121,3 +121,48 @@ class PrivacyNoticeTests(DraftBase):
                Question('q','Privacy notice','select',['Yes','I agree'])]
         rows=answers.verify(FormPage(cases),[],{},{})
         self.assertEqual([r['answer'] for r in rows],['preguntar']*4)
+
+
+class JudgmentTests(DraftBase):
+    """The member's standing order: what the strict rules leave open is answered with judgment instead of asked."""
+    def setUp(self):
+        import os
+        from unittest.mock import patch
+        super().setUp()
+        env=patch.dict(os.environ,{'POSTULACIONES_CRITERIO':'true'});env.start();self.addCleanup(env.stop)
+        self.decided=[]
+
+    def model(self,system,message,**kwargs):
+        if kwargs['purpose']=='job-application-decide':
+            self.purposes.append(kwargs['purpose']);self.asked=json.loads(message)
+            return {'text':json.dumps({'answers':self.decided})}
+        return super().model(system,message,**kwargs)
+
+    def decide(self,page,rows=None,**kwargs):
+        rows=rows or [answers.ask_answer(q) for q in page.questions]
+        return answers.decide(page,rows,postulaciones._snapshot(self.member)[0],{},**kwargs)
+
+    def test_open_questions_are_answered_and_an_answer_that_does_not_fit_its_control_stays_open(self):
+        page=FormPage([Question('go','Years of experience with Go','number',required=True),
+                       Question('permit','Are you authorized to work in Example Country?','radio',options=['Yes','No'],required=True),
+                       Question('city','Tax identification number','text',required=True),Question('own','Mobile phone number','text',required=True)])
+        self.decided=[{'question':'go','answer':'0'},{'question':'permit','answer':'Maybe'},{'question':'city','answer':'preguntar'},
+                      {'question':'own','answer':'5550100'}]
+        rows=self.decide(page,skip={'own'})
+        self.assertEqual([(r['answer'],r['source']) for r in rows],[('0','criterio'),('preguntar',''),('preguntar',''),('preguntar','')])
+        self.assertEqual([q['id'] for q in self.asked['preguntas']],['go','permit','city'])
+        self.assertIn(PROFILE,self.asked['memoria_confirmada'])
+
+    def test_a_verified_draft_is_used_as_the_answer(self):
+        page=self.page();rows=self.decide(page,[dict(answers.ask_answer(page.questions[0]),proposal=DRAFT)])
+        self.assertEqual(rows,[{'question':'saas','answer':DRAFT,'source':'criterio:perfil','certainty':1}])
+        self.assertNotIn('job-application-decide',self.purposes)
+
+    def test_off_or_on_a_form_that_forbids_generated_text_nothing_is_decided(self):
+        import os
+        from unittest.mock import patch
+        self.decided=[{'question':'saas','answer':'x'}];page=self.page()
+        with patch.dict(os.environ,{'POSTULACIONES_CRITERIO':'false'}):self.assertEqual(self.decide(page)[0]['answer'],'preguntar')
+        own=self.page(Question('own','I agree to use only my own words in this application.','checkbox',required=True))
+        self.assertEqual([r['answer'] for r in self.decide(own)],['preguntar','preguntar'])
+        self.assertEqual(self.purposes,[])

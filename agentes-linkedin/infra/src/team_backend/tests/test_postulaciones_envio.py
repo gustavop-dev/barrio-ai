@@ -156,13 +156,19 @@ class ApplicationSendTests(EmploymentBase):
         self.send();self.assertIn('no está entre los guardados',self.app.stop_reason);self.assert_not_sent()
         self.assertEqual(self.fake.state['application_calls'][-1],'discard')
     def test_unknown_employer_question_discards_and_resumes_after_answer(self):
-        form=pages();form.insert(2,FormPage([Question('motivation','Describe your motivation','text')],title='Questions'))
+        form=pages();form.insert(2,FormPage([Question('motivation','Describe your motivation*','text',required=True)],title='Questions'))
         self.fake.seed_application('100',form)
         self.assertEqual(self.send(),'esperando_miembro');self.assert_not_sent()
         question=TeamQuestion.objects.get(pk=self.app.pending_questions[0])
         self.assertEqual(question.deadline,self.offer.first_seen_at+timedelta(days=3))
         preguntas.answer(self.gustavo,question.pk,text='Respuesta confirmada de ejemplo')
         jobs.process_one(self.worker);self.app.refresh_from_db();self.assertEqual(self.app.state,'lista')
+    def test_an_optional_free_text_nobody_can_answer_goes_blank_instead_of_closing_the_form(self):
+        form=pages();form.insert(2,FormPage([Question('letter','Cover letter','text')],title='Questions'))
+        self.fake.seed_application('100',form)
+        self.assertEqual(self.send(),'lista');self.assertEqual(self.app.pending_questions,[])
+        row=next(r for r in self.app.answers if r['text']=='Cover letter')
+        self.assertEqual((row['answer'],row['source']),('','regla:opcional_en_blanco'))
     def test_new_question_after_approval_returns_to_member_and_revokes_approval(self):
         self.send();self.approve();form=pages()
         form.insert(2,FormPage([Question('permit','Do you have authorization in Country Example?','radio',['Yes','No'])],title='Questions'))
@@ -233,7 +239,7 @@ class ApplicationSendTests(EmploymentBase):
         self.assertIsNotNone(self.app.approved_at);self.assert_not_sent()
 
     def test_answer_with_sending_switch_off_is_saved_without_reopening(self):
-        form=pages();form.insert(2,FormPage([Question('motivation','Describe your motivation','text')],title='Questions'))
+        form=pages();form.insert(2,FormPage([Question('motivation','Describe your motivation*','text',required=True)],title='Questions'))
         self.fake.seed_application('100',form);self.send();question=self.app.pending_questions[0]
         with patch.dict(os.environ,{'POSTULACIONES_ENVIO_ENABLED':'false'}):
             preguntas.answer(self.gustavo,question,text='Respuesta confirmada de ejemplo')
@@ -274,6 +280,10 @@ class AutoPrepareTests(EmploymentBase):
         self.assertEqual(postulaciones.resume_waiting(self.account),1)  # the first gave up; the second one goes
         first.refresh_from_db();self.assertFalse(first.stop_reason.startswith(postulaciones.WAITING))
         self.assertEqual(self.jobs(),3)
+    def test_a_form_that_could_not_be_closed_holds_the_queue(self):
+        postulaciones.prepare_fit(self.account,self.offers)
+        JobApplication.objects.filter(offer=self.offers[0]).update(stop_reason='Se detuvo. '+postulaciones.UNCLOSED+'; revisa LinkedIn a mano.')
+        self.assertEqual(postulaciones.resume_waiting(self.account),0);self.assertEqual(self.jobs(),0)
     def test_a_form_the_services_budget_never_let_open_waits_instead_of_stopping_for_good(self):
         app=JobApplication.objects.create(account=self.account,offer=self.offers[0],resume=self.resume,form={'browser':True})
         hechos.set_fact(self.member,'empleo.telefono',{'texto':'5550199'},'user:test','Synthetic confirmed phone')
