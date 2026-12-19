@@ -578,6 +578,8 @@ def send(application,user=None,connector=None,externo_client=None):
                         for q,row in zip(page.questions,proposed)]
             rows=answers.verify(page,candidates,facts,offer)
             if not approved:rows=answers.propose(page,rows,facts,offer)
+            if not approved:  # the member's standing order: what is still open is answered with judgment, not asked
+                rows=answers.decide(page,rows,facts,offer,skip={q.id for q in page.questions if _phone(q) or _country_code(q) or re_resume(q.text)})
             for q,row in zip(page.questions,rows):  # an optional free text nobody can answer goes blank: it is not a
                 # reason to close the form and ask (a «Cover letter» closed the first real one, 2026-12-18)
                 if row['answer']=='preguntar' and not q.required and q.kind=='text' and not row.get('proposal') and not _phone(q):
