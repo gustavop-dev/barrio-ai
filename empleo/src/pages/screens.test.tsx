@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -50,6 +50,17 @@ describe('02: la bandeja de la oficina y el tablero de entrevistas', () => {
     await user.click(within(hoja).getAllByRole('checkbox')[0]!);
     await waitFor(() => expect(mock.calls.some((c) => c.path.endsWith('/decision'))).toBe(true));
     await waitFor(() => expect(porAplicar(mock.data.ofertas.map(oferta)).length).toBe(antes - 1));
+  });
+  it('Seguimiento deja crear una etapa propia y ver el detalle guardado de la oferta', async () => {
+    const user = userEvent.setup();
+    const ask = vi.spyOn(window, 'prompt').mockReturnValue('Prueba técnica');
+    open('/seguimiento');
+    await user.selectOptions(await screen.findByLabelText('Etapa de Casa Lumen (ejemplo)'), '__nueva__');
+    await waitFor(() => expect(mock.data.postulaciones.find((p) => p.id === 'p-enviada')?.seguimiento?.etapa).toBe('Prueba técnica'));
+    expect(await screen.findByRole('button', { name: /^Prueba técnica · 1$/ })).toBeVisible();
+    ask.mockRestore();
+    await user.click(screen.getByRole('button', { name: 'Ver el detalle de Casa Lumen (ejemplo)' }));
+    expect(await screen.findByRole('link', { name: /Abrir la oferta original/ })).toBeVisible();
   });
   it('la bandeja sigue en su dirección', async () => {
     open('/tu-turno');
