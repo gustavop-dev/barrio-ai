@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ErrorRetry, ExternalLink, Page, Skeleton, useToast } from '../../../oficina/src/components/ui';
 import { DetalleOferta } from './DetalleOferta';
+import { copyText } from '../../../oficina/src/components/ui/copy';
 import { errorMessage } from '../../../oficina/src/components/ui/ErrorRetry';
 import { empleoApi, type DecisionOferta, type Oferta } from '../api/empleo';
 import { empleoKeys, useEmpleoMutation } from '../api/hooks';
@@ -27,6 +28,8 @@ export function hechasHoy(procesos: Pick<Proceso, 'enviada_el'>[], now: number):
   const hoy = new Date(now).toDateString();
   return procesos.filter((p) => p.enviada_el && new Date(p.enviada_el).toDateString() === hoy).length;
 }
+/** El enlace por el que se aplica: el del sitio de la empresa si lo hay, si no el de LinkedIn. */
+export const enlaceDe = (o: Pick<Oferta, 'enlace' | 'enlace_postulacion'>) => o.enlace_postulacion || o.enlace;
 const COLUMNAS = ['Empresa y cargo', 'Ya apliqué', 'Encaje', 'Dónde se aplica', 'Salario', 'Vista', ''];
 export function PorAplicar() {
   const now = useNow();
@@ -36,6 +39,19 @@ export function PorAplicar() {
   const decidir = useEmpleoMutation(({ id, decision }: { id: string; decision: DecisionOferta }) => empleoApi.decidirOferta(id, decision));
   const filas = porAplicar(ofertas.data ?? []);
   const [abierta, setAbierta] = useState<Oferta | null>(null);
+  // Las filas elegidas para copiar sus enlaces de una vez (uno por línea). Solo cuentan las que siguen en la hoja.
+  const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
+  const elegidas = filas.filter((o) => seleccion.has(o.id));
+  const alternar = (id: string) =>
+    setSeleccion((antes) => {
+      const next = new Set(antes);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const copiar = async (ofertas: Oferta[]) => {
+    const ok = await copyText(ofertas.map(enlaceDe).join('\n'));
+    toast.show(ok ? (ofertas.length === 1 ? 'Enlace copiado' : `${ofertas.length} enlaces copiados`) : 'No se pudo copiar', ok ? undefined : { tone: 'error' });
+  };
   const hoy = hechasHoy(procesos.data ?? [], now);
   const marcar = (oferta: Oferta, decision: DecisionOferta) =>
     decidir.mutate(
@@ -54,6 +70,16 @@ export function PorAplicar() {
         <p className="t-detalle text-suave">No hay ofertas por aplicar. El equipo busca cada mañana; las que encajen aparecen aquí con su enlace.</p>
       ) : null}
       {filas.length ? (
+        <div className="sg-etapas" role="group" aria-label="Copiar enlaces">
+          <button type="button" className="sg-sort" onClick={() => setSeleccion(elegidas.length === filas.length ? new Set() : new Set(filas.map((o) => o.id)))}>
+            {elegidas.length === filas.length ? 'Quitar selección' : 'Seleccionar todas'}
+          </button>
+          <button type="button" className="sg-sort" disabled={!elegidas.length} onClick={() => void copiar(elegidas)}>
+            {elegidas.length ? `Copiar ${elegidas.length} ${elegidas.length === 1 ? 'enlace' : 'enlaces'}` : 'Selecciona filas para copiar sus enlaces'}
+          </button>
+        </div>
+      ) : null}
+      {filas.length ? (
         <div className="sg-wrap" role="region" aria-label="Hoja de ofertas por aplicar" tabIndex={0}>
           <table className="sg">
             <thead>
@@ -70,10 +96,14 @@ export function PorAplicar() {
                 <tr key={o.id} data-encaje={o.elegibilidad}>
                   <th scope="row">
                     <span className="sg-top">
+                      <input type="checkbox" className="pa-pick" checked={seleccion.has(o.id)} aria-label={`Seleccionar ${o.empresa}`} onChange={() => alternar(o.id)} />
                       <span className="sg-company">{o.empresa || 'Sin empresa'}</span>
-                      <ExternalLink href={o.enlace_postulacion || o.enlace} className="sg-link">
+                      <ExternalLink href={enlaceDe(o)} className="sg-link">
                         Abrir oferta
                       </ExternalLink>
+                      <button type="button" className="sg-sort" aria-label={`Copiar el enlace de ${o.empresa}`} onClick={() => void copiar([o])}>
+                        Copiar enlace
+                      </button>
                       <button type="button" className="sg-sort" aria-label={`Ver el detalle de ${o.empresa}`} onClick={() => setAbierta(o)}>
                         Detalle
                       </button>
@@ -107,7 +137,7 @@ export function PorAplicar() {
         </div>
       ) : null}
       {abierta ? (
-        <DetalleOferta empresa={abierta.empresa} cargo={abierta.titulo} lugar={abierta.lugar} salario={abierta.salario} descripcion={abierta.descripcion} enlace={abierta.enlace_postulacion || abierta.enlace} onClose={() => setAbierta(null)} />
+        <DetalleOferta empresa={abierta.empresa} cargo={abierta.titulo} lugar={abierta.lugar} salario={abierta.salario} descripcion={abierta.descripcion} enlace={enlaceDe(abierta)} onClose={() => setAbierta(null)} />
       ) : null}
     </Page>
   );
