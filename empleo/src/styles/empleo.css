@@ -551,3 +551,28 @@
 .shell.empleo .turno-body {
   white-space: pre-line;
 }
+/* Por aplicar: la casilla «Ya apliqué» de cada fila. */
+.pa-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.pa-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-0ff1ce);
+}
+/* Seguimiento: las etapas de arriba y el texto guardado de una oferta. */
+.sg-etapas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+.sg-detalle {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+}

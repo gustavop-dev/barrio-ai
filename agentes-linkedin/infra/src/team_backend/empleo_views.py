@@ -28,7 +28,8 @@ def resume_payload(r):
             'en_linkedin':r.uploaded_to_linkedin,'creado_en':r.created_at,'archivo':f'/api/v1/empleo/curriculums/{r.pk}/archivo'}
 
 
-TRACKING=('salario_conversado','proximo_paso','notas')
+# `etapa`: a stage the member names himself (a technical test, a second round), shown in place of the built-in one.
+TRACKING=('salario_conversado','proximo_paso','notas','etapa')
 # Once an application is out, the member moves it along themselves: the team only knows what LinkedIn tells it.
 OUT=('enviada','respondieron','entrevista','oferta','rechazada')
 
@@ -150,6 +151,7 @@ class TrackingInput(serializers.Serializer):
     salario_conversado=serializers.CharField(max_length=100,required=False,allow_blank=True)
     proximo_paso=serializers.CharField(max_length=200,required=False,allow_blank=True)
     notas=serializers.CharField(max_length=4000,required=False,allow_blank=True)
+    etapa=serializers.CharField(max_length=60,required=False,allow_blank=True)
     estado=serializers.ChoiceField(choices=OUT,required=False)
 
 class ApplicationTracking(EmploymentView):

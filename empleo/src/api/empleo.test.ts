@@ -99,6 +99,7 @@ describe('contrato de empleo', () => {
       enlace_postulacion: 'https://jobs.example.com/1',
       visto_el: '2026-12-15T07:00:00Z',
       estado: 'nueva',
+      descripcion: o.descripcion,
     });
     const cv = {
       id: 'r1',

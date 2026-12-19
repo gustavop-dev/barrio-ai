@@ -19,6 +19,10 @@ export interface Proceso {
   enlace: string;
   lugar: string;
   etapa: Etapa;
+  /** Una etapa que el miembro nombró él mismo («Prueba técnica»); vacía si usa las de siempre. */
+  etapa_propia: string;
+  /** Lo que decía la oferta, guardado para repasarlo antes de una entrevista. */
+  descripcion: string;
   salario_publicado: string;
   salario_conversado: string;
   proximo_paso: string;
@@ -29,7 +33,12 @@ export interface Proceso {
   proxima: string | null;
 }
 export type Nota = 'salario_conversado' | 'proximo_paso' | 'notas';
-export type Cambio = Partial<Record<Nota, string>> & { estado?: Etapa };
+export type Cambio = Partial<Record<Nota | 'etapa', string>> & { estado?: Etapa };
+/** El nombre de la etapa en que está un proceso: la que el miembro creó, o la de siempre. */
+export const etapaDe = (p: Pick<Proceso, 'etapa' | 'etapa_propia'>) => p.etapa_propia || ETAPA_LABEL[p.etapa];
+/** Las etapas que el miembro ha creado, en orden alfabético. */
+export const etapasPropias = (procesos: Pick<Proceso, 'etapa_propia'>[]) =>
+  [...new Set(procesos.map((p) => p.etapa_propia).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 const esEtapa = (estado: EstadoPostulacion): estado is Etapa => (ETAPAS as readonly string[]).includes(estado);
 export function proceso(p: PostulacionWire, entrevistas: EntrevistaWire[], now: number): Proceso | null {
   if (!esEtapa(p.estado)) return null;
@@ -42,6 +51,8 @@ export function proceso(p: PostulacionWire, entrevistas: EntrevistaWire[], now: 
     enlace: p.oferta.enlace,
     lugar: p.oferta.ubicacion ?? '',
     etapa: p.estado,
+    etapa_propia: p.seguimiento?.etapa ?? '',
+    descripcion: p.oferta.descripcion ?? '',
     salario_publicado: p.oferta.salario ?? '',
     salario_conversado: p.seguimiento?.salario_conversado ?? '',
     proximo_paso: p.seguimiento?.proximo_paso ?? '',

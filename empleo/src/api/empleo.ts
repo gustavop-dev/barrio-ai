@@ -75,7 +75,7 @@ export interface PostulacionWire {
   intento_envio_en: string | null;
   envio: Record<string, unknown>;
   /** Lo que el miembro anota en la hoja de seguimiento de 02; un servidor anterior no lo envía. */
-  seguimiento?: { salario_conversado: string; proximo_paso: string; notas: string };
+  seguimiento?: { salario_conversado: string; proximo_paso: string; notas: string; etapa?: string };
   pide_verificacion?: boolean;
   verificacion?: Verificacion | null;
 }
@@ -134,6 +134,8 @@ export interface Oferta {
   enlace_postulacion: string;
   visto_el: string | null;
   estado: string;
+  /** El texto de la oferta, para leerlo sin salir de 02. */
+  descripcion: string;
 }
 export interface Curriculum {
   id: string;
@@ -197,6 +199,7 @@ export const oferta = (o: OfertaWire): Oferta => ({
   enlace_postulacion: o.enlace_postulacion ?? '',
   visto_el: o.vista_por_primera_vez ?? null,
   estado: o.estado,
+  descripcion: o.descripcion ?? '',
 });
 export const curriculum = (c: CurriculumWire): Curriculum => ({
   id: c.id,
