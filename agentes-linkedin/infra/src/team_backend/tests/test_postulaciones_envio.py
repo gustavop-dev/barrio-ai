@@ -314,3 +314,35 @@ class AutoPrepareTests(EmploymentBase):
         Resume.objects.update(uploaded_to_linkedin=False)
         self.assertEqual(postulaciones.prepare_fit(self.account,self.offers),0)
         self.assertFalse(JobApplication.objects.exists())
+
+
+class ReviewShapeTests(SimpleTestCase):
+    """The real review page (observed 2026-12-19), in synthetic form: one block of two <p> per answer."""
+    def tree(self,*blocks,resume='cv-ejemplo.pdf'):
+        from team_backend.formularios_empleo import Tree
+        html=('<section><h3>Revisa tu solicitud</h3><div><h4>Contact info</h4><div><div><p><span>Ada Ejemplo</span></p></div></div>'
+              +''.join(f'<div><p>{label}</p><p>{value}</p></div>' for label,value in blocks)
+              +f'</div><div><h4>Resume</h4><p>Selecciona o carga un currículum</p><div><p>PDF</p><div><p><span>{resume}</span></p></div></div></div>'
+              '<div role="checkbox" aria-checked="false"><div><input type="checkbox" id="f"><label for="f"></label></div><p>Sigue a Empresa Ejemplo</p></div></section>')
+        tree=Tree();tree.feed(html);return tree
+    def bank(self,**changes):
+        rows={'first':{'text':'First name*','answer':'Ada','kind':'text','source':'empleo.formulario.a'},
+              'phone':{'text':'Mobile phone number*','answer':'5550199','kind':'text','source':'empleo.telefono'},
+              'code':{'text':'Código del país*','answer':'País 2 (+2)','kind':'select','source':'empleo.telefono'},
+              'letter':{'text':'Cover letter','answer':'','kind':'text','source':'regla:opcional_en_blanco'},
+              'cv':{'text':'Resume*','answer':'cv-ejemplo.pdf','kind':'radio','source':'curriculum:1'},
+              'file':{'text':'Resume*','answer':'','kind':'file','source':'regla:curriculum_guardado'},
+              'follow':{'text':'Sigue a Empresa Ejemplo','answer':'false','kind':'checkbox','source':'regla:no_seguir_empresa'}}
+        for key,value in changes.items():rows[key]=dict(rows[key],answer=value)
+        return rows
+    PAIRS=(('First name','Ada'),('Mobile phone number','5550199'))
+    def test_the_review_shows_our_answers_and_nothing_else(self):
+        self.assertTrue(postulaciones._review_shown(self.tree(*self.PAIRS),self.bank()))
+        self.assertTrue(postulaciones._review_shown(self.tree(*self.PAIRS,('Cover letter','')),self.bank()))
+    def test_a_value_that_is_not_ours_an_extra_answer_or_a_missing_one_does_not_pass(self):
+        self.assertFalse(postulaciones._review_shown(self.tree(('First name','Otra'),self.PAIRS[1]),self.bank()))
+        self.assertFalse(postulaciones._review_shown(self.tree(*self.PAIRS,('Expected salary','1')),self.bank()))
+        self.assertFalse(postulaciones._review_shown(self.tree(self.PAIRS[0]),self.bank()))
+        self.assertFalse(postulaciones._review_shown(self.tree(*self.PAIRS,('Cover letter','Texto viejo')),self.bank()))
+        self.assertFalse(postulaciones._review_shown(self.tree(*self.PAIRS,resume='cv-otro.pdf'),self.bank()))
+        self.assertFalse(postulaciones._review_shown(self.tree(),self.bank()))
