@@ -273,9 +273,9 @@ class RunTests(TestCase):
             JobSearch.objects.create(account=self.account, keywords=words)
         with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=2'}):
             self.assertEqual(ofertas.run(self.account)['estado'], 'tope')
-            # The next day: the two that ran did so 40 hours ago, and the day's count starts again.
-            JobSearch.objects.exclude(last_run_at=None).update(last_run_at=timezone.now() - timedelta(hours=40))
-            AuditEvent.objects.filter(action='jobs.read').delete()
+        # Later, with room for two more: the two that ran did so 40 hours ago.
+        JobSearch.objects.exclude(last_run_at=None).update(last_run_at=timezone.now() - timedelta(hours=40))
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=4'}):
             ofertas.run(self.account)
         calls = self.fake.state['job_search_calls']
         self.assertEqual([c['keywords'] for c in calls], ['backend engineer', 'second', 'third', 'backend engineer'])
