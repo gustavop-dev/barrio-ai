@@ -43,6 +43,12 @@ class ScreenTests(SimpleTestCase):
         with patch.dict(os.environ, {'OFERTAS_VETADAS': ''}):
             self.assertFalse(ofertas.vetoed('Empresa inventada', 'https://sitio.example/r/1'))
 
+    def test_remote_us_as_the_place_a_w2_contract_and_e_verify_ask_for_a_us_permit(self):
+        for text in ('Location: New York, San Francisco, Remote (US). ' + PLAIN, 'Pay Rate: $105/hr on W2, all-inclusive. ' + PLAIN,
+                     'We participate in E-Verify. ' + PLAIN):
+            self.assertEqual(ofertas.screen('Engineer', text, workplace='remote')[0], 'no_apta', text[:40])
+        self.assertEqual(ofertas.screen('Engineer', 'Tell us why you want to join us. ' + PLAIN, workplace='remote')[0], 'dudosa')
+
     def test_work_authorization_is_unfit(self):
         eligibility, reasons, _ = ofertas.screen('Engineer', US_ONLY, 'United States', 'remote')
         self.assertEqual((eligibility, reasons), ('no_apta', ['permiso_de_trabajo', 'sin_patrocinio']))
@@ -245,6 +251,35 @@ class RunTests(TestCase):
         self.assertEqual(by_id['103'].rule, ofertas.RULE)
         self.search.refresh_from_db()
         self.assertEqual(self.search.last_found, 3)
+
+    def test_the_fixed_rule_keeps_only_remote_offers_that_can_be_hired_from_latin_america(self):
+        seed = self.fake.seed_job
+        seed('501', 'Engineer', location='New York, NY', description=PLAIN, search='backend engineer')
+        seed('502', 'Engineer', location='Colombia (En remoto)', description=PLAIN, search='backend engineer')
+        seed('503', 'Engineer', location='Estados Unidos (En remoto)', description=ANYWHERE, search='backend engineer')
+        seed('504', 'Engineer', location='Estados Unidos (En remoto)', description=BOTH, search='backend engineer')
+        seed('505', 'Engineer', location='Colombia', description=ANYWHERE, workplace='', search='backend engineer')
+        with patch.dict(os.environ, {'OFERTAS_LATAM_FIJO': 'true'}):
+            ofertas.run(self.account)
+        got = {o.external_id: (o.eligibility, o.reasons[0]) for o in JobOffer.objects.filter(external_id__startswith='50')}
+        self.assertEqual(got['501'][0], 'dudosa')  # outside and silent: she reads it
+        self.assertEqual(got['502'][0], 'apta')  # placed in Colombia: the place itself opens the door
+        self.assertEqual(got['503'][0], 'apta')
+        self.assertEqual(got['504'], ('no_apta', 'no_contrata_en_latam'))
+        self.assertEqual(got['505'], ('no_apta', 'no_remota'))
+
+    def test_with_more_searches_than_the_cap_they_take_turns_and_one_that_waited_looks_further_back(self):
+        for words in ('second', 'third'):
+            JobSearch.objects.create(account=self.account, keywords=words)
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=2'}):
+            self.assertEqual(ofertas.run(self.account)['estado'], 'tope')
+        # Later, with room for two more: the two that ran did so 40 hours ago.
+        JobSearch.objects.exclude(last_run_at=None).update(last_run_at=timezone.now() - timedelta(hours=40))
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=4'}):
+            ofertas.run(self.account)
+        calls = self.fake.state['job_search_calls']
+        self.assertEqual([c['keywords'] for c in calls], ['backend engineer', 'second', 'third', 'backend engineer'])
+        self.assertEqual([c['days'] for c in calls], [1, 1, 1, 3])
 
     def test_a_round_rules_out_a_vetoed_site_whatever_the_offer_says(self):
         with patch.dict(os.environ, {'OFERTAS_VETADAS': 'greenhouse.io'}):
