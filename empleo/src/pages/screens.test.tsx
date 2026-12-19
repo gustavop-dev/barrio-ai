@@ -6,7 +6,9 @@ import { setTransport } from '../../../compartido/src/api/client';
 import { webTransport } from '../api/client';
 import { createMockTransport } from '../api/mock';
 import { createQueryClient } from '../api/queryClient';
+import { oferta } from '../api/empleo';
 import { App } from '../App';
+import { porAplicar } from './PorAplicar';
 let mock: ReturnType<typeof createMockTransport>;
 const clients: ReturnType<typeof createQueryClient>[] = [];
 function open(path = '/') {
@@ -29,17 +31,35 @@ afterEach(() => {
   setTransport(webTransport);
 });
 describe('02: la bandeja de la oficina y el tablero de entrevistas', () => {
-  it('abre en la Bandeja de entrada, con solo tres destinos', async () => {
+  it('abre en Por aplicar, con solo tres destinos: una fila por oferta que encaja, con su enlace', async () => {
     open();
-    expect(await screen.findByRole('heading', { name: 'Bandeja de entrada' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Por aplicar' })).toBeVisible();
     for (const nav of screen.getAllByRole('navigation', { name: 'Secciones' }))
       expect(within(nav).getAllByRole('link')).toHaveLength(3);
+    const hoja = await screen.findByRole('region', { name: 'Hoja de ofertas por aplicar' });
+    const filas = within(hoja).getAllByRole('row').slice(1);
+    expect(filas.length).toBeGreaterThan(0);
+    expect(filas.length).toBe(porAplicar(mock.data.ofertas.map(oferta)).length);
+    expect(within(filas[0]!).getByRole('link', { name: /Abrir oferta/ })).toHaveAttribute('href');
+  });
+  it('marcar «Ya apliqué» saca la oferta de la hoja y la deja como proceso enviado', async () => {
+    const user = userEvent.setup();
+    open('/por-aplicar');
+    const hoja = await screen.findByRole('region', { name: 'Hoja de ofertas por aplicar' });
+    const antes = porAplicar(mock.data.ofertas.map(oferta)).length;
+    await user.click(within(hoja).getAllByRole('checkbox')[0]!);
+    await waitFor(() => expect(mock.calls.some((c) => c.path.endsWith('/decision'))).toBe(true));
+    await waitFor(() => expect(porAplicar(mock.data.ofertas.map(oferta)).length).toBe(antes - 1));
+  });
+  it('la bandeja sigue en su dirección', async () => {
+    open('/tu-turno');
+    expect(await screen.findByRole('heading', { name: 'Bandeja de entrada' })).toBeVisible();
     expect(await screen.findByText('¿Has acompañado o liderado a otros diseñadores?')).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Lo que el equipo sabe de ti' })).toBeVisible();
   });
-  it('las direcciones antiguas y las de los avisos llevan a la bandeja', async () => {
+  it('las direcciones antiguas y las de los avisos llevan a Por aplicar', async () => {
     open('/postulaciones/p-lista');
-    expect(await screen.findByRole('heading', { name: 'Bandeja de entrada' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Por aplicar' })).toBeVisible();
   });
   it('responder una pregunta la saca de la bandeja', async () => {
     const user = userEvent.setup();

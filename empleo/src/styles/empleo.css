@@ -551,3 +551,16 @@
 .shell.empleo .turno-body {
   white-space: pre-line;
 }
+/* Por aplicar: la casilla «Ya apliqué» de cada fila. */
+.pa-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.pa-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-0ff1ce);
+}
