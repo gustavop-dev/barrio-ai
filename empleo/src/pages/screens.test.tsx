@@ -8,7 +8,7 @@ import { createMockTransport } from '../api/mock';
 import { createQueryClient } from '../api/queryClient';
 import { oferta } from '../api/empleo';
 import { App } from '../App';
-import { enlaceDe, porAplicar } from './PorAplicar';
+import { porAplicar } from './PorAplicar';
 let mock: ReturnType<typeof createMockTransport>;
 const clients: ReturnType<typeof createQueryClient>[] = [];
 function open(path = '/') {
@@ -31,25 +31,24 @@ afterEach(() => {
   setTransport(webTransport);
 });
 describe('02: la bandeja de la oficina y el tablero de entrevistas', () => {
-  it('abre en Por aplicar, con solo tres destinos: una fila por oferta que encaja, con su enlace', async () => {
+  it('abre en Por aplicar, con solo tres destinos: una tarjeta por oferta que encaja, con su enlace', async () => {
     open();
     expect(await screen.findByRole('heading', { name: 'Por aplicar' })).toBeVisible();
     for (const nav of screen.getAllByRole('navigation', { name: 'Secciones' }))
       expect(within(nav).getAllByRole('link')).toHaveLength(3);
-    const hoja = await screen.findByRole('region', { name: 'Hoja de ofertas por aplicar' });
-    const filas = within(hoja).getAllByRole('row').slice(1);
+    const hoja = await screen.findByRole('list', { name: 'Ofertas por aplicar' });
+    const filas = within(hoja).getAllByRole('listitem');
     expect(filas.length).toBeGreaterThan(0);
     expect(filas.length).toBe(porAplicar(mock.data.ofertas.map(oferta)).length);
-    expect(within(filas[0]!).getByRole('link', { name: /Abrir oferta/ })).toHaveAttribute('href');
+    expect(within(filas[0]!).getByRole('link', { name: /^Abrir la oferta de / })).toHaveAttribute('href');
   });
-  it('marcar «Ya apliqué» saca la oferta de la hoja y la deja como proceso enviado', async () => {
-    const user = userEvent.setup();
+  it('Por aplicar es solo para leer: sin casillas ni botones que cambien una oferta', async () => {
     open('/por-aplicar');
-    const hoja = await screen.findByRole('region', { name: 'Hoja de ofertas por aplicar' });
-    const antes = porAplicar(mock.data.ofertas.map(oferta)).length;
-    await user.click(within(hoja).getAllByRole('checkbox', { name: /^Ya apliqué a / })[0]!);
-    await waitFor(() => expect(mock.calls.some((c) => c.path.endsWith('/decision'))).toBe(true));
-    await waitFor(() => expect(porAplicar(mock.data.ofertas.map(oferta)).length).toBe(antes - 1));
+    const hoja = await screen.findByRole('list', { name: 'Ofertas por aplicar' });
+    expect(within(hoja).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(within(hoja).queryByRole('button', { name: /Descartar|Copiar/ })).toBeNull();
+    expect(within(hoja).getAllByRole('button', { name: /^Ver el detalle de / }).length).toBeGreaterThan(0);
+    expect(mock.calls.some((c) => c.path.endsWith('/decision'))).toBe(false);
   });
   it('Seguimiento deja crear una etapa propia y ver el detalle guardado de la oferta', async () => {
     const user = userEvent.setup();
@@ -61,17 +60,6 @@ describe('02: la bandeja de la oficina y el tablero de entrevistas', () => {
     ask.mockRestore();
     await user.click(screen.getByRole('button', { name: 'Ver el detalle de Casa Lumen (ejemplo)' }));
     expect(await screen.findByRole('link', { name: /Abrir la oferta original/ })).toBeVisible();
-  });
-  it('copia el enlace de una fila, o los de varias seleccionadas, uno por línea', async () => {
-    const user = userEvent.setup();
-    open('/por-aplicar');
-    const hoja = await screen.findByRole('region', { name: 'Hoja de ofertas por aplicar' });
-    const filas = porAplicar(mock.data.ofertas.map(oferta));
-    await user.click(within(hoja).getAllByRole('button', { name: /^Copiar el enlace de / })[0]!);
-    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(enlaceDe(filas[0]!)));
-    await user.click(screen.getByRole('button', { name: 'Seleccionar todas' }));
-    await user.click(screen.getByRole('button', { name: new RegExp(`^Copiar ${filas.length} enlaces?$`) }));
-    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(filas.map(enlaceDe).join('\n')));
   });
   it('la bandeja sigue en su dirección', async () => {
     open('/tu-turno');
