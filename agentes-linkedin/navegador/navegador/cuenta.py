@@ -101,6 +101,7 @@ class Account:
         self.lock = asyncio.Lock()
         self.page = None
         self.application = None
+        self.unclosed = False  # a form the last failed step could not close
         self.connecting = None  # the login from the app in progress on this account (conexion.Login), if any
         self.in_flight = set()
         self.used = clock()  # the last call or query: the page closes after settings.idle_minutes without one
@@ -378,9 +379,14 @@ class Account:
                 if self.store.application_attempt(request.path):raise Refused(422,'Esta oferta ya tuvo un intento de envío; no se repite.')
                 self._budget(('read','applications'))
                 page=await self._open(arrived)
+                self.unclosed=False  # opening loads the offer's page again: whatever was left open is gone
                 self.application=solicitudes.Application(page,request.path,uuid.uuid4().hex)
             else:
                 app=self.application
+                if action=='discard' and not app and not self.unclosed:
+                    # The step that failed already closed the form: the backend's own discard after it finds nothing
+                    # open, and that is the answer (it used to read as a form left open, and held the queue).
+                    return Answer(200,json.dumps({'session':request.body['session'],'discarded':True}),'application/json')
                 if not app or app.path!=request.path or app.session!=request.body['session']:
                     raise Refused(422,'La sesión de solicitud no existe o no corresponde a esta oferta.')
                 self._budget(('write','applications') if action=='submit' else ('read',))
@@ -426,6 +432,7 @@ class Account:
             elif not discarded:
                 # A form left open is ours to mend, not LinkedIn pushing back: it used to stop the whole account (and
                 # with it the office's reads, 2026-12-18). The backend holds further applications; the rest goes on.
+                self.unclosed=True
                 log.warning('cuenta=%s el formulario de solicitud no se pudo descartar; la cuenta sigue',self.name)
             if pressed:raise Refused(504,'El envío pudo haber salido; no se repetirá.') from None
             if isinstance(exc,Refused):raise

@@ -173,7 +173,26 @@ class Application:
                     if await c.is_visible():await c.set_checked(value,timeout=TIMEOUT)
                     else:
                         wrapper=(await c.evaluate_handle("e=>e.closest('[role=radio],[role=checkbox]')")).as_element()
-                        if wrapper is None:raise Changed('El control no es visible ni tiene un envoltorio reconocible.')
+                        if wrapper is None:
+                            # OBSERVED 2026-12-19 (production, review page): the «follow the company» input read a moment
+                            # before had no wrapper, while the page shows it inside a role=checkbox (the column redraws
+                            # and the node read is no longer the one on the page). Look for the live one: by its id, or,
+                            # for a checkbox, the only one of the form.
+                            cid=await c.get_attribute('id')
+                            for _ in range(10):
+                                live=(await self.tab.evaluate_handle(ROOT)).as_element()
+                                wrapper=(await self.tab.evaluate_handle("""([root,id,kind])=>{
+                                    const box=e=>e&&e.isConnected&&e.type===kind?e.closest('[role='+kind+']'):null;
+                                    const all=root?[...root.querySelectorAll('input[type='+kind+']')]:[];
+                                    return box(document.getElementById(id)) || (kind==='checkbox'&&all.length===1?box(all[0]):null)}""",
+                                    [live,cid,kind])).as_element()
+                                if wrapper is not None:break
+                                await self.tab.wait_for_timeout(300)
+                            if wrapper is None:
+                                connected=await c.evaluate('e=>e.isConnected')
+                                raise Changed(f'El control no es visible ni tiene un envoltorio reconocible (en la página: {connected}).')
+                            c=await wrapper.query_selector(f'input[type={kind}]') or c
+                            if await c.is_checked()==value:continue
                         # OBSERVED 2026-12-15: an employer's radio group re-renders on click and the old node is gone, so
                         # the state is read again by id from the live page.
                         # Ids may change with it, so a radio is found again by its group name and visible text, a
