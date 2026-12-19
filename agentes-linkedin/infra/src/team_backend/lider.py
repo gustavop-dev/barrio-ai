@@ -174,7 +174,7 @@ def dm_questions(source='conversacion'):
                       'enumerar varios problemas, servicios o propuestas?')
         en_persona=_noul('¿`primer_mensaje.saludo` y `primer_mensaje.texto`, enviados uno después del otro, suenan a lo que {nombre} le '
                          'escribiría en un chat a alguien de esa industria que acaba de conocer: primero un saludo corto que solo '
-                         'saluda y dice que estaba viendo su perfil (o un post suyo, si `hechos` trae `post_observado`), y después '
+                         'saluda (y dice que estaba viendo su perfil solo si `hechos` trae `perfil_leido` true, o un post suyo solo si trae `post_observado`), y después '
                          'la pregunta, con curiosidad; y no a una plantilla de prospección?',
                          'Un saludo breve y natural, y después un mensaje corto con una pregunta de curiosidad',
                          'El saludo ya pregunta, explica, elogia o vende; o el par suena a plantilla de prospección')

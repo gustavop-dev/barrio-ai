@@ -935,9 +935,20 @@ def _to_review(account,now,numbers=(1,),soft_only=False):
     for row in rows:
         if soft_only and not (row.kind==MESSAGE and soft_draft(row)):continue
         at=_when((row.review or {}).get('error_at'))
-        if (at is None or at<=now-timedelta(minutes=minutes)) and tries(row.contact,row.kind,row.attempt,row.number)<MAX_TRIES:
+        if (at is None or at<=now-timedelta(minutes=minutes)) and tries(row.contact,row.kind,row.attempt,row.number)<MAX_TRIES+_legacy_room(row):
             return (row.contact,row.kind,row.attempt,row.number)
     return None
+
+LEGACY_TRIES=2  # the redraft as a pair and one more review
+
+def _legacy_room(row):
+    """Jobs beyond MAX_TRIES for a soft first message written as a single text before the pair (18/12/2026): the five of
+    production spent their three jobs on reviews the lead's provider refused (HTTP 400, the request was too long), so
+    without this they would stay in review forever, holding the week's places. Its redraft as a pair and one more review;
+    a row that was never a single gets none."""
+    if not (row.kind==MESSAGE and row.number==1 and soft_draft(row)):return 0
+    if len(parts(row.text))!=2:return LEGACY_TRIES
+    return LEGACY_TRIES if AuditEvent.objects.filter(action='buyer.draft_superseded',target=str(row.contact_id)).exists() else 0
 
 def _retire(account,now,kinds=(MESSAGE,NOTE)):
     """Drafts that no longer apply: a first message whose person already got one (RSP-07) or left the step; a note whose

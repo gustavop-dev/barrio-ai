@@ -210,6 +210,32 @@ class SoftFirstMessageTests(SoftBase):
             review = [j for j in self.jev if j['purpose'] == 'lead-review-message']
             self.assertEqual([r['state']['primer_mensaje']['saludo'] for r in review], [GREETING.format(name='Ana')])  # never judged as one
 
+    def spent(self, contact, n=3):
+        """`n` paid jobs already used on her first message (production: three reviews the lead's provider refused)."""
+        import uuid
+        for _ in range(n):
+            Job.objects.create(owner=self.bot, request_hash=uuid.uuid4().hex, agent='operador', task='prepare_buyer_draft',
+                               kind='prepare_buyer_draft', state='complete',
+                               params={'contact': str(contact.pk), 'kind': 'mensaje', 'attempt': self.journey(contact).attempt})
+
+    def test_a_soft_draft_of_before_the_pair_that_spent_its_three_jobs_is_still_written_again_as_two(self):
+        with patch.dict(os.environ, SOFT_ON):
+            ana = self.buyer()
+            old = self.legacy(ana, 'en_revision')
+            self.spent(ana)  # the five of 18/12/2026: three reviews answered HTTP 400
+            self.prepare(self.accepted_at(ana) + DUE)
+            draft = self.last(ana)
+            self.assertEqual((draft.pk, draft.state, draft.text), (old.pk, 'listo', SOFT_TEXT.format(name='Ana')))
+            self.assertLessEqual(mensajes_comprador.tries(ana, 'mensaje', draft.attempt), 5)
+
+    def test_a_pair_that_spent_its_three_jobs_gets_no_more(self):
+        with patch.dict(os.environ, SOFT_ON):
+            ana = self.buyer()
+            row = self.legacy(ana, 'en_revision')
+            BuyerDraft.objects.filter(pk=row.pk).update(text=SOFT_TEXT.format(name='Ana'))
+            self.spent(ana)
+            self.assertIsNone(mensajes_comprador._to_review(self.account, timezone.now(), (1,), soft_only=True))
+
     def test_a_soft_draft_of_before_the_pair_already_in_tu_turno_shows_as_one_message(self):
         with patch.dict(os.environ, SOFT_ON):
             ana = self.buyer()
