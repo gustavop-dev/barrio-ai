@@ -1,13 +1,12 @@
-// Por aplicar: la hoja de lo que el equipo encontró y el miembro postula por su cuenta. Una fila por oferta con su
-// enlace; al marcar «Ya apliqué» la fila pasa a Seguimiento como un proceso enviado. El equipo solo busca y clasifica.
+// Por aplicar: la hoja de lo que el equipo encontró y el miembro postula por su cuenta. Una tarjeta por oferta con su
+// enlace y su detalle, solo para leer: marcarla como aplicada o descartarla se hace por el conector MCP
+// (docs/empleo-mcp.md), sin controles aquí (decisión del miembro, 19/12/2026).
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ErrorRetry, ExternalLink, Page, Skeleton, useToast } from '../../../oficina/src/components/ui';
+import { Button, ButtonLink, ErrorRetry, isHttps, Page, Skeleton } from '../../../oficina/src/components/ui';
 import { DetalleOferta } from './DetalleOferta';
-import { copyText } from '../../../oficina/src/components/ui/copy';
-import { errorMessage } from '../../../oficina/src/components/ui/ErrorRetry';
-import { empleoApi, type DecisionOferta, type Oferta } from '../api/empleo';
-import { empleoKeys, useEmpleoMutation } from '../api/hooks';
+import { empleoApi, type Oferta } from '../api/empleo';
+import { empleoKeys } from '../api/hooks';
 import { getProcesos, type Proceso } from '../api/seguimiento';
 import { canales, elegibilidades, motivo } from '../logic/empleo';
 import { useNow } from '../logic/useNow';
@@ -30,38 +29,13 @@ export function hechasHoy(procesos: Pick<Proceso, 'enviada_el'>[], now: number):
 }
 /** El enlace por el que se aplica: el del sitio de la empresa si lo hay, si no el de LinkedIn. */
 export const enlaceDe = (o: Pick<Oferta, 'enlace' | 'enlace_postulacion'>) => o.enlace_postulacion || o.enlace;
-const COLUMNAS = ['Empresa y cargo', 'Ya apliqué', 'Encaje', 'Dónde se aplica', 'Salario', 'Vista', ''];
 export function PorAplicar() {
   const now = useNow();
-  const toast = useToast();
   const ofertas = useQuery({ queryKey: [...empleoKeys.ofertas, 'por-aplicar'], queryFn: () => empleoApi.ofertas() });
   const procesos = useQuery({ queryKey: [...empleoKeys.all, 'seguimiento'], queryFn: () => getProcesos() });
-  const decidir = useEmpleoMutation(({ id, decision }: { id: string; decision: DecisionOferta }) => empleoApi.decidirOferta(id, decision));
   const filas = porAplicar(ofertas.data ?? []);
   const [abierta, setAbierta] = useState<Oferta | null>(null);
-  // Las filas elegidas para copiar sus enlaces de una vez (uno por línea). Solo cuentan las que siguen en la hoja.
-  const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(new Set());
-  const elegidas = filas.filter((o) => seleccion.has(o.id));
-  const alternar = (id: string) =>
-    setSeleccion((antes) => {
-      const next = new Set(antes);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  const copiar = async (ofertas: Oferta[]) => {
-    const ok = await copyText(ofertas.map(enlaceDe).join('\n'));
-    toast.show(ok ? (ofertas.length === 1 ? 'Enlace copiado' : `${ofertas.length} enlaces copiados`) : 'No se pudo copiar', ok ? undefined : { tone: 'error' });
-  };
   const hoy = hechasHoy(procesos.data ?? [], now);
-  const marcar = (oferta: Oferta, decision: DecisionOferta) =>
-    decidir.mutate(
-      { id: oferta.id, decision },
-      {
-        onSuccess: () => toast.show(decision === 'postulada' ? 'Marcada: ya está en Seguimiento' : 'Descartada'),
-        onError: (error) => toast.show(`No se guardó: ${errorMessage(error)}`, { tone: 'error' }),
-      },
-    );
-  const ocupada = (oferta: Oferta) => decidir.isPending && decidir.variables?.id === oferta.id;
   return (
     <Page title="Por aplicar" subtitle={ofertas.data ? `${filas.length} por aplicar · ${hoy} de ${META_DIARIA} hoy` : undefined} width="full">
       {ofertas.isPending ? <Skeleton variant="row" count={4} label="Cargando ofertas" /> : null}
@@ -70,71 +44,33 @@ export function PorAplicar() {
         <p className="t-detalle text-suave">No hay ofertas por aplicar. El equipo busca cada mañana; las que encajen aparecen aquí con su enlace.</p>
       ) : null}
       {filas.length ? (
-        <div className="sg-etapas" role="group" aria-label="Copiar enlaces">
-          <button type="button" className="sg-sort" onClick={() => setSeleccion(elegidas.length === filas.length ? new Set() : new Set(filas.map((o) => o.id)))}>
-            {elegidas.length === filas.length ? 'Quitar selección' : 'Seleccionar todas'}
-          </button>
-          <button type="button" className="sg-sort" disabled={!elegidas.length} onClick={() => void copiar(elegidas)}>
-            {elegidas.length ? `Copiar ${elegidas.length} ${elegidas.length === 1 ? 'enlace' : 'enlaces'}` : 'Selecciona filas para copiar sus enlaces'}
-          </button>
-        </div>
-      ) : null}
-      {filas.length ? (
-        <div className="sg-wrap" role="region" aria-label="Hoja de ofertas por aplicar" tabIndex={0}>
-          <table className="sg">
-            <thead>
-              <tr>
-                {COLUMNAS.map((label, index) => (
-                  <th key={label || index} scope="col">
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filas.map((o) => (
-                <tr key={o.id} data-encaje={o.elegibilidad}>
-                  <th scope="row">
-                    <span className="sg-top">
-                      <input type="checkbox" className="pa-pick" checked={seleccion.has(o.id)} aria-label={`Seleccionar ${o.empresa}`} onChange={() => alternar(o.id)} />
-                      <span className="sg-company">{o.empresa || 'Sin empresa'}</span>
-                      <ExternalLink href={enlaceDe(o)} className="sg-link">
-                        Abrir oferta
-                      </ExternalLink>
-                      <button type="button" className="sg-sort" aria-label={`Copiar el enlace de ${o.empresa}`} onClick={() => void copiar([o])}>
-                        Copiar enlace
-                      </button>
-                      <button type="button" className="sg-sort" aria-label={`Ver el detalle de ${o.empresa}`} onClick={() => setAbierta(o)}>
-                        Detalle
-                      </button>
-                    </span>
-                    <span className="sg-role" title={[o.titulo, o.lugar].filter(Boolean).join(' · ')}>
-                      {o.titulo}
-                      {o.lugar ? <span className="sg-place"> · {o.lugar}</span> : null}
-                    </span>
-                  </th>
-                  <td className="sg-read">
-                    <label className="pa-check">
-                      <input type="checkbox" checked={false} disabled={ocupada(o)} aria-label={`Ya apliqué a ${o.empresa}`} onChange={() => marcar(o, 'postulada')} />
-                      <span>Ya apliqué</span>
-                    </label>
-                  </td>
-                  <td className="sg-read" title={o.motivos.map(motivo).join(' · ')}>
-                    {elegibilidades[o.elegibilidad]}
-                  </td>
-                  <td className="sg-read">{o.postulacion === 'linkedin' ? 'Solicitud sencilla' : o.plataforma || canales[o.postulacion]}</td>
-                  <td className="sg-read">{o.salario || '—'}</td>
-                  <td className="sg-read">{dia(o.visto_el)}</td>
-                  <td className="sg-read">
-                    <button type="button" className="sg-sort" disabled={ocupada(o)} aria-label={`Descartar ${o.empresa}`} onClick={() => marcar(o, 'descartar')}>
-                      Descartar
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="pa-lista" aria-label="Ofertas por aplicar">
+          {filas.map((o) => (
+            <li key={o.id} className="pa-oferta" data-encaje={o.elegibilidad}>
+              <div className="pa-texto">
+                <p className="pa-empresa">
+                  <span>{o.empresa || 'Sin empresa'}</span>
+                  <span className="pa-fecha">{dia(o.visto_el)}</span>
+                </p>
+                <p className="pa-cargo">{[o.titulo, o.lugar].filter(Boolean).join(' · ')}</p>
+                <p className="pa-datos" title={o.motivos.map(motivo).join(' · ')}>
+                  {[elegibilidades[o.elegibilidad], o.postulacion === 'linkedin' ? 'Solicitud sencilla' : o.plataforma || canales[o.postulacion], o.salario].filter(Boolean).join(' · ')}
+                </p>
+              </div>
+              <div className="pa-acciones">
+                {/* El enlace viene de fuera: solo https, como ExternalLink. */}
+                {isHttps(enlaceDe(o)) ? (
+                  <ButtonLink href={enlaceDe(o)} target="_blank" rel="noopener noreferrer" variant="primary" size="small" aria-label={`Abrir la oferta de ${o.empresa}`}>
+                    Abrir oferta
+                  </ButtonLink>
+                ) : null}
+                <Button variant="ghost" size="small" aria-label={`Ver el detalle de ${o.empresa}`} onClick={() => setAbierta(o)}>
+                  Detalle
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
       ) : null}
       {abierta ? (
         <DetalleOferta empresa={abierta.empresa} cargo={abierta.titulo} lugar={abierta.lugar} salario={abierta.salario} descripcion={abierta.descripcion} enlace={enlaceDe(abierta)} onClose={() => setAbierta(null)} />
