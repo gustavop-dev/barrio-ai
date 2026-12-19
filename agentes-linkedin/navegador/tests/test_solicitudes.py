@@ -195,6 +195,7 @@ class LocalApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status,422,body)
         self.assertFalse(self.account.store.stopped());self.assertIsNone(self.account.application)
         self.assertEqual(await self.tab.evaluate('[sent,saved]',isolated_context=False),[0,0])
+        self.assertEqual((await self.call('discard'))[0],422)  # that one is still open: it is not told as closed
     async def test_a_form_that_never_opens_is_a_slow_page_and_does_not_stop_the_account(self):
         self.html=self.html.replace('<div id="start"><button onclick="openForm()">','<div id="start"><button onclick="void 0">')
         with patch('navegador.solicitudes.SLOW',600):status,body=await self.call('open')
@@ -211,6 +212,7 @@ class LocalApplicationTests(unittest.IsolatedAsyncioTestCase):
     async def test_unknown_control_id_and_upload_are_refused(self):
         await self.call('open');self.assertEqual((await self.call('fill',{'not-on-page':'x'}))[0],422)
         self.assertEqual(await self.tab.evaluate('discarded',isolated_context=False),1)
+        status,body=await self.call('discard');self.assertEqual((status,body.get('discarded')),(200,True),body)  # already closed
     async def test_checkpoint_kills_session_and_stops_account(self):
         await self.call('open');await self.tab.goto(self.origin+'/checkpoint/')
         self.assertEqual((await self.call('advance'))[0],409)
