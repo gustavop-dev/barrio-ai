@@ -18,12 +18,14 @@ on:
         description: 'Flujos a correr (nombres o números separados por espacios, p. ej. «05 09-personas»); vacío = todos'
         required: false
         default: ''
-  pull_request:
-  push:
-    branches: [main]
-    paths: ['movil/**', 'compartido/**', 'agentes-linkedin/**', 'api/**', 'scripts/qa/**', '.github/workflows/qa-movil.yml']
-  schedule:
-    - cron: '0 8 * * *'  # 03:00 in Bogotá: the full run on main, every night
+# PAUSED since 2026-12-19 (the owner's decision): the native app is not in use, the team works from the PWAs. Only a
+# manual run starts it. To bring it back, restore these triggers:
+#   pull_request:
+#   push:
+#     branches: [main]
+#     paths: ['movil/**', 'compartido/**', 'agentes-linkedin/**', 'api/**', 'scripts/qa/**', '.github/workflows/qa-movil.yml']
+#   schedule:
+#     - cron: '0 8 * * *'  # 03:00 in Bogotá: the full run on main, every night
 permissions:
   contents: read
 concurrency:
