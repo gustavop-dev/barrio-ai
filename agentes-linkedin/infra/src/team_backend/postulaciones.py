@@ -542,7 +542,27 @@ def _review_shown(tree,bank):
             shown[label]=' '.join(kids[1].text().split())
         if node.tag in ('p','span'):texts.add(' '.join(node.text().split()))
     if not shown:return False
-    rows={plain(r['text']):r for r in bank.values() if r['kind']!='file' and r['source']!='regla:no_seguir_empresa'}
+    import re
+    from .formularios_empleo import GROUP
+    rows={};groups={}
+    for r in bank.values():
+        if r['kind']=='file' or r['source']=='regla:no_seguir_empresa':continue
+        if r['kind']=='checkbox' and GROUP in r['text']:
+            asked,option=r['text'].split(GROUP,1);groups.setdefault(plain(asked),[]).append((option,r['answer']=='true'))
+        else:rows[plain(r['text'])]=r
+    # ASSUMED, not yet observed: a «select all that apply» group is shown as its question and the ticked options. What
+    # is shown must be exactly the ticked options, whatever separates them, and no option left unticked.
+    for asked,options in groups.items():
+        if asked in rows:return False
+        value=shown.pop(asked,None);ticked=[o for o,on in options if on]
+        if value is None:
+            if ticked:return False
+            continue
+        rest=value.casefold()
+        for option in sorted(ticked,key=len,reverse=True):
+            if option.casefold() not in rest:return False
+            rest=rest.replace(option.casefold(),' ',1)
+        if re.sub(r'[\s,;·•|/-]','',rest):return False
     if any(label not in rows or ' '.join(rows[label]['answer'].split())!=value for label,value in shown.items()):return False
     for label,row in rows.items():
         if label in shown:continue

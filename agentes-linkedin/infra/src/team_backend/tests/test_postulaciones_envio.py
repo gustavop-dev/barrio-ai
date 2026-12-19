@@ -346,3 +346,35 @@ class ReviewShapeTests(SimpleTestCase):
         self.assertFalse(postulaciones._review_shown(self.tree(*self.PAIRS,('Cover letter','Texto viejo')),self.bank()))
         self.assertFalse(postulaciones._review_shown(self.tree(*self.PAIRS,resume='cv-otro.pdf'),self.bank()))
         self.assertFalse(postulaciones._review_shown(self.tree(),self.bank()))
+
+
+class ServerMarkupTests(SimpleTestCase):
+    """The markup the server's browser receives (observed 2026-12-19), in synthetic form: no role wrappers, empty labels."""
+    HTML=('<div><div componentkey="easyApplyFieldFocus_1"><p>Which tools have you used? Select all that apply.*</p><fieldset><div>'
+          '<div><div><input id="a" type="checkbox"><label for="a"></label></div><p>Tool one</p></div>'
+          '<div><div><input id="b" type="checkbox" checked><label for="b"></label></div><p>Tool two</p></div></div></fieldset></div>'
+          '<div componentkey="easyApplyFieldFocus_2"><p>Do you agree with the example?*</p><fieldset role="radiogroup"><div>'
+          '<div><div><input id="y" aria-label="Do you agree with the example?" type="radio" name="g"><label for="y"></label></div><div><p>Yes</p></div></div>'
+          '<div><div><input id="n" aria-label="Do you agree with the example?" type="radio" name="g"><label for="n"></label></div><div><p>No</p></div></div>'
+          '</div></fieldset></div></div>')
+    def test_a_group_of_checkboxes_and_a_yes_no_question_are_read_by_their_visible_options(self):
+        from team_backend.formularios_empleo import read_form,GROUP
+        from team_backend import respuestas_empleo as answers
+        first,second,radio=read_form(self.HTML).questions
+        self.assertEqual((first.text,second.text),(f'Which tools have you used? Select all that apply.*{GROUP}Tool one',
+                                                   f'Which tools have you used? Select all that apply.*{GROUP}Tool two'))
+        self.assertEqual((first.prefilled,second.prefilled,first.required),(False,True,True))
+        self.assertNotEqual(answers.question_key(first),answers.question_key(second))
+        self.assertEqual((radio.text,radio.options),('Do you agree with the example?*',['Yes','No']))
+    def test_the_review_of_a_group_must_show_exactly_the_ticked_options(self):
+        from team_backend.formularios_empleo import Tree,GROUP
+        asked='Which tools have you used? Select all that apply.*'
+        bank={'n':{'text':'First name*','answer':'Ada','kind':'text','source':'empleo.formulario.a'},
+              'a':{'text':f'{asked}{GROUP}Tool one','answer':'true','kind':'checkbox','source':'criterio:perfil'},
+              'b':{'text':f'{asked}{GROUP}Tool two','answer':'true','kind':'checkbox','source':'criterio:perfil'},
+              'c':{'text':f'{asked}{GROUP}Tool three','answer':'false','kind':'checkbox','source':'criterio:perfil'}}
+        def shown(value):
+            tree=Tree();tree.feed(f'<div><div><p>First name</p><p>Ada</p></div><div><p>{asked[:-1]}</p><p>{value}</p></div></div>');return tree
+        self.assertTrue(postulaciones._review_shown(shown('Tool one, Tool two'),bank))
+        self.assertFalse(postulaciones._review_shown(shown('Tool one'),bank))
+        self.assertFalse(postulaciones._review_shown(shown('Tool one, Tool two, Tool three'),bank))

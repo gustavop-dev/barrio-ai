@@ -4,6 +4,7 @@ from dataclasses import asdict, dataclass, field
 from html.parser import HTMLParser
 
 KINDS=('text','number','select','radio','checkbox','file')
+GROUP=' ▸ '  # «question ▸ option»: the text of one checkbox of a multiple-choice group
 VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
 
 @dataclass
@@ -90,10 +91,25 @@ def read_form(html,screenshot=''):
     if len(dialogs)>1:raise ValueError('Hay más de un diálogo; guarda solo el de la solicitud.')
     root=dialogs[0] if dialogs else tree.root;nodes=list(root.walk())
     by_id={n.attrs['id']:n for n in nodes if n.attrs.get('id')}
+    def alone(n):
+        """The text of the nearest block that holds this control and no other: an option's visible name."""
+        node=n.parent
+        while node is not None and node is not root:
+            if (node.tag=='fieldset' or node.attrs.get('role') in ('radiogroup','group') or node.attrs.get('data-testid')=='lazy-column'
+                    or node.attrs.get('componentkey','').startswith('easyApplyFieldFocus')):return ''
+            if sum(1 for c in node.walk() if c.tag in ('input','select','textarea'))>1:return ''
+            if node.text():return node.text() if len(node.text())<=200 else ''
+            node=node.parent
+        return ''
     def label(n):
         ids=n.attrs.get('aria-labelledby','').split()
         if ids:return ' '.join(by_id[i].text() for i in ids if i in by_id)
-        if n.attrs.get('aria-label'):return n.attrs['aria-label'].strip()
+        choice=n.attrs.get('type') in ('radio','checkbox');own=n.attrs.get('aria-label','').strip()
+        # OBSERVED 2026-12-19, the markup the server's browser receives: no role=radio/checkbox wrapper; each radio's
+        # aria-label repeats the QUESTION, its <label> is empty and the option («Yes», «No») is the text beside it.
+        if choice and own and alone(n) and any(c is not n and c.tag=='input' and c.attrs.get('type')==n.attrs['type'] and
+                c.attrs.get('name')==n.attrs.get('name') and c.attrs.get('aria-label','').strip()==own for c in nodes):return alone(n)
+        if own:return own
         attached=[x.text() for x in nodes if x.tag=='label' and x.attrs.get('for') and x.attrs['for']==n.attrs.get('id')]
         if ' '.join(attached).strip():return ' '.join(attached)
         parent=n.ancestor(lambda p:p.tag=='label')
@@ -104,6 +120,8 @@ def read_form(html,screenshot=''):
         # («Yes», «No»): the visible text wins, the aria-label names only wrappers without text (a résumé's file name).
         named=n.ancestor(lambda p:p.attrs.get('role') in ('radio','checkbox') or p.attrs.get('aria-label')) if n.attrs.get('type') in ('radio','checkbox') else None
         if named:return named.text() or named.attrs.get('aria-label','').strip()
+        # Same markup: a checkbox of a «select all that apply» group is named by the paragraph beside it.
+        if choice and alone(n):return alone(n)
         # Observed 2026-12-15: the city typeahead has no <label>; its question is the first paragraph of its field box.
         box=n.ancestor(lambda p:p.attrs.get('componentkey','').startswith('easyApplyFieldFocus'))
         named=next((c.text() for c in box.walk() if c.tag in ('p','legend','label') and c.text()),'') if box else ''
@@ -144,7 +162,16 @@ def read_form(html,screenshot=''):
             opts=[c for c in n.walk() if c.tag=='option' and 'disabled' not in c.attrs and c.attrs.get('value',c.text())!='']
             options=[c.text() for c in opts]
             prefilled=next((c.text() for c in opts if 'selected' in c.attrs),None)
-        elif kind=='checkbox':prefilled='checked' in n.attrs
+        elif kind=='checkbox':
+            prefilled='checked' in n.attrs
+            # A «select all that apply» group: every box carries the question it belongs to, so two groups offering the
+            # same option stay distinct and whoever answers knows what is being asked.
+            group=n.ancestor(lambda p:p.tag=='fieldset' or p.attrs.get('role')=='group')
+            box=group.ancestor(lambda p:p.attrs.get('componentkey','').startswith('easyApplyFieldFocus')) if group else None
+            inside=set(map(id,group.walk())) if group else set()
+            asked=(next((c.text() for c in group.walk() if c.tag=='legend' and c.text()),'') or
+                   next((c.text() for c in box.walk() if c.tag=='p' and c.text() and id(c) not in inside),'') if box else '') if group else ''
+            if asked and text and asked!=text and len([c for c in group.walk() if c.attrs.get('type')=='checkbox'])>1:text=f'{asked}{GROUP}{text}'
         elif kind=='file':prefilled=None
         if not text:raise ValueError('Control sin etiqueta; requiere revisión del formulario.')
         questions.append(Question(qid,text,kind,options,required(n,text),prefilled,n.attrs.get('type','')))
