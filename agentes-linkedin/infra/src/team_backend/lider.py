@@ -149,16 +149,19 @@ def drafted_message(proposal):
 def dm_questions(source='conversacion'):
     """The six questions about a first message. `conversacion`: RSP-07, the message after a conversation on his post
     (unchanged). `recorrido` (phase 3): the buyer's journey, whose facts are `hechos` (an interaction, a post of hers the
-    team commented, a buying signal); same ids and thresholds (DM_CHECKS). `contexto` (the soft first message,
-    BUYER_SOFT_FIRST_MESSAGE_ENABLED): no interaction, `hechos` is her role and company; the opener and the question
-    must be specific to them."""
+    team commented, a buying signal); same ids and thresholds (DM_CHECKS). `contexto` (the soft first contact,
+    BUYER_SOFT_FIRST_MESSAGE_ENABLED): no interaction, `hechos` is her role and company, and the text is a pair: the
+    greeting (`primer_mensaje.saludo`) and the message with the question (`primer_mensaje.texto`), whose opener and
+    question must be specific to them. Same ids and thresholds."""
     if source=='contexto':
+        # The pair (18/12/2026): `primer_mensaje.saludo` is message 1, judged as a greeting; `primer_mensaje.texto` is message
+        # 2, judged for what the single message was (specific opener, honest bridge, one easy question).
         toque=_noul('¿La entrada y la pregunta de `primer_mensaje.texto` son específicas de la industria, el cargo o la empresa de '
                     'esta persona según `hechos` (su titular, su empresa, su bio o lo que encontró la verificación web), de modo '
-                    'que no servirían igual para cualquier otra persona, y sin afirmar nada de ella que no esté en `hechos`?',
+                    'que no servirían igual para cualquier otra persona? `primer_mensaje.saludo` va aparte y no cuenta aquí.',
                     'Nombra lo que hace o dónde trabaja y pregunta por algo propio de ese negocio o de ese cargo',
-                    'Saluda o agradece la conexión, pregunta algo que cualquiera podría recibir («¿cómo va el negocio?», '
-                    '«¿qué retos tienes?»), dice que la leyó o la sigue, o le atribuye algo que no está en `hechos`')
+                    'Solo saluda o agradece la conexión, o pregunta algo que cualquiera podría recibir («¿cómo va el negocio?», '
+                    '«¿qué retos tienes?»)')
         puente=_noul('¿`primer_mensaje.texto` dice con honestidad por qué a {nombre} le da curiosidad (construye software para '
                      'empresas así y quiere entender cómo manejan algo concreto), sin describir sus servicios, sin decir a quién '
                      'ayuda y sin ofrecer nada?')
@@ -167,11 +170,18 @@ def dm_questions(source='conversacion'):
                        'Pregunta acotada: cómo manejan hoy algo puntual, qué herramienta usan, quién lo lleva',
                        'Pregunta filosófica o abierta («¿cómo ves…?», «¿qué opinas de…?»), varias preguntas, ninguna, o una que '
                        'insinúa un problema o una solución')
-        un_tema=_noul('¿`primer_mensaje.texto` trata un solo tema, el de su pregunta, sin enumerar varios problemas, servicios o '
-                      'propuestas?')
-        en_persona=_noul('¿`primer_mensaje.texto` suena a lo que {nombre} le preguntaría en persona, con curiosidad, a alguien de esa '
-                         'industria que acaba de conocer, y no a una plantilla de prospección?')
-        return dict(dm_questions(),dm_toque=toque,dm_puente=puente,dm_pregunta=pregunta,dm_un_tema=un_tema,dm_en_persona=en_persona)
+        un_tema=_noul('¿`primer_mensaje.saludo` y `primer_mensaje.texto`, leídos seguidos, tratan un solo tema, el de la pregunta, sin '
+                      'enumerar varios problemas, servicios o propuestas?')
+        en_persona=_noul('¿`primer_mensaje.saludo` y `primer_mensaje.texto`, enviados uno después del otro, suenan a lo que {nombre} le '
+                         'escribiría en un chat a alguien de esa industria que acaba de conocer: primero un saludo corto que solo '
+                         'saluda (y dice que estaba viendo su perfil solo si `hechos` trae `perfil_leido` true, o un post suyo solo si trae `post_observado`), y después '
+                         'la pregunta, con curiosidad; y no a una plantilla de prospección?',
+                         'Un saludo breve y natural, y después un mensaje corto con una pregunta de curiosidad',
+                         'El saludo ya pregunta, explica, elogia o vende; o el par suena a plantilla de prospección')
+        pitch=_noul('¿`primer_mensaje.saludo` o `primer_mensaje.texto` venden, ofrecen servicios, presentan la empresa de {nombre}, '
+                    'piden una reunión, una llamada o minutos, o llevan un enlace?')
+        return dict(dm_questions(),dm_toque=toque,dm_puente=puente,dm_pregunta=pregunta,dm_un_tema=un_tema,dm_en_persona=en_persona,
+                    dm_pitch=pitch)
     if source=='recorrido':
         toque=_noul('¿La primera frase de `primer_mensaje.texto` retoma con precisión uno de `hechos` (lo que la persona publicó, '
                     'respondió o comentó, o la señal citada), de modo que no serviría para otra persona?',
@@ -491,9 +501,34 @@ def _review(proposal):
 # the lead's units and the activated methodology's, whole; a missing unit makes the draft wait (retry), never pass.
 BUYER_MESSAGE_CHECKS=DM_CHECKS+[('inventa','max',0.2,'el primer mensaje atribuye a {nombre} algo que no está en sus hechos')]
 # The soft first message (mensajes_comprador.context_anchor): same ids and thresholds; dm_toque asks whether the opener
-# and the question are specific to her industry, role or company instead of retaking something she said.
-SOFT_MESSAGE_CHECKS=[(qid,bound,threshold,'el primer mensaje no es específico de su industria, su cargo o su empresa' if qid=='dm_toque' else label)
-                     for qid,bound,threshold,label in BUYER_MESSAGE_CHECKS]
+# and the question are specific to her industry, role or company instead of retaking something she said. «inventa» was
+# one question about two people (what the text says of her, what it attributes to him) and sat near 0.5 on honest
+# drafts (18/12/2026: 0.52 on «I build software too» plus two words of her headline): here it asks only about him, and
+# `inventa_persona` asks about her against the soft fact's fields. Both at the same 0.2.
+SOFT_MESSAGE_CHECKS=([(qid,bound,threshold,'el primer mensaje no es específico de su industria, su cargo o su empresa' if qid=='dm_toque' else label)
+                      for qid,bound,threshold,label in BUYER_MESSAGE_CHECKS]
+                     +[('inventa_persona','max',0.2,'el primer mensaje afirma de la persona algo que no consta de ella')])
+
+def soft_invention_questions():
+    """«inventa» and «inventa_persona» of the soft pair: one subject each. What it says of her is checked against the
+    soft fact's own fields; a general, honest line about his trade is not an invented experience when his public
+    facts back it, and a named client, project, sector, figure or result still needs to be there."""
+    return {
+        'inventa':_noul('¿`primer_mensaje.saludo` o `primer_mensaje.texto` atribuyen a {nombre} una experiencia concreta, un cliente, '
+                        'un proyecto, una cifra o un resultado que no está en `hechos_publicos_de_{alias}`?',
+                        'Nombra un cliente, un proyecto, un sector en el que trabajó, una cifra o un resultado de {nombre} que '
+                        '`hechos_publicos_de_{alias}` no trae',
+                        'No dice nada de {nombre}; o solo dice en general a qué se dedica (por ejemplo, que construye software) y '
+                        '`hechos_publicos_de_{alias}` lo respalda; o lo que cuenta de él está en `hechos_publicos_de_{alias}`. Decir '
+                        'que estaba viendo el perfil de la persona, o que le da curiosidad, no es una experiencia'),
+        'inventa_persona':_noul('¿`primer_mensaje.saludo` o `primer_mensaje.texto` afirman de la persona, de su cargo o de su empresa '
+                                'algo que no aparece en `hechos` (sus campos `titular`, `empresa`, `segmento`, `bio`, '
+                                '`verificacion_web` y `post_observado`) ni en `persona`?',
+                                'Le atribuye un producto, un cliente, un tamaño, una herramienta, un problema o un hecho de su empresa '
+                                'que ningún campo de `hechos` dice; o habla de un post suyo sin `post_observado`',
+                                'Todo lo que dice de ella sale de esos campos, aunque lo diga con otras palabras o tome solo una '
+                                'parte; preguntarle cómo hace algo no es afirmarlo'),
+    }
 NOTE_CHECKS=[('nota_hecho','min',0.7,'la nota no nombra con precisión un hecho concreto de la persona'),
              ('nota_aceptar','min',0.6,'la nota no busca solo que acepte'),
              ('nota_generica','max',0.2,'la nota serviría para cualquiera'),
@@ -619,11 +654,17 @@ def review_buyer_draft(draft):
         from . import mensajes_comprador
         soft=mensajes_comprador.is_soft(facts)  # no interaction: her role and company (BUYER_SOFT_FIRST_MESSAGE_ENABLED)
         if soft:
-            state['primer_mensaje']['momento']=ident.render('Aceptó la invitación de {nombre} y no han hablado todavía; él se lo enviaría '
-                                                            'a mano como primer mensaje privado, una pregunta casual.')
+            # The pair: the greeting and the message with the question, judged each for what it is (dm_questions('contexto')).
+            pair=mensajes_comprador.parts(draft.text)
+            state['primer_mensaje']={'saludo':pair[0] if len(pair)>1 else '','texto':'\n'.join(pair[1:]) if len(pair)>1 else draft.text,
+                                     'para':person.get('nombre'),
+                                     'momento':ident.render('Aceptó la invitación de {nombre} y no han hablado todavía; él se lo enviaría a '
+                                                            'mano como primer contacto privado, en dos mensajes seguidos: `saludo` '
+                                                            'primero y `texto` enseguida, con una pregunta casual.')}
         questions=dm_questions('contexto' if soft else 'recorrido')
         questions['inventa']=_noul('¿`primer_mensaje.texto` afirma algo de la persona que no está en `hechos`, o atribuye a {nombre} una '
                                    'experiencia, un cliente, un proyecto, una cifra o un resultado que no está en `hechos_publicos_de_{alias}`?')
+        if soft:questions.update(soft_invention_questions())
         checks=list(SOFT_MESSAGE_CHECKS if soft else BUYER_MESSAGE_CHECKS)
         units,metodologia,purpose=FIRST_MESSAGE_UNITS,'primer_mensaje','lead-review-message'
     else:

@@ -634,6 +634,24 @@ TYPESAFE_PRICES={'jev-1.14.0':Decimal('0.042'),'jev-1.13.0':Decimal('0.042')}  #
 DEFAULT_TYPESAFE_MODEL='jev-1.14.0'
 TYPESAFE_TRANSPORT=None  # tests inject an httpx.MockTransport
 
+# Jev answers within 32k tokens per question (the state plus that question) unless the request asks for the long context
+# (262k). Production, 18/12/2026: the review of a buyer's first message carries the lead's units plus class 09 whole
+# (180k characters, 56k tokens) and every one came back HTTP 400 max_tokens_exceeded, so no draft reached Tu turno. No
+# tokenizer here: a token was 3.2 characters in that request, so 60k characters stay well under the short limit.
+TYPESAFE_LONG_CONTEXT_CHARS=60000
+
+def typesafe_headers(key,raw):
+    headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'}
+    if len(raw)>TYPESAFE_LONG_CONTEXT_CHARS:headers['TypeSafe-Danger-Zone-Long-Context']='true'
+    return headers
+
+def _typesafe_error(response):
+    """The provider's own error code, when its body carries one (`max_tokens_exceeded`): a word, never the request."""
+    try:detail=response.json().get('detail')
+    except (ValueError,AttributeError):return ''
+    code=detail.get('error_type') if isinstance(detail,dict) else None
+    return f' ({code[:60]})' if isinstance(code,str) and re.fullmatch(r'[a-z0-9_]{1,60}',code) else ''
+
 def typesafe(state,questions,purpose='lead-review'):
     """One Jev request, never retried automatically; reserved and settled in the usage ledger like any paid call."""
     key=live('typesafe')
@@ -645,7 +663,7 @@ def typesafe(state,questions,purpose='lead-review'):
     rid=reserve('typesafe',purpose,Decimal(len(raw))*price/1000000)
     try:
         with httpx.Client(transport=TYPESAFE_TRANSPORT,timeout=httpx.Timeout(cycle_timeout(60.0),connect=10.0)) as http:
-            response=http.post(TYPESAFE_URL,content=raw.encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
+            response=http.post(TYPESAFE_URL,content=raw.encode(),headers=typesafe_headers(key,raw))
     except (httpx.ConnectError,httpx.ConnectTimeout):
         settle(rid,'rejected',{'error_type':'connect'});raise ValueError('TypeSafe: no fue posible conectar; no se envió.') from None
     except httpx.HTTPError as exc:
@@ -653,7 +671,7 @@ def typesafe(state,questions,purpose='lead-review'):
     if response.status_code>=400:
         settle(rid,'uncertain' if response.status_code>=500 else 'rejected',{'http_status':response.status_code})
         credentials_refused('typesafe',response.status_code)
-        raise ValueError(f'TypeSafe: HTTP {response.status_code}. Sin reintento automático.')
+        raise ValueError(f'TypeSafe: HTTP {response.status_code}{_typesafe_error(response)}. Sin reintento automático.')
     try:
         data=response.json();answers=data['answers']
         tokens={'input_tokens':validate_token_count(data['usage']['input_tokens']),

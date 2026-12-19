@@ -700,7 +700,7 @@ def judge_message(text):
     sells=any(k in low for k in ('my team','we help','minutes','a call'))
     return {'dm_toque':0.9 if concrete and not generic else 0.15,'dm_puente':0.85 if concrete else 0.3,
             'dm_pregunta':0.2 if generic else 0.85,'dm_un_tema':0.9,'dm_en_persona':0.3 if generic else 0.85,
-            'dm_pitch':0.9 if sells else 0.05,'inventa':0.05}
+            'dm_pitch':0.9 if sells else 0.05,'inventa':0.05,'inventa_persona':0.05}
 
 
 def judge_sequence(number,text):
@@ -785,7 +785,10 @@ class FirstMessagePathBase(WarmupPathBase):
                 out.update(message=text,faltan=list(extra.get('faltan',[])),referido_nombre=extra.get('referido_nombre',''),
                            citations=list(evaluaciones.COURSE_CASES['respuesta_comprador']['units']))
             else:
-                out.update(message=text,citations=['LI-09-M002-K05','LI-09-M003-K02','LI-09-M003-K03','LI-09-M003-K04','LI-09-M004-K02'])
+                # A soft pair (two messages, a blank line between them): the greeting in its own field, as the drafter answers.
+                greeting,_,body=text.rpartition('\n\n')
+                out.update(message=body,citations=['LI-09-M002-K05','LI-09-M003-K02','LI-09-M003-K03','LI-09-M003-K04','LI-09-M004-K02'])
+                if greeting:out['greeting']=greeting
             return {'text':json.dumps(out),'model':'claude-opus-5-5'}
         return patch('knowledge.providers.claude',side_effect=claude)
 
