@@ -5,7 +5,13 @@ Reads: any Voyager GET, the four pages the client reads (a post, the people sear
 reads of the search filters and one server-driven UI screen, the analytics export dialog, with its body checked whole
 (only two dates). Writes: only the five the connector makes, each with its payload checked, because the same route or
 sduiid also undoes, withdraws, ignores or unfollows. A write sent as a read, or anything else, is refused.
-Application requests are service-local DOM steps on one job path: five operations, submit marked as a write."""
+Application requests are service-local DOM steps on one job path: five operations, submit marked as a write.
+Message requests (owner's decision of 2026-12-18; until then no private message could leave, INB-08) are service-local
+DOM steps too, on one member's profile path: `message_box` reads what her message box shows and sends nothing, and
+`message_send` writes ONE text into a thread whose state the caller states. The text is checked here whole (length, no
+link, no control characters); the service checks the screen (1st degree, one composer, no InMail wall, the thread as
+expected) and keeps the send off until its own switch says otherwise (navegador/mensajes.py). Nothing here replies to a
+thread the member wrote in, marks, edits, deletes or forwards a message: those are not in the list."""
 import re
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
@@ -33,11 +39,13 @@ def refuse(why):
 
 def check(request):
     """Raise LinkedInError(kind='refused') for anything outside the list."""
-    if request.kind not in ('voyager', 'sdui', 'page', 'application') or not request.path.startswith('/') \
+    if request.kind not in ('voyager', 'sdui', 'page', 'application', 'message') or not request.path.startswith('/') \
             or request.path.startswith('//') or any(c in request.path for c in '\r\n '):
         refuse('petición mal formada')
     if request.kind == 'application':
         return application(request)
+    if request.kind == 'message':
+        return message(request)
     if request.kind == 'page':
         if request.method != 'GET' or request.write or request.body is not None \
                 or not any(p.fullmatch(request.path) for p in PAGES):
@@ -170,3 +178,28 @@ def application(request):
             not isinstance(k,str) or not 0<len(k)<=200 or not isinstance(v,(str,bool)) or
             isinstance(v,str) and len(v)>2000 for k,v in values.items()):
             refuse('valores de solicitud inválidos')
+
+
+def message(request):
+    """Service-local fixed DOM operations on one member's profile page, never a fetch route or a caller-supplied
+    selector/script: the probe (a read; `force: true` alone lets it click «Enviar mensaje» on someone who is not 1st
+    degree) and the send (a write: the text, and the thread state it expects)."""
+    body = request.body
+    if request.method != 'POST' or not isinstance(body, dict) or not request.path.startswith('/in/') \
+            or not request.path.endswith('/') or not rutas.MEMBER.fullmatch(request.path[4:-1]):
+        refuse('mensaje fuera de la lista')
+    action = body.get('action')
+    if action not in ('box', 'send') or request.operation != 'message_' + action:
+        refuse('paso de mensaje fuera de la lista')
+    if action == 'box':
+        shaped = set(body) == {'action'} or set(body) == {'action', 'force'} and body['force'] is True
+    else:
+        shaped = set(body) == {'action', 'text', 'expect', 'count'}
+    if not shaped or request.write != (action == 'send'):
+        refuse('paso de mensaje mal marcado')
+    if action == 'send':
+        why = rutas.message_text(body['text'])
+        if why:
+            refuse(f'texto de mensaje {why}')
+        if not rutas.message_expectation(body['expect'], body['count']):
+            refuse('estado esperado de la conversación inválido')

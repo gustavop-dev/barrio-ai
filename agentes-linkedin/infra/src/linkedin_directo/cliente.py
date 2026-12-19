@@ -1,4 +1,4 @@
-"""The 28 operations Barrio asks of LinkedIn, made directly (ported from spikes/linkedin-directo/directo.py), with the
+"""The 30 operations Barrio asks of LinkedIn, made directly (ported from spikes/linkedin-directo/directo.py), with the
 arguments and answers of the backend's connector (team_backend.connectors_directo.DirectoConnector), plus `analytics`
 (the account's own creator analytics, analitica.py).
 
@@ -465,7 +465,7 @@ class Cliente:
         return Request('POST', rutas.voyager(rutas.ACCEPT.format(iid)), 'voyager',
                        rutas.acceptance(iid, self.secrets[iid]), True, 'accept_invitation')
 
-    # --- inbox (reads only: nothing here sends, marks or edits a message) --------------------------------------------
+    # --- inbox reads (nothing in these two sends, marks or edits a message) ----------------------------------------
     def list_chats(self, limit=20, inbox='CLASSIC_PRIMARY'):
         """The account's own conversations (one call, /me once). Company page inboxes are not read here."""
         if inbox != 'CLASSIC_PRIMARY':
@@ -485,3 +485,32 @@ class Cliente:
                                rutas.MESSAGING, 'list_chat_messages')
         return self._read(lectura.messages, answer, own['fsd'])[:int(limit)]
 
+
+    # --- a first message to a 1st-degree connection (owner's decision of 2026-12-18) -------------------------------
+    # Both are fixed DOM operations of the navegador service on the member's profile page (navegador/mensajes.py),
+    # never a Voyager call. The service keeps the send off until its own switch is on, and refuses unless the screen is
+    # the one it knows. Nothing here answers a thread the member wrote in, marks, edits or deletes a message.
+    def _message(self, user_id, action, **fields):
+        member = str(user_id or '')
+        if member == 'me' or not rutas.MEMBER.fullmatch(member):
+            raise invalid('Identificador de perfil')
+        return self._send(Request('POST', rutas.profile_page(member), 'message', {'action': action, **fields},
+                                  action == 'send', 'message_' + action))
+
+    def message_box(self, user_id, force=False):
+        """What the member's message box shows (one profile load, one click on «Enviar mensaje», nothing typed or
+        sent): her degree, the thread's counts and directions, the composer, the send control, any wall, and a digest
+        of the markup without message contents. `user_id`: her public identifier or profile id. The click only
+        happens when she reads as a 1st-degree connection, unless `force` (elsewhere it may open an InMail composer)."""
+        return self._message(user_id, 'box', **({'force': True} if force else {}))
+
+    def message_send(self, user_id, text, expect='empty', count=0):
+        """ONE message typed and sent in her box (a write). `expect`/`count` say what the thread must show first:
+        'empty' (count 0), or 'last_from_me' with the `count` messages the account already sent and none of hers.
+        The service verifies the message is the thread's last outgoing one; when it cannot, the write is Uncertain."""
+        why = rutas.message_text(text)
+        if why:
+            raise LinkedInError(f'Texto de mensaje {why}; no se envió nada.', kind='invalid')
+        if not rutas.message_expectation(expect, count):
+            raise invalid('Estado esperado de la conversación')
+        return self._message(user_id, 'send', text=text, expect=expect, count=count)

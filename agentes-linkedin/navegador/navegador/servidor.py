@@ -2,6 +2,7 @@
 
 - POST /v1/cuentas/{cuenta}/llamadas  one LinkedIn call; 200 with what LinkedIn answered, or the service's own status
   kind=application dispatches only open/fill/advance/submit/discard in cuenta.py, never arbitrary DOM code or fetch.
+  kind=message dispatches only box (a read) and send (off unless NAVEGADOR_MENSAJES_ENVIO) in cuenta.py, the same way.
 - GET  /v1/cuentas/{cuenta}/consultas  a fresh GraphQL query id the page used itself
 - POST /v1/cuentas/{cuenta}/conexion   start a login from the app (conexion.py; off unless NAVEGADOR_CONEXION=true)
 - GET|DELETE /v1/conexiones/{sesion}   that login's state, or cancel it

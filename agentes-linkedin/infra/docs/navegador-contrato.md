@@ -49,7 +49,7 @@ ejemplo `cuenta-prueba`: minúsculas, números, `-` y `_`). Nunca es una credenc
 | --- | --- |
 | `method` | `GET` o `POST`. |
 | `path` | Ruta en `www.linkedin.com`, con la consulta ya codificada. |
-| `kind` | `voyager` (API JSON), `sdui` (acciones de la interfaz del servidor; responde un flujo de componentes) o `page` (un documento HTML). |
+| `kind` | `voyager` (API JSON), `sdui` (acciones de la interfaz del servidor; responde un flujo de componentes) o `page` (un documento HTML). Dos más no son llamadas: son pasos fijos que el servicio da en la página, `application` (solicitud sencilla) y `message` (el cuadro de mensajes de una persona, abajo). |
 | `body` | JSON del cuerpo, o `null`. |
 | `write` | `true` si la llamada cambia algo en LinkedIn. |
 | `operation` | El método del conector que la pide. Sirve para los topes y la auditoría del servicio. |
@@ -111,6 +111,7 @@ de un episodio y empieza de nuevo cuando la cuenta vuelve a abrirse por su salid
 | 409 | Cuenta detenida por el servicio (LinkedIn frenó antes), o una escritura con un `request_id` que ya salió o está saliendo y cuya respuesta no quedó guardada | Error `stopped`; la cuenta se pausa y el motivo dice qué hacer: revisarla a mano y reanudarla en el servicio (`python -m navegador reanudar <cuenta>`) y en Barrio |
 | 422 | Fuera de la lista permitida; no salió nada | Error `refused` |
 | 422 con `code: budget` | Tope de la cuenta agotado (lecturas o escrituras por hora o por día, o un tipo de escritura por día); no salió nada | Error `budget` con `retry_after`. No pausa la cuenta y no cuenta como límite de LinkedIn: la acción queda aprobada y se reintenta pasado ese tiempo; una lectura espera a la siguiente vuelta |
+| 422 con `code: message_…` | Una operación de mensajes privados que el servicio no hizo (ver «Mensajes privados»): `message_off`, `message_screen`, `message_degree`, `message_wall`, `message_thread`, `message_draft`, `message_repeated`, `message_latched`; no salió nada | Error con ese mismo `kind`. No pausa la cuenta y no se reintenta solo: quien llama decide. El tope diario y el espacio mínimo entre mensajes llegan como `budget` |
 | 423 | Sin sesión: alguien tiene que entrar a mano en ese navegador | Error `login`; la cuenta se pausa y el motivo dice qué hacer: `python -m navegador login <cuenta>` y reanudarla en Barrio |
 | 503 | Navegador no listo (no abrió, no tiene pantalla, o el perfil lo tiene otro navegador) u ocupado (la llamada no pudo salir en los 35 s siguientes a su llegada); no salió nada | Error `not_sent`: como `budget`, se reintenta más tarde (30 min si nadie dice otra cosa) |
 | 503 con `code: conexion` | Alguien está entrando a mano en esa cuenta desde la app (ver «Conectar desde la app»); no salió nada. `retry_after` dice cuánto puede durar como mucho | Error `not_sent`: espera y se reintenta, sin pausar la cuenta ni avisar |
@@ -211,8 +212,48 @@ llamar. Si no pasa, contesta 422 y no envía nada.
   - invitar con nota de hasta 300 caracteres;
   - aceptar una invitación recibida.
 
-  La misma ruta o acción también deshace, retira, ignora o deja de seguir, y nada de eso pasa. Los mensajes
-  directos no existen en esta lista: el conector solo los lee.
+  La misma ruta o acción también deshace, retira, ignora o deja de seguir, y nada de eso pasa.
+- **Mensajes privados** (desde el 18/12/2026, por decisión de Gustavo; hasta entonces no existían en esta lista y el
+  conector solo los leía). No son llamadas a una ruta de LinkedIn: son dos operaciones fijas sobre el perfil de una
+  persona, `POST /in/<persona>/` con `kind: message`:
+  - `message_box`, lectura, cuerpo exacto `{"action": "box"}` o `{"action": "box", "force": true}` (pulsar «Enviar
+    mensaje» aunque la persona no se lea como de primer grado);
+  - `message_send`, escritura, cuerpo exacto `{"action": "send", "text", "expect", "count"}`. El texto se revisa
+    entero aquí: sin espacios al borde, hasta 600 caracteres, hasta 4 saltos de línea, sin caracteres de control,
+    **sin enlaces** (filtro de calidad, no una barrera: una dirección escrita de otro modo pasa) y sin «@» al inicio de
+    una palabra. `expect` y `count` solo pueden ser `empty` con 0, o `last_from_me` con 1 a 3.
+
+  Cualquier otra acción (responder en un hilo donde ella escribió, marcar como leído, editar, borrar, reenviar), otro
+  campo, otra ruta o un mensaje por Voyager no sale. Que la lista lo permita no basta para que se envíe: el servicio
+  además lo tiene apagado y revisa la pantalla.
+
+## Mensajes privados
+
+Construido el 18/12/2026 y **apagado**. Solo existen la pieza del servicio (`navegador/mensajes.py`) y los métodos del
+conector (`message_box`, `message_send` en `DirectoConnector`, `Cliente` y `FakeConnector`); ningún trabajo del backend
+los llama. El detalle, los rechazos y el sondeo a mano están en
+[`agentes-linkedin/navegador/README.md` «Mensajes privados»](../../navegador/README.md#mensajes-privados).
+
+- **Selectores supuestos.** Nadie ha observado el cuadro de mensajes en la cuenta real. Hasta que el sondeo
+  (`python -m navegador mensaje <cuenta> <persona>`) corra allí y se corrijan, el envío no debe encenderse.
+- **Interruptor.** `NAVEGADOR_MENSAJES_ENVIO` (por defecto `false`): apagado, `message_send` recibe `422` con
+  `code: message_off` antes de abrir nada. `message_box` no depende de él.
+- **Topes propios del servicio,** aparte de los del backend: `NAVEGADOR_MENSAJES_DIA` (10), espacio mínimo entre
+  mensajes a personas distintas `NAVEGADOR_MENSAJES_ESPACIO_S` (600 s) y a la misma `NAVEGADOR_MENSAJES_ESPACIO_PAR_S`
+  (45 s), y `NAVEGADOR_SONDEOS_MENSAJE_DIA` (20 aperturas de perfil al día entre sondeos y envíos).
+- **Una vez.** Además del `request_id` (que el backend genera nuevo en cada llamada), el servicio guarda para siempre
+  una ficha por persona y número de mensaje, y otra por persona y texto, desde el momento de pulsar enviar: un segundo
+  intento del mismo mensaje, o del mismo texto, a la misma persona recibe `message_repeated`, haya salido o no se sepa.
+  La persona se guarda por el identificador pedido y por la dirección en la que quedó su perfil.
+- **Seguro.** Dos envíos seguidos sin comprobar tras pulsar enviar traban el envío de mensajes de la cuenta
+  (`message_latched`), no la cuenta, hasta `python -m navegador mensajes <cuenta> --reanudar`.
+- **Espera.** Una operación de mensajes puede tardar hasta 90 s en la página; el backend la espera 110 s
+  (`servicio.MESSAGE_TIMEOUT`), no los 75 s de las demás.
+- **El sondeo queda vivo al desplegar,** esté como esté el interruptor.
+- **Incierto.** Si tras pulsar enviar el texto no aparece como último mensaje de la cuenta en el hilo, `504`: el
+  conector lanza `ConnectorUncertain`. No se reintenta; se concilia leyendo la bandeja.
+- **Parada.** Una pantalla que no se reconoce es `message_screen` y la cuenta sigue. Solo la detiene lo mismo que en
+  cualquier llamada (login, verificación, cookie perdida, 429/999).
 
 ## Ids que devuelve el conector
 

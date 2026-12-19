@@ -925,12 +925,18 @@ class DirectoConnectorTests(SimpleTestCase):
         self.assertFalse(hasattr(FakeConnector,'canary'))
         simulated=methods(FakeConnector)
         self.assertEqual(own,{name:simulated.get(name) for name in own})  # the simulated one also has its seeding helpers
-        self.assertEqual(len(own),28)
+        self.assertEqual(len(own),30)  # 28 until 2026-12-18; plus message_box and message_send (test_mensajes_directo.py)
         self.assertEqual(DirectoConnector.provider,'directo')
 
-    def test_no_way_to_send_a_message(self):
-        for name in dir(DirectoConnector)+dir(Cliente):
-            self.assertNotRegex(name,r'send_message|start_chat|reply|forward|mark|read_message')
+    def test_the_only_way_to_send_a_message_is_the_one_first_message_operation(self):
+        # Until 2026-12-18 this test said «no way to send a message» (INB-08). The owner then asked for first messages to
+        # accepted connections: exactly two methods exist for it, a probe that sends nothing and ONE send. Still nothing
+        # replies, forwards, marks as read, edits or deletes, and no other name may send.
+        for cls in (DirectoConnector,Cliente):
+            names=[n for n in dir(cls) if not n.startswith('__')]
+            self.assertEqual(sorted(n for n in names if 'message' in n and not n.startswith('_')),['list_chat_messages','message_box','message_send'])
+            for name in names:
+                self.assertNotRegex(name,r'send_message|start_chat|reply|forward|mark|read_message|delete|edit')
 
     def test_off_and_fail_closed_without_configuration(self):
         on={'LIVE_LINKEDIN_DIRECTO':'true','NAVEGADOR_URL':'http://navegador.interno:8080','NAVEGADOR_TOKEN':'token-ficticio'}
