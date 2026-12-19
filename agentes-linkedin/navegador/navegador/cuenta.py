@@ -90,6 +90,17 @@ def pushback(request, answer):
     return '', False
 
 
+class AgentRun:
+    """One run of the general agent (agente.py), held where an open application is: nothing else uses the account."""
+    def __init__(self,path,session):self.path=path;self.session=session;self.task=None
+    async def discard(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+            try:await self.task
+            except BaseException:pass
+        return {'discarded':True}
+
+
 class Account:
     def __init__(self, name, settings, opener=None, clock=time.time, sleep=asyncio.sleep, rand=random.uniform,
                  display=pagina.display_ready, memory=memoria.available_mb, opening=None):
@@ -101,6 +112,7 @@ class Account:
         self.lock = asyncio.Lock()
         self.page = None
         self.application = None
+        self.agent_done = {}  # the last run of the general agent: {'session', 'result'}
         self.unclosed = False  # a form the last failed step could not close
         self.connecting = None  # the login from the app in progress on this account (conexion.Login), if any
         self.in_flight = set()
@@ -360,6 +372,57 @@ class Account:
             await self._stop(reason, session)
         return answer
 
+    async def _agent(self,request,request_id,arrived,action):  # noqa: C901
+        """The general agent (agente.py) on one offer: `agent` starts it and answers at once, `agent_status` says how
+        it went. While it runs the account takes no other call, as with any open application. Same stop, same daily
+        budget and the same permanent mark per offer as a fixed submit."""
+        if action=='agent_status':
+            session=request.body['session'];run=self.application if isinstance(self.application,AgentRun) else None
+            if run and run.session==session and run.path==request.path:result={'state':'corriendo'}
+            elif self.agent_done.get('session')==session:result=self.agent_done['result']
+            else:raise Refused(422,'La sesión de solicitud no existe o no corresponde a esta oferta.')
+            return Answer(200,json.dumps({'session':session,**result},ensure_ascii=False),'application/json')
+        self._not_stopped()
+        if not self.settings.agent:raise Refused(422,'El agente de formularios está apagado en este servicio.')
+        if self.application:raise Refused(422,'Ya hay una solicitud abierta en esta cuenta.')
+        if self.store.application_attempt(request.path):raise Refused(422,'Esta oferta ya tuvo un intento de envío; no se repite.')
+        self._budget(('read','applications'));self._budget(('write','applications'))
+        page=await self._open(arrived)
+        self.unclosed=False
+        run=AgentRun(request.path,uuid.uuid4().hex);self.application=run
+        self.store.count('read',self.clock())
+        run.task=asyncio.create_task(self._run_agent(run,page,request.body['data'],request_id))
+        log.info('cuenta=%s op=%s -> 200 (agente en marcha)',self.name,request.operation)
+        return Answer(200,json.dumps({'session':run.session,'state':'corriendo'}),'application/json')
+
+    async def _run_agent(self,run,page,data,request_id):
+        result={'state':'detenida','reason':'El agente no pudo completar el formulario.','answers':[],'steps':0}
+        try:
+            from . import agente
+            result=await agente.run(page.ctx,self.store.profile,pagina.ORIGIN+run.path,data,self.settings.agent_model)
+        except asyncio.CancelledError:
+            result['reason']='La solicitud se canceló.'
+        except Exception as exc:
+            log.warning('cuenta=%s el agente de formularios falló: %s %s',self.name,type(exc).__name__,str(exc)[:300])
+        try:
+            if result['state'] in ('enviada','incierta'):
+                self.store.attempt_application(run.path,request_id,self.clock())
+                self.store.count(('write','applications'),self.clock())
+            # A login, a checkpoint or a challenge where the agent ended: the account stops, as on any other call.
+            where=next((w for w in map(pagina.bad_path,result.get('urls') or []) if w),'')
+            why=f'la página está en {where}' if where else await page.trouble()
+            if why:
+                await self._stop(why,pagina.lost_session(why))
+                if result['state']!='enviada':result.update(state='detenida',reason='LinkedIn frenó la solicitud; la cuenta se detiene.')
+        except Exception as exc:
+            log.warning('cuenta=%s no se pudo cerrar la corrida del agente: %s',self.name,type(exc).__name__)
+        finally:
+            result.pop('urls',None)
+            self.agent_done={'session':run.session,'result':result}
+            if self.application is run:self.application=None
+            self.used=self.clock()
+            log.info('cuenta=%s agente de formularios: %s en %s pasos (%s)',self.name,result['state'],result.get('steps'),result.get('reason','')[:200])
+
     async def _discard_application(self):
         app,self.application=self.application,None
         if app:
@@ -372,6 +435,7 @@ class Account:
         Only submit is an external write. A separate permanent job marker survives write-record pruning.
         """
         action=request.body['action'];pressed=False
+        if action in ('agent','agent_status'):return await self._agent(request,request_id,arrived,action)
         try:
             self._not_stopped()
             if action=='open':

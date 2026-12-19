@@ -386,11 +386,12 @@ class Cliente:
             raise LinkedInError('LinkedIn: la página no trae la oferta pedida.', kind='not_found', status=404)
         return found
 
-    def _application(self,job_id,action,session=None,values=None):
+    def _application(self,job_id,action,session=None,values=None,data=None):
         if not rutas.JOB_ID.fullmatch(str(job_id or '')):raise invalid('Identificador de oferta')
         body={'action':action}
         if session is not None:body['session']=session
         if action=='fill':body['values']=values
+        if action=='agent':body['data']=data
         return self._send(Request('POST',rutas.job_page(job_id),'application',body,action=='submit','application_'+action))
 
     def application_open(self,job_id):return self._application(job_id,'open')
@@ -398,6 +399,9 @@ class Cliente:
     def application_advance(self,job_id,session):return self._application(job_id,'advance',session)
     def application_submit(self,job_id,session):return self._application(job_id,'submit',session)
     def application_discard(self,job_id,session):return self._application(job_id,'discard',session)
+    # The general agent: started with the member's data, then asked how it is going (it takes minutes, not one call).
+    def application_agent(self,job_id,data):return self._application(job_id,'agent',data=data)
+    def application_agent_status(self,job_id,session):return self._application(job_id,'agent_status',session)
 
     def follow_user(self, user_id):
         """One write. It needs the member id: the read that found the person keeps it (profile, comment, search);

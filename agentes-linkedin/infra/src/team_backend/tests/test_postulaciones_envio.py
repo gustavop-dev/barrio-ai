@@ -346,3 +346,40 @@ class ReviewShapeTests(SimpleTestCase):
         self.assertFalse(postulaciones._review_shown(self.tree(*self.PAIRS,('Cover letter','Texto viejo')),self.bank()))
         self.assertFalse(postulaciones._review_shown(self.tree(*self.PAIRS,resume='cv-otro.pdf'),self.bank()))
         self.assertFalse(postulaciones._review_shown(self.tree(),self.bank()))
+
+
+class AgentSendTests(EmploymentBase):
+    """POSTULACIONES_AGENTE: the general agent of the service fills and sends; the backend records what it reports."""
+    def setUp(self):
+        super().setUp()
+        env=patch.dict(os.environ,{'POSTULACIONES_ENVIO_ENABLED':'true','POSTULACIONES_SIN_APROBACION':'true',
+                                   'POSTULACIONES_AGENTE':'true','POSTULACIONES_TOPE_DIARIO':'5'})
+        env.start();self.addCleanup(env.stop)
+        asks=patch.object(postulaciones,'AGENT_ASKS',(0,3));asks.start();self.addCleanup(asks.stop)
+        self.resume=Resume.objects.create(account=self.account,member=self.member,file='synthetic.pdf',name='cv-ejemplo.pdf')
+        self.app=JobApplication.objects.create(account=self.account,offer=self.offer,resume=self.resume)
+        hechos.set_fact(self.member,'empleo.telefono',{'texto':'5550199'},'user:test','Synthetic confirmed phone')
+    def send(self,**result):
+        self.fake.state['agent_result']={'reason':'','answers':[],'steps':4,**result}
+        out=postulaciones.send(self.app,user=self.gustavo,connector=self.fake)
+        self.app.refresh_from_db();self.offer.refresh_from_db();return out
+    def test_what_the_page_confirmed_is_recorded_as_sent_with_the_agents_answers(self):
+        self.assertEqual(self.send(state='enviada',answers=[{'question':'First name','answer':'Ada'}]),'enviada')
+        self.assertEqual(self.fake.state['application_calls'],['agent','agent_status'])
+        self.assertEqual(self.fake.state['agent_data']['curriculum'],'cv-ejemplo.pdf')
+        self.assertEqual(self.fake.state['agent_data']['candidato']['empleo.telefono'],'5550199')
+        self.assertEqual((self.app.sent_snapshot['motor'],self.app.sent_snapshot['respuestas'][0]['answer']),('agente','Ada'))
+        self.assertTrue(self.app.sent_at);self.assertEqual(self.offer.status,'postulada')
+        self.assertTrue(Notification.objects.filter(member=self.member,kind='job_application_sent').exists())
+    def test_a_send_linkedin_does_not_show_or_a_run_that_never_ends_is_uncertain_and_not_repeated(self):
+        self.assertEqual(self.send(state='incierta'),'preparando')
+        self.assertIsNone(self.app.sent_at);self.assertTrue(self.app.submit_attempted_at);self.assertIn('pudo haber salido',self.app.stop_reason)
+        self.app.submit_attempted_at=None;self.app.save()
+        self.send(state='corriendo')
+        self.assertEqual(self.fake.state['application_calls'].count('agent_status'),4)
+        self.assertIsNone(self.app.sent_at);self.assertTrue(self.app.submit_attempted_at)
+    def test_a_form_that_demands_what_he_lacks_is_discarded_and_a_stopped_one_can_be_tried_again(self):
+        self.assertEqual(self.send(state='detenida',reason='No cargó el formulario.'),'preparando')
+        self.assertIsNone(self.app.submit_attempted_at);self.assertIn('No cargó el formulario.',self.app.stop_reason)
+        self.assertEqual(self.send(state='descartar',reason='Exige autorización de trabajo.'),'descartada')
+        self.assertEqual(self.offer.status,'descartada');self.assertIsNone(self.app.sent_at)

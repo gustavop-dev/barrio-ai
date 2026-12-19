@@ -403,6 +403,14 @@ class FakeConnector:
         if mode in ('uncertain_applied','uncertain_not_applied'):raise ConnectorUncertain('Envío incierto; no se repite.')
         return {'session':session,'confirmation':'Solicitud enviada'}
 
+    def application_agent(self,job_id,data):
+        self.state.setdefault('application_calls',[]).append('agent');self.state['agent_data']=data
+        return {'session':'a'*32,'state':'corriendo'}
+
+    def application_agent_status(self,job_id,session):
+        self.state.setdefault('application_calls',[]).append('agent_status')
+        return {'session':session,**self.state.get('agent_result',{'state':'enviada','reason':'','answers':[],'steps':1})}
+
     def application_discard(self,job_id,session):
         self._application(job_id,session)
         self.state['application']=None;self.state.setdefault('application_calls',[]).append('discard')

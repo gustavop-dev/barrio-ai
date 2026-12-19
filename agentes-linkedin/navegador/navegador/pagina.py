@@ -268,6 +268,9 @@ async def launch(profile, headless=False, proxy=None, screen=None):
     pw = await driver()
     env = {**os.environ, 'DISPLAY': screen or display()}
     options = {'proxy': proxy} if proxy else {}
+    # The general agent of agente.py reaches this same browser through a debugging port of its own, on 127.0.0.1 only.
+    if (os.environ.get('NAVEGADOR_AGENTE') or '').strip().lower() == 'true':
+        options['args'] = ['--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1']
     return await pw.chromium.launch_persistent_context(str(profile), headless=headless, no_viewport=not headless,
                                                        env=env, **options)
 
