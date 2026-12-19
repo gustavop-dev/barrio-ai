@@ -455,6 +455,12 @@ Hecho: 10 comentarios al día (12/11/2026); biblioteca 01–12 y primer mensaje 
      `BUYER_SOFT_FIRST_MESSAGE_WEEKLY` (10) a la semana, los mejores compradores primero; el resto espera sin que
      quede una decisión. La idea es volver el outbound inbound: que la conversación empiece por su respuesta. La app
      sigue sin enviar mensajes: Gustavo lo copia y lo envía.
+     **Desde el 18/12/2026 son siempre dos mensajes** (decisión de Gustavo): un saludo corto que dice que estaba viendo
+     su perfil (solo si el equipo lo leyó; o un post suyo, solo si hay uno guardado) y, aparte, el contexto con la
+     pregunta. Los tamaños son reglas fijas con la cuenta en el motivo: saludo de 140 caracteres y 2 frases como mucho,
+     mensaje 2 de 400 caracteres y 3 frases, una sola pregunta y en el mensaje 2 (`BUYER_SOFT_GREETING_MAX_*`,
+     `BUYER_SOFT_QUESTION_MAX_*`). Un solo borrador, una tarjeta con dos botones de copiar y un solo «Hecho»; detalle
+     en [BAR-20](funcionalidades/red.md#bar-20), punto G.
    - El recorrido muestra cada borrador; el embudo separa los del recorrido y las notas (preparados, enviados, parados
      por motivo). Para desplegar: migración 0049 y la clase 09 cargada.
 4. ~~**Secuencia M2 a M4**, con la lectura del inbox y la regla de parada.~~ Hecho en la misma rama
@@ -522,7 +528,7 @@ Apagar cualquiera devuelve el comportamiento de la fase anterior; nada se borra.
 | 1. Recorrido y embudo ([BAR-18](funcionalidades/red.md#bar-18)) | `BUYER_RECORD_ENABLED` (`true`: es el freno de los ganchos) | migración 0048; `NETWORK_BUYER_REGION=us` y `NETWORK_STAGE_CHECK=true` (ya en producción) | — |
 | 2. Calentamiento ([BAR-19](funcionalidades/red.md#bar-19)) | `BUYER_WARMUP_ENABLED` (`false`) | clases 07 y 10 en la base; el autopiloto y el líder comentando (INT-03) | `BUYER_WARMUP_COMMENTS`, `BUYER_WARMUP_MAX_DAYS`, `BUYER_POST_MAX_AGE_HOURS`, `BUYER_POSTS_READ_DAILY_LIMIT`, `BUYER_POSTS_REREAD_HOURS`, `BUYER_NO_POSTS_READS`, `BUYER_REST_AFTER_DAYS`, `BUYER_REST_DAYS`, `BUYER_COMMENT_SHARE` |
 | 3. Primer mensaje y nota ([BAR-20](funcionalidades/red.md#bar-20)) | `BUYER_FIRST_MESSAGE_ENABLED` (`false`) | migración 0049; clase 09; `LEAD_ENABLED=true` | `BUYER_FIRST_MESSAGE_AFTER_DAYS` |
-| 3b. Primer mensaje suave ([BAR-20](funcionalidades/red.md#bar-20), punto G) | `BUYER_SOFT_FIRST_MESSAGE_ENABLED` (`false`) | clase 09; `LEAD_ENABLED=true`. No necesita la fase 3 ni enciende sus notas | `BUYER_SOFT_FIRST_MESSAGE_AFTER_DAYS`, `BUYER_SOFT_FIRST_MESSAGE_WEEKLY` |
+| 3b. Primer mensaje suave ([BAR-20](funcionalidades/red.md#bar-20), punto G) | `BUYER_SOFT_FIRST_MESSAGE_ENABLED` (`false`) | clase 09; `LEAD_ENABLED=true`. No necesita la fase 3 ni enciende sus notas | `BUYER_SOFT_FIRST_MESSAGE_AFTER_DAYS`, `BUYER_SOFT_FIRST_MESSAGE_WEEKLY`, `BUYER_SOFT_GREETING_MAX_CHARS`, `BUYER_SOFT_GREETING_MAX_SENTENCES`, `BUYER_SOFT_QUESTION_MAX_CHARS`, `BUYER_SOFT_QUESTION_MAX_SENTENCES` |
 | 4. Secuencia M2–M4 ([BAR-21](funcionalidades/red.md#bar-21)) | `BUYER_SEQUENCE_ENABLED` (`false`) | migración 0050; la fase 3; `INBOX_ENABLED=true` y el inbox leyendo | `BUYER_SEQUENCE_DAYS`, `BUYER_SEQUENCE_REST_AFTER_DAYS`, `BUYER_SEQUENCE_REST_DAYS`, `BUYER_SEQUENCE_INBOX_FRESH_HOURS`, `BUYER_SEQUENCE_MAX_LATE_DAYS` |
 | 5. El que no publica ([BAR-22](funcionalidades/red.md#bar-22)) | `BUYER_NO_POSTS_ROUTE_ENABLED` (`false`) | migración 0051; la fase 2 (y la 3 para la nota y el mensaje) | `BUYER_BRIDGE_SEARCHES_PER_DAY`, `BUYER_BRIDGE_PROFILES_PER_SEARCH`, `BUYER_BRIDGE_WAIT_DAYS`, `BUYER_SIGNAL_RECENT_DAYS` |
 | 6. Respuesta, reunión y entrega ([BAR-23](funcionalidades/red.md#bar-23)) | `BUYER_REPLY_ENABLED` (`false`) | migración 0052; clases 08, 11 y 12; la fase 4; el webhook en Cal.com | `BUYER_REPLY_MIN`, `BUYER_REPLY_MARGIN`, `CALCOM_BOOKING_URL`, `CALCOM_WEBHOOK_SECRET` |

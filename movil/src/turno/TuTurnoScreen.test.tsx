@@ -193,6 +193,34 @@ describe('Tu turno', () => {
     expect(within(card).queryByText('Lo que comentó en tu post')).toBeNull();
   });
 
+  it('shows the soft first contact as two messages, each with its own copy button', async () => {
+    const greeting = 'Hi Ana, I was looking at your profile.';
+    const question = 'You run Acme as founder and CEO. How does Acme onboard a new client today?';
+    const pair = {
+      ...MESSAGE_CARD,
+      id: 'dm:bd-3',
+      title: 'Ana Acme aceptó tu invitación',
+      message: {
+        ...MESSAGE_CARD.message!,
+        text: `${greeting}\n\n${question}`,
+        texts: [greeting, question],
+        comment_label: 'Parte de su cargo y su empresa',
+        reply: '',
+        origin: 'recorrido' as const,
+      },
+    };
+    await renderTurno(turnoFixture({ count: 1, items: [pair] }));
+    const card = await screen.findByTestId(`turno-card-${pair.id}`);
+    await fireEvent.press(within(card).getByTestId(`turno-more-${pair.id}`));
+    expect(within(card).getByText('Mensaje 1 de 2 · el saludo')).toBeOnTheScreen();
+    expect(within(card).getByText('Mensaje 2 de 2 · la pregunta')).toBeOnTheScreen();
+    expect(within(card).getByTestId('suggested-message-1')).toHaveTextContent(greeting);
+    expect(within(card).getByTestId('suggested-message-2')).toHaveTextContent(question);
+    expect(within(card).getByTestId('copy-suggested-message-1')).toBeOnTheScreen();
+    expect(within(card).getByTestId('copy-suggested-message-2')).toBeOnTheScreen();
+    expect(within(card).queryByTestId('suggested-message')).toBeNull();
+  });
+
   it('labels a follow-up of the buyer sequence «Seguimiento 2 de 4» with the message he sent her last', async () => {
     const followUp = {
       ...MESSAGE_CARD,

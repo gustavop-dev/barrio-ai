@@ -337,11 +337,15 @@ function ConversationDetails({ card }: { card: TurnoCard }) {
   );
 }
 
+const PAIR_LABELS = ['Mensaje 1 de 2 · el saludo', 'Mensaje 2 de 2 · la pregunta'];
+
 /** «Mensaje sugerido»: someone who conversed with the team on his post is now a connection. The team drafts a first
  * private message; Gustavo copies it and sends it himself from LinkedIn. */
 function MessageDetails({ card }: { card: TurnoCard }) {
   const message = card.message!;
   const person = message.person;
+  // The soft first contact is two messages sent one after the other: each one with its own copy button.
+  const pair = message.texts && message.texts.length > 1 ? message.texts : null;
   return (
     <>
       <div className="turno-person">
@@ -366,14 +370,30 @@ function MessageDetails({ card }: { card: TurnoCard }) {
           <Quote>{message.reply}</Quote>
         </div>
       ) : null}
-      <div className="turno-block">
-        <p className="turno-label">{message.text_label || 'Mensaje sugerido'}</p>
-        <p className="turno-body" data-testid="suggested-message">
-          {message.text}
-        </p>
-        <CopyButton text={message.text} data-testid="copy-suggested-message" />
-      </div>
-      <p className="turno-meta">La app nunca envía mensajes: lo envías tú desde LinkedIn.</p>
+      {pair ? (
+        pair.map((text, index) => (
+          <div className="turno-block" key={index}>
+            <p className="turno-label">{PAIR_LABELS[index] ?? `Mensaje ${index + 1} de ${pair.length}`}</p>
+            <p className="turno-body" data-testid={`suggested-message-${index + 1}`}>
+              {text}
+            </p>
+            <CopyButton text={text} data-testid={`copy-suggested-message-${index + 1}`} />
+          </div>
+        ))
+      ) : (
+        <div className="turno-block">
+          <p className="turno-label">{message.text_label || 'Mensaje sugerido'}</p>
+          <p className="turno-body" data-testid="suggested-message">
+            {message.text}
+          </p>
+          <CopyButton text={message.text} data-testid="copy-suggested-message" />
+        </div>
+      )}
+      <p className="turno-meta">
+        {pair
+          ? 'La app nunca envía mensajes: envías los dos tú desde LinkedIn, uno después del otro.'
+          : 'La app nunca envía mensajes: lo envías tú desde LinkedIn.'}
+      </p>
     </>
   );
 }

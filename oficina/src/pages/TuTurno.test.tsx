@@ -242,6 +242,37 @@ describe('Tu turno · Pendiente', () => {
     await waitFor(() => expect(api.find('POST', close)[0]?.body).toEqual({ how: 'no' }));
   });
 
+  it('shows the soft first contact as two messages, each with its own copy button', async () => {
+    const greeting = 'Hi Ana, I was looking at your profile.';
+    const question = 'You run Acme as founder and CEO. How does Acme onboard a new client today?';
+    const pair = {
+      ...MESSAGE_CARD,
+      id: 'dm:bd-3',
+      title: 'Ana Acme aceptó tu invitación',
+      message: {
+        ...MESSAGE_CARD.message!,
+        text: `${greeting}\n\n${question}`,
+        texts: [greeting, question],
+        comment: 'Cargo: Founder & CEO at Acme',
+        reply: '',
+        comment_label: 'Parte de su cargo y su empresa',
+        reply_label: '',
+        origin: 'recorrido' as const,
+      },
+    };
+    server(busyTurno({ items: [pair], alerts: [], questions: [], tasks: { perfil: [], conversaciones: [], mensajes: [pair] } }));
+    renderApp('/tu-turno');
+    const view = within(await cardTitled('Ana Acme aceptó tu invitación'));
+    expect(view.getByText('Mensaje 1 de 2 · el saludo')).toBeInTheDocument();
+    expect(view.getByText('Mensaje 2 de 2 · la pregunta')).toBeInTheDocument();
+    expect(view.getByTestId('suggested-message-1')).toHaveTextContent(greeting);
+    expect(view.getByTestId('suggested-message-2')).toHaveTextContent(question);
+    expect(view.getByTestId('copy-suggested-message-1')).toBeInTheDocument();
+    expect(view.getByTestId('copy-suggested-message-2')).toBeInTheDocument();
+    expect(view.queryByTestId('suggested-message')).not.toBeInTheDocument();
+    expect(view.getByText('La app nunca envía mensajes: envías los dos tú desde LinkedIn, uno después del otro.')).toBeInTheDocument();
+  });
+
   it('labels a follow-up of the buyer sequence «Seguimiento 2 de 4» and shows the message he sent her last', async () => {
     const close = '/api/v1/respuestas/bd-2/mensaje';
     const followUp = {
