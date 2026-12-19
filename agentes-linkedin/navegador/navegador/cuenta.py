@@ -447,28 +447,50 @@ class Account:
             if isinstance(exc,solicitudes.Changed):reason=str(exc)
             raise Refused(422,reason,code='application_shape') from None
 
-    def _message_gap(self, member):
+    def _message_gap(self, members):
         """Refused(422, code 'budget', retry_after) while the last private message is too recent: settings.message_gap
         after one to another person, settings.message_pair_gap after one to this same member (the second of a pair).
         An attempt whose fate is unknown counts: it may have left."""
         last = self.store.last_message()
         if not last:
             return
-        gap = self.settings.message_pair_gap if last.get('member') == member else self.settings.message_gap
+        same = set(last.get('members') or ()) & set(members)
+        gap = self.settings.message_pair_gap if same else self.settings.message_gap
         left = last['at'] + gap - self.clock()
         if left > 0:
             raise Refused(422, f'aún no pasa el espacio mínimo entre mensajes privados ({gap:.0f} s); no salió nada',
                           code='budget', retry_after=max(1, math.ceil(left)))
 
+    def _message_new(self, members, ordinal, text):
+        """Refused(422, 'message_repeated') when that place in her thread, or that text, already had an attempt (sent or
+        of unknown fate) under any of the keys she is known by."""
+        if self.store.message_attempt(members, ordinal):
+            raise Refused(422, 'ese mensaje a esa persona ya tuvo un intento de envío; no se repite',
+                          code='message_repeated')
+        if self.store.message_said(members, text):
+            raise Refused(422, 'ese mismo texto ya tuvo un intento de envío a esa persona; no se repite',
+                          code='message_repeated')
+
     async def _send_message(self, request, request_id, arrived):
         """One message operation (mensajes.py) under the same lock, stop flag, pacing, budgets and durable write records
         as every other call. The probe is a read with its own daily cap. The send is a write: off unless
-        settings.messages, capped per day and spaced, and marked per member and ordinal at the click, forever, so a
-        message that may have left is never sent again. Only LinkedIn pushing back stops the account."""
+        settings.messages, capped per day and spaced, and marked per member (by the identifier asked and by the address
+        her profile landed on), ordinal and text at the click, forever, so a message that may have left is never sent
+        again. Two sends in a row that end after the click without proof latch the account's message sending off (not
+        the account) until an operator releases it. Only LinkedIn pushing back stops the account."""
         body = request.body
         send, pressed, talk = body['action'] == 'send', False, None
-        member = mensajes.member_key(request.path)
+        members = [mensajes.member_key(request.path)]
         ordinal = body['count'] + 1 if send else 0
+        said = mensajes.text_key(body['text']) if send else ''
+
+        def known(keys):
+            # Her profile landed: the same checks again under every key she is known by, before anything is typed.
+            nonlocal members
+            members = keys
+            self._message_new(members, ordinal, said)
+            self._message_gap(members)
+
         try:
             self._not_stopped()
             if self.application:raise Refused(503, 'hay una solicitud abierta; espera a que termine')
@@ -476,36 +498,40 @@ class Account:
                 if not self.settings.messages:
                     raise Refused(422, 'el envío de mensajes privados está apagado en el servicio '
                                        '(NAVEGADOR_MENSAJES_ENVIO); no salió nada', code='message_off')
-                if self.store.message_attempt(member, ordinal):
-                    raise Refused(422, 'ese mensaje a esa persona ya tuvo un intento de envío; no se repite',
-                                  code='message_repeated')
+                if self.store.message_latched():
+                    raise Refused(422, 'el envío de mensajes de esta cuenta está trabado: dos envíos seguidos terminaron '
+                                       'sin comprobarse; no salió nada (python -m navegador mensajes '
+                                       f'{self.name} --reanudar)', code='message_latched')
+                self._message_new(members, ordinal, said)
                 self._budget(('write', 'message'))
-                self._message_gap(member)
+                self._message_gap(members)
             self._budget(('read', 'probe'))  # either one loads her profile
             page = await self._open(arrived)
             await self.sleep(self.rand(*self.settings.pause))
             self._not_stopped()
             if self.clock() - arrived > self.settings.deadline:
                 raise Refused(503, 'se agotó el plazo antes de abrir la conversación; no salió nada')
-            # The profile load, the box, the typing (mensajes.TYPING_MS) and the proof fit the backend's 75 s wait. The
+            # The profile load, the box, the typing at its slowest and the proof fit mensajes.BUDGET, which the backend
+            # outwaits (servicio.MESSAGE_TIMEOUT); ready() refuses before typing when what is left would not do. The
             # probe gets as long: on a screen it does not know, every wait runs out before it can describe it.
-            async with asyncio.timeout(55):
+            async with asyncio.timeout(mensajes.BUDGET):
                 talk = mensajes.Conversation(page, request.path, self.rand)
                 self.store.count(('read', 'probe'), self.clock())
                 if not send:
-                    result = await talk.probe(self.settings.messages)
+                    result = await talk.probe(self.settings.messages, body.get('force') is True)
                 else:
-                    button = await talk.ready(body['text'], body['expect'], body['count'])
+                    button = await talk.ready(body['text'], body['expect'], body['count'], known)
                     self._not_stopped()
                     self._budget(('write', 'message'))
                     self.store.sending(request_id, self.clock())
-                    self.store.attempt_message(member, ordinal, request_id, self.clock())
+                    self.store.attempt_message(members, ordinal, said, request_id, self.clock())
                     self.store.count(('write', 'message'), self.clock())
                     pressed = True  # uncertainty starts at the click boundary, never retried
                     result = await talk.send(button, body['text'], body['count'])
             answer = Answer(200, json.dumps(result, ensure_ascii=False), 'application/json')
             if send:
-                self.store.message_sent(member, ordinal, request_id, self.clock())
+                self.store.message_sent(members, ordinal, said, request_id, self.clock())
+                self.store.message_proved()
                 self.store.answered(request_id, answer.__dict__, self.clock())
             log.info('cuenta=%s op=%s -> 200', self.name, request.operation)
             return answer
@@ -516,15 +542,21 @@ class Account:
                 if why:exc = pagina.Stop(why, session=pagina.lost_session(why))
             # The cause, for whoever reads the log: our own sentences and counts, never anything the page showed.
             log.warning('cuenta=%s op=%s no se hizo: %s %s', self.name, request.operation, type(exc).__name__, str(exc)[:300])
-            if talk and not pressed and not isinstance(exc, pagina.Stop):
-                try:await asyncio.wait_for(talk.tidy(), 10)
+            if talk and not isinstance(exc, pagina.Stop):
+                # Before the click, what was typed is taken back. After it, the composer is never touched again (the
+                # message may be on its way): her bubble is only closed, so nothing later is typed into it.
+                try:await asyncio.wait_for(talk.close() if pressed else talk.tidy(), 12)
                 except Exception:pass
             if isinstance(exc, pagina.Stop):
                 await self._stop(str(exc), exc.session)
-            if pressed:raise Refused(504, 'el mensaje pudo haber salido; no se repetirá') from None
+            if pressed:
+                if self.store.message_failed(self.clock()):
+                    log.warning('cuenta=%s envío de mensajes TRABADO: dos envíos seguidos sin comprobarse', self.name)
+                raise Refused(504, 'el mensaje pudo haber salido; no se repetirá') from None
             if isinstance(exc, Refused):raise
             if isinstance(exc, pagina.Stop):raise Refused(409, 'LinkedIn frenó al abrir la conversación; la cuenta se detiene') from None
             if isinstance(exc, mensajes.Refusal):raise Refused(422, str(exc), code=exc.code) from None
+            if isinstance(exc, mensajes.Late):raise Refused(503, f'{exc} No salió nada.') from None
             # A screen this code does not know is ours to mend, not LinkedIn pushing back: this call is refused with what
             # was counted, and the account goes on (it is NOT stopped).
             slow = isinstance(exc, TimeoutError) or type(exc).__name__ == 'TimeoutError'

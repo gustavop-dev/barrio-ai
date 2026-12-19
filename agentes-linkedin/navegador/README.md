@@ -85,8 +85,10 @@ cuentas/<cuenta>/consumo.json     las llamadas de las últimas 24 h (para los to
 cuentas/<cuenta>/salida.json      la etiqueta de la última salida a internet de su sesión
 cuentas/<cuenta>/salida-rechazada.json  desde cuándo rechaza otra salida (solo una hora; se borra al resolverse)
 cuentas/<cuenta>/escrituras/      una ficha por request_id de escritura (7 días)
-cuentas/<cuenta>/mensajes/        una ficha permanente por persona y número de mensaje privado intentado (la persona
-                                  como resumen, nunca su nombre ni su id) y cuándo salió el último; no se borra
+cuentas/<cuenta>/mensajes/        fichas permanentes de cada mensaje privado intentado: por persona y número, y por
+                                  persona y texto (persona y texto como resumen, nunca su nombre, su id ni lo
+                                  escrito); cuándo salió el último (ultimo.json) y cuántos envíos seguidos quedaron
+                                  sin comprobarse (fallos.json, el seguro del envío); no se borra
 sondeos/                          las respuestas de `python -m navegador mensaje` (ver «Mensajes privados»)
 cuentas/<cuenta>/rodaje/          el rodaje de la fase 4: un resumen por día y lo ya hecho (solo resúmenes con sal)
 canario/                          los informes del canario
@@ -148,10 +150,13 @@ respuesta está en `linkedin_directo/canario.py`.
 | `NAVEGADOR_ACEPTACIONES_DIA` | `15` | Aceptaciones por día (RED-04) |
 | `NAVEGADOR_POSTULACIONES_DIA` | `5` | Solicitudes sencillas enviadas por día |
 | `NAVEGADOR_MENSAJES_ENVIO` | `false` | Enviar mensajes privados. **Apagado**: el envío se rechaza (`422`, `message_off`) hasta ponerlo en `true`. El sondeo no depende de él. Ver «Mensajes privados» |
-| `NAVEGADOR_MENSAJES_DIA` | `10` | Mensajes privados por día (cada globo cuenta: 10 son 5 personas con su par) |
+| `NAVEGADOR_MENSAJES_DIA` | `10` | Mensajes privados por día (cada globo cuenta: 10 son 5 personas con su par). **Nunca más de 25**, diga lo que diga la variable |
 | `NAVEGADOR_MENSAJES_ESPACIO_S` | `600` | Segundos mínimos entre un mensaje y el siguiente a **otra** persona (nunca menos de 60) |
 | `NAVEGADOR_MENSAJES_ESPACIO_PAR_S` | `45` | Segundos mínimos entre dos mensajes a la **misma** persona, el par (nunca menos de 20) |
 | `NAVEGADOR_SONDEOS_MENSAJE_DIA` | `20` | Veces al día que se abre el perfil de alguien para mirar o usar su cuadro de mensajes (sondeos y envíos) |
+
+Un número que no es finito (`nan`, `inf`) en cualquiera de estas variables no deja arrancar el servicio: `nan` no es
+mayor ni menor que nada y habría dejado sin efecto el piso del espacio entre mensajes.
 | `NAVEGADOR_RECARGA_HORAS` | `6` | Cada cuánto se recarga la página de inicio de una cuenta |
 | `NAVEGADOR_CIERRE_INACTIVO_MIN` | vacío (`0`, nunca) | Cerrar el navegador de una cuenta tras estos minutos sin llamadas; ver «Memoria» arriba |
 | `NAVEGADOR_MEMORIA_MINIMA_MB` | `0` (nunca se mira); `1100` en `deploy/compose.prod.yaml` | MiB libres que hacen falta para abrir el navegador de una cuenta; por debajo, `503` con `code: memoria`. Ver «Memoria» arriba |
@@ -275,6 +280,37 @@ las páginas que hoy recibe la cuenta. Lo que no reconoce lo rechaza: nunca adiv
 correr el sondeo una vez en la cuenta real, corregir `ASSUMED` con lo que devuelva y volver a sondear hasta que diga
 que la pantalla es la que el envío conoce.
 
+**El sondeo sí queda vivo al desplegar,** esté como esté el interruptor del envío: `message_box` abre el perfil de la
+persona y pulsa «Enviar mensaje» en cuanto alguien lo llame (hoy, solo la orden a mano de abajo). No escribe ni envía.
+
+**Lo que CI no prueba.** Los cuatro guiones que leen la página (`LOOK`, `PICK`, `OPENED`, `DIGEST` en
+`navegador/mensajes.py`) **no corren en CI**: allí no hay navegador. Las pruebas de CI usan una página falsa que
+contesta lo que esos guiones *deberían* contestar; demuestran qué decide el código con cada respuesta, no que los
+guiones lean bien una página. Los guiones solo corren en `LocalMessageTests`, que necesita Chromium y en CI se salta, y
+aun ahí sobre un HTML escrito a mano con el marcado supuesto. La primera prueba de verdad es el sondeo en la cuenta
+real.
+
+### Qué ata un envío a esa persona y a ese hilo
+
+Cada punto falla cerrado (`message_screen`, no sale nada) cuando no se puede leer:
+
+- **El globo es el de ella.** La cabecera del globo abierto debe llevar un enlace al perfil en el que se está
+  (`/in/<su id>`), o su nombre tal como lo escribe el título del perfil. Un globo de otra persona que aparezca en ese
+  momento no recibe el texto. Se comprueba al abrir, después de escribir y otra vez al buscar la prueba del envío.
+- **El hilo terminó de cargar.** Un hilo que aún carga se ve igual que uno vacío. Se espera una señal positiva (nada
+  girando, y o bien mensajes o bien la tarjeta que LinkedIn pone en un hilo sin mensajes) y dos lecturas iguales.
+- **Cada mensaje tiene dueño.** Los de la cuenta y los de ella se reconocen cada uno por su propia marca. Uno que no
+  sea de nadie rechaza: antes, lo que no era de ella contaba como de la cuenta. La marca de «mío» es la más supuesta de
+  todas; hasta corregirla con el sondeo, un hilo que ya tenga un mensaje de la cuenta se rechaza (el segundo del par no
+  saldría).
+- **El hilo sigue como se dijo.** Después de escribir se revisa otra vez con la misma expectativa de quien llama,
+  incluidas las señales de contenido no reconocido.
+- **El cursor está en su cuadro** antes y después de escribir. Si no, no se pulsa enviar.
+- **El texto quedó igual, línea por línea.** Se compara con los saltos de línea; solo se ignoran espacios repetidos
+  dentro de una línea y líneas en blanco (lo que el editor cambia por su cuenta).
+- **El tiempo alcanza.** Antes de escribir se calcula el peor caso (600 caracteres tardan hasta 27 s) más la espera de
+  la prueba. Si no cabe en lo que queda de los 90 s de la operación, no se escribe nada (`503`, se puede reintentar).
+
 ### Cómo se abre la conversación
 
 Se carga el perfil de la persona (`/in/<id>/`), como haría alguien, y se pulsa el único control «Enviar mensaje» de la
@@ -290,21 +326,25 @@ id de perfil `ACo…`). No aceptan selectores, direcciones ni código de quien l
 
 | Operación | Cuerpo | Qué hace |
 |---|---|---|
-| `message_box` (lectura) | `{"action": "box"}` | Abre el cuadro, lo describe y lo cierra. **No escribe ni envía nada.** |
+| `message_box` (lectura) | `{"action": "box"}` o `{"action": "box", "force": true}` | Abre el cuadro, lo describe y lo cierra. **No escribe ni envía nada.** Solo pulsa «Enviar mensaje» si la persona se lee como de primer grado; con `force` lo pulsa igual |
 | `message_send` (escritura) | `{"action": "send", "text": "…", "expect": "empty" \| "last_from_me", "count": n}` | Escribe **un** mensaje, pulsa enviar **una** vez y comprueba que quedó en el hilo. |
 
 `expect` dice cómo tiene que estar el hilo antes de escribir: `empty` con `count: 0` (no hay nada), o `last_from_me`
-con los `count` mensajes que la cuenta ya mandó (de 1 a 7) y **ninguno de ella**. Así el segundo mensaje de un par solo
+con los `count` mensajes que la cuenta ya mandó (de 1 a 3: nunca más de cuatro sin respuesta) y **ninguno de ella**. Así el segundo mensaje de un par solo
 sale cuando el primero ya se ve en el hilo. Si ella escribió algo, no sale nada: contestarle es cosa de Gustavo.
 
 El sondeo devuelve: `degree` (1, 2, 3 o `null` si no se reconoce), `button` (cuántos controles «Enviar mensaje»),
-`opened`, `wall` (`inmail`, `premium`, `connect` o vacío), `thread` (cuántos mensajes, cuántos de cada lado, de quién
+`clicked` (si lo pulsó), `opened`, `owner` (a quién nombra la cabecera del globo: `link`, `name`, `other` o `unknown`),
+`wall` (`inmail`, `premium`, `connect` o vacío), `thread` (cuántos mensajes, cuántos de cada lado, de quién
 es el último y, de los últimos 20, **solo dirección y hora**), `composer` y `send` (cuántos hay y su estado),
 `counts`, `where`, `refusal` y `reason` (por qué el envío se negaría con esa pantalla, o vacío), `sending` (cómo está el
 interruptor), `closed` y `digest`: un resumen del HTML de la cabecera del perfil, de la conversación, de lo que rodea a
-cualquier cuadro de texto y de los diálogos (etiqueta, `role`, `aria-label`, `data-testid` y parecidos, clases, estado;
-texto solo de botones y horas). **Nunca el texto de un mensaje.** Las etiquetas de los controles del perfil pueden
-llevar el nombre de la persona.
+cualquier cuadro de texto, de la cabecera del globo y de los diálogos (etiqueta, `role`, `data-testid` y parecidos,
+clases, estado; texto solo de botones y horas). **Nunca el texto de un mensaje.** Los `aria-label` salen enteros solo en
+la cabecera del perfil (pueden llevar el nombre de la persona); dentro de la conversación, de un diálogo o alrededor de
+un cuadro de texto, **solo los de botones, campos y cuadros de texto**, porque cualquier otro podría llevar un mensaje
+o la línea de quien lo mandó. Topes: 150 elementos por zona, 3 zonas de cada clase, 80 caracteres por etiqueta y 40 por
+texto.
 
 El envío devuelve `{"sent": true, "ordinal": n, "thread": {…}, "closed": true|false}`.
 
@@ -319,10 +359,15 @@ Todo esto es `422`, no salió nada, y **ninguno detiene la cuenta**:
 | `message_wall` | Hay un muro de InMail o Premium, o el perfil ofrece «Conectar» en vez de un mensaje |
 | `message_thread` | El hilo no está como se dijo: ella ya escribió, o la cuenta lleva otro número de mensajes |
 | `message_draft` | El cuadro de texto ya tenía algo escrito |
-| `message_repeated` | Ese mensaje (ese número) a esa persona ya tuvo un intento, enviado o incierto. No se repite nunca |
+| `message_repeated` | Ese mensaje a esa persona ya tuvo un intento, enviado o incierto: ese número en su hilo, **o ese mismo texto** (sin contar mayúsculas ni espacios). No se repite nunca. La persona se reconoce por el identificador pedido y por la dirección en la que quedó su perfil, así que pedirla por su id `ACo…` y luego por su nombre público no la duplica |
+| `message_latched` | El seguro saltó: dos envíos seguidos terminaron después de pulsar enviar sin poder comprobarse. No sale ningún mensaje más de esa cuenta hasta que alguien mire (abajo). La cuenta **no** se detiene |
 | `message_screen` | La pantalla no es la que el código conoce: falta un control, hay más de uno, no se lee el grado, el hilo tiene algo que no se reconoce como mensajes, la página tardó. El motivo trae lo que se contó |
 | `budget` | Tope de mensajes del día, tope de sondeos, o aún no pasa el espacio mínimo; trae `retry_after` |
-| (sin código) | Fuera de la lista permitida: texto vacío, de más de 600 caracteres, con más de 4 saltos de línea, con caracteres de control o **con un enlace**; estado esperado inválido |
+| (sin código) | Fuera de la lista permitida: texto vacío, de más de 600 caracteres, con más de 4 saltos de línea, con caracteres de control, **con un enlace** o con «@» al inicio de una palabra (abriría la lista de menciones y las teclas siguientes elegirían a una persona); estado esperado inválido |
+
+El filtro de enlaces es un **filtro de calidad, no una barrera**: rechaza lo que parece un enlace (`://`, `www.`, un
+nombre con terminación conocida), pero una dirección escrita de otro modo («ejemplo punto com», una terminación que no
+está en la lista) pasa. Que un mensaje no lleve una oferta disfrazada lo cuida quien lo redacta y lo aprueba.
 
 Una pantalla que no se reconoce **no detiene la cuenta** (lección de las postulaciones del 18/12/2026, cuando un
 diálogo que no se reconocía la detuvo cada 30 minutos). La cuenta solo se detiene por lo de siempre: LinkedIn pide
@@ -330,16 +375,34 @@ entrar o verificar, se pierde la cookie de sesión, o responde 429/999.
 
 Después de pulsar enviar, el servicio busca el texto como último mensaje de la cuenta en el hilo. Si no lo ve,
 contesta `504`: **incierto**, nunca «enviado», y no se reintenta. La ficha de ese mensaje queda para siempre y el
-backend tiene que mirar la bandeja para saber qué pasó.
+backend tiene que mirar la bandeja para saber qué pasó. Después de pulsar enviar el cuadro de texto no se vuelve a
+tocar (el mensaje puede estar saliendo): solo se cierra el globo, para que nada posterior caiga en él.
+
+### El seguro del envío
+
+Dos `504` seguidos (dos envíos que se pulsaron y no se pudieron comprobar) traban el envío de mensajes de esa cuenta:
+lo más probable es que la pantalla cambió y cada intento nuevo sería otro mensaje a ciegas. Queda guardado en disco
+(sobrevive a un reinicio), los envíos reciben `422 message_latched` antes de abrir nada, y todo lo demás de la cuenta
+sigue igual, también el sondeo. Un envío comprobado entre medias pone la cuenta a cero.
+
+```bash
+dc exec navegador python -m navegador mensajes <cuenta>              # cómo está
+dc exec navegador python -m navegador mensajes <cuenta> --reanudar   # destrabar; no hace falta reiniciar
+```
+
+Antes de destrabar: mirar a mano en LinkedIn si esos dos mensajes salieron y volver a sondear el cuadro.
 
 ### El sondeo a mano, una vez, en el servidor
 
 ```bash
-dc exec navegador python -m navegador mensaje <cuenta> <persona>
+dc exec navegador python -m navegador mensaje <cuenta> <persona> [--completo] [--aunque-no-sea-contacto]
 ```
 
-`<persona>` es lo que va después de `linkedin.com/in/`. Imprime un resumen y la respuesta entera, y la deja en
-`<datos>/sondeos/`. Sale con 0 si la pantalla es la que el envío conoce, 2 si no (lo normal la primera vez: con esa
+`<persona>` es lo que va después de `linkedin.com/in/`. Imprime un resumen y la ruta del archivo; la respuesta entera
+queda solo en `<datos>/sondeos/` (con `--completo` también se imprime: sin él no pasa por la terminal ni por lo que la
+registre). Si la persona no se lee como conexión de primer grado, **no pulsa «Enviar mensaje»**: en una cuenta Premium
+ese control abre un InMail. `--aunque-no-sea-contacto` lo pulsa igual; sirve cuando lo que está mal es el selector del
+grado y se sabe que la persona sí es contacto. Sale con 0 si la pantalla es la que el envío conoce, 2 si no (lo normal la primera vez: con esa
 respuesta se corrige `ASSUMED`), 3 si la cuenta está detenida o sin sesión y 4 si no llegó a correr. Elegir a alguien
 de confianza: **puede ver la visita a su perfil**, y si tenía mensajes sin leer en ese hilo, pueden quedar leídos, como
 cuando lo abre una persona.
@@ -568,10 +631,10 @@ con procesos falsos (una a la vez, la vista solo con su clave y solo mientras du
 quita y que la clave no va al registro);
 el rodaje con un reloj falso (el plan del día, los topes, nada dos veces, las paradas y el resumen sin datos);
 y los mensajes privados (`tests/test_mensajes.py`): el interruptor, los topes y el espacio, que nada se repite, lo
-incierto, que una pantalla desconocida no detiene la cuenta, y las decisiones de los pasos sobre una página falsa. Los
-guiones que leen la página de verdad (`LOOK`, `PICK`, `DIGEST`) solo corren en `LocalMessageTests`, con un Chromium real
-sobre `tests/fixtures/mensaje.html` (HTML escrito a mano con el marcado **supuesto**); en CI no hay Chromium y esas
-pruebas se saltan, igual que las de las postulaciones. Corren en CI (job
+incierto, el seguro, que una pantalla desconocida no detiene la cuenta, y las decisiones de los pasos sobre una página
+falsa. **CI no ejercita los guiones que leen la página** (`LOOK`, `PICK`, `OPENED`, `DIGEST`): solo corren en
+`LocalMessageTests`, con un Chromium real sobre `tests/fixtures/mensaje.html` (HTML escrito a mano con el marcado
+**supuesto**); en CI no hay Chromium y esas pruebas se saltan, igual que las de las postulaciones. Corren en CI (job
 `navegador` de `.github/workflows/barrio-ai.yml`):
 
 ```bash

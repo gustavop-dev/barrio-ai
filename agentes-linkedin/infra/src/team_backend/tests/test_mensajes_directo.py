@@ -11,15 +11,16 @@ import httpx
 from django.test import SimpleTestCase
 
 from linkedin_directo import Answer, Cliente, LinkedInError, Request, permitidas, rutas
-from linkedin_directo.servicio import MESSAGE_KINDS, ServiceTransport
+from linkedin_directo.servicio import MESSAGE_KINDS, MESSAGE_TIMEOUT, READ_TIMEOUT, ServiceTransport
 from team_backend import connectors
 from team_backend.connectors import ConnectorError, ConnectorUncertain, FakeConnector
 from team_backend.connectors_directo import DirectoConnector
 
 TEXT='Hola Ana, vi tu publicación sobre procesos de soporte.'
-SEEN={'degree':1,'button':1,'opened':True,'wall':'','thread':{'exists':False,'messages':0,'from_me':0,'from_member':0,'last':None,'events':[]},
+SEEN={'degree':1,'button':1,'clicked':True,'owner':'link','opened':True,'wall':'',
+      'thread':{'exists':False,'messages':0,'from_me':0,'from_member':0,'unknown':0,'last':None,'events':[]},
       'composer':{'count':1,'empty':True},'send':{'count':1,'enabled':False},'counts':{},'where':'/in','refusal':'','reason':'',
-      'sending':False,'closed':True,'digest':{'top':[],'boxes':[],'editables':[],'dialogs':[]}}
+      'sending':False,'closed':True,'digest':{'top':[],'boxes':[],'headers':[],'editables':[],'dialogs':[]}}
 
 
 class Recording:
@@ -41,6 +42,36 @@ class MessageClientTests(SimpleTestCase):
             self.assertEqual(inspect.signature(getattr(Cliente,name)),inspect.signature(getattr(DirectoConnector,name)))
             self.assertEqual(inspect.signature(getattr(FakeConnector,name)),inspect.signature(getattr(DirectoConnector,name)))
         self.assertEqual(str(inspect.signature(DirectoConnector.message_send)),"(self, user_id, text, expect='empty', count=0)")
+        self.assertEqual(str(inspect.signature(DirectoConnector.message_box)),"(self, user_id, force=False)")
+
+    def test_the_probe_only_forces_the_click_with_the_one_flag(self):
+        t=Recording(SEEN);client=Cliente(t)
+        client.message_box('ana-ficticia');client.message_box('ana-ficticia',force=True);client.message_box('ana-ficticia',force=0)
+        self.assertEqual([r.body for r in t.requests],[{'action':'box'},{'action':'box','force':True},{'action':'box'}])
+        self.assertTrue(all(not r.write and r.operation=='message_box' for r in t.requests))
+        for odd in (False,1,'true',None):
+            with self.subTest(force=odd),self.assertRaises(LinkedInError) as e:
+                permitidas.check(Request('POST','/in/ana-ficticia/','message',{'action':'box','force':odd},False,'message_box'))
+            self.assertEqual(e.exception.kind,'refused')
+        with self.assertRaises(LinkedInError):
+            permitidas.check(Request('POST','/in/ana-ficticia/','message',{'action':'box','force':True,'selector':'x'},False,'message_box'))
+
+    def test_a_mention_sign_at_the_start_of_a_word_is_refused_and_an_address_is_not(self):
+        # «@» at a word's start opens the editor's mention list: the keys after it would pick a person.
+        for text in ('@ana hola','Hola @ana','Hola\n@ana','Hola (@ana)','Hola ＠ana','¿@ana?'):
+            with self.subTest(text=text):
+                self.assertIn('@',rutas.message_text(text))
+                with self.assertRaises(LinkedInError) as e:Cliente(Recording(SEEN)).message_send('ana-ficticia',text)
+                self.assertEqual(e.exception.kind,'invalid')
+                with self.assertRaises(LinkedInError):permitidas.check(send_request(text=text))
+        for text in ('Escríbeme a ana@ejemplo.test','Nos vemos a las 3@oficina'):
+            with self.subTest(text=text):self.assertNotIn('@',rutas.message_text(text))
+
+    def test_at_most_four_messages_of_the_account_stand_unanswered(self):
+        self.assertEqual(rutas.MESSAGE_AHEAD,3)
+        self.assertTrue(rutas.message_expectation('last_from_me',3))
+        self.assertFalse(rutas.message_expectation('last_from_me',4))
+        with self.assertRaises(LinkedInError):permitidas.check(send_request(expect='last_from_me',count=4))
 
     def test_the_probe_is_a_read_and_the_send_a_write_on_her_profile_path(self):
         t=Recording(SEEN);client=Cliente(t)
@@ -109,7 +140,7 @@ class MessageServiceTests(SimpleTestCase):
                                                                            http_transport=httpx.MockTransport(handler)))
 
     def test_each_refusal_of_the_service_reaches_the_caller_as_its_own_kind_and_nothing_pauses(self):
-        self.assertEqual(set(MESSAGE_KINDS),{'message_off','message_screen','message_degree','message_wall','message_thread','message_draft','message_repeated'})
+        self.assertEqual(set(MESSAGE_KINDS),{'message_off','message_screen','message_degree','message_wall','message_thread','message_draft','message_repeated','message_latched'})
         for code in MESSAGE_KINDS:
             c=self.connector(lambda r,code=code:httpx.Response(422,json={'reason':'motivo corto; no salió nada','code':code}))
             for call in (lambda:c.message_send('ana-ficticia',TEXT),lambda:c.message_box('ana-ficticia')):
@@ -140,6 +171,15 @@ class MessageServiceTests(SimpleTestCase):
         self.assertEqual(self.connector(handler).message_box('ana-ficticia'),SEEN)
         self.assertEqual({k:seen[0][k] for k in ('method','path','kind','body','write','operation')},
                          {'method':'POST','path':'/in/ana-ficticia/','kind':'message','body':{'action':'box'},'write':False,'operation':'message_box'})
+        # A message operation types key by key: the backend outwaits the service's own time for it, and only for it.
+        waits=[]
+        def slow(request):
+            waits.append(request.extensions['timeout']['read'])
+            return httpx.Response(200,json={'status':200,'text':json.dumps(SEEN),'content_type':'application/json','url':'','redirected':False})
+        transport=ServiceTransport('http://navegador.interno:8080/','token-ficticio','cuenta-prueba',http_transport=httpx.MockTransport(slow))
+        transport.send(Request('POST','/in/ana-ficticia/','message',{'action':'box'},False,'message_box'))
+        transport.send(Request('GET','/voyager/api/me','voyager'))
+        self.assertEqual(waits,[MESSAGE_TIMEOUT,READ_TIMEOUT]);self.assertGreater(MESSAGE_TIMEOUT,90+7)
         # An answer that is not the JSON object the service gives: the read fails, the write is uncertain.
         odd=self.connector(lambda r:httpx.Response(200,json={'status':200,'text':'<html></html>','content_type':'text/html','url':'','redirected':False}))
         with self.assertRaises(ConnectorError):odd.message_box('ana-ficticia')
@@ -185,6 +225,14 @@ class SimulatedMessageTests(SimpleTestCase):
         with self.assertRaises(ConnectorError) as e:self.fake.message_send(self.ana['id'],TEXT)
         self.assertEqual(e.exception.kind,'message_thread')  # she wrote: it is hers to be answered, not this code's
         self.assertEqual(self.fake.state['writes'],0)
+
+    def test_the_same_text_is_never_sent_twice_to_one_person(self):
+        self.fake.message_send(self.ana['id'],'Hola Ana')
+        with self.assertRaises(ConnectorError) as e:self.fake.message_send(self.ana['id'],'hola  ana',expect='last_from_me',count=1)
+        self.assertEqual(e.exception.kind,'message_repeated')
+        self.assertEqual(self.fake.state['writes'],1)
+        self.assertEqual(self.fake.message_box(self.bea['id'],force=True)['clicked'],True)
+        self.assertEqual(self.fake.message_box(self.bea['id'])['clicked'],False)
 
     def test_an_uncertain_send_is_never_repeated(self):
         self.fake.state['fail_next']='uncertain_not_applied'

@@ -23,19 +23,35 @@ Two operations (cuenta.Account._send_message runs them under the account's lock,
 
 Message contents never leave the page: the text typed and the thread's last message are compared inside it, and the
 digest carries tags, roles, labels and classes, with text only for buttons and times.
+
+What ties a send to HER and to the thread as the caller described it (each fails closed):
+- the open bubble's header must name her: a link to the profile the page landed on, or the profile's own heading
+  (`owner`); a bubble of someone else that pops up meanwhile is never typed into;
+- the thread must say it finished loading (`loading`, `fresh`, two equal looks) before it is believed;
+- every message in it must be positively the account's or hers (`mine`, `theirs`): one that is neither refuses;
+- the keyboard focus must be inside her composer before and after the typing.
+
+WHAT CI DOES NOT EXERCISE: the four in-page scripts below (LOOK, PICK, OPENED, DIGEST) run only in a real browser. The
+tests that run in CI replace the page with a fake that answers as those scripts are meant to; they prove the decisions
+taken on the scripts' answers, not the scripts.
 """
 import hashlib
 import random
 import re
+import time
 from urllib.parse import unquote, urlsplit
 
 from . import pagina
 
 TIMEOUT = 5000
 SLOW = 15000  # the profile hydrates and the box opens slower on the production server (solicitudes.SLOW)
-TYPING_MS = 12000  # a whole text is typed within about this long, so the call fits the backend's wait
-KEY_MS = (25, 110)  # per key, before jitter
+BUDGET = 90.0  # seconds one operation may take in the page (cuenta.Account's own timeout; the backend waits 110 s)
+TYPING_MS = 12000  # a whole text is typed within about this long when its length allows
+KEY_MS = (20, 110)  # per key, before jitter
+KEY_OVERHEAD_MS = 20  # what the driver adds per key on the 1 vCPU server (ASSUMED, generous)
+JITTER = (0.8, 1.2)
 PROFILE_ID = re.compile(r'ACo[A-Za-z0-9_\-]{10,100}')
+OWNERS = ('link', 'name')  # how a bubble's header may name her
 
 # --- ASSUMED, NOT a claim about real markup: correct these from the probe's digest, nothing else needs to change ---------
 ASSUMED = {
@@ -49,15 +65,25 @@ ASSUMED = {
     'connect': r'^(conectar|connect|invita a .{1,80} a conectar|invite .{1,80} to connect)\b',
     # The open conversation: a bubble over the page.
     'box': '.msg-overlay-conversation-bubble',
+    # Its header: it must carry a link to her profile or her name as the profile's heading writes it.
+    'header': '.msg-overlay-bubble-header',
     # The text box inside it.
     'composer': '[contenteditable="true"][role="textbox"]',
     # Its send control.
     'send': 'button[type="submit"]',
-    # The thread: its list, one item per message, the items of the other person, and where an item keeps its text.
+    # The thread: its list, one item per message, and where an item keeps its text.
     'list': '.msg-s-message-list',
     'event': '.msg-s-event-listitem',
-    'theirs': '.msg-s-event-listitem--other',
     'body': '.msg-s-event-listitem__body',
+    # Whose a message is, each said positively: an item that matches neither (or both) refuses. `mine` is a placeholder:
+    # the old overlay marked only the other person's items, so until the probe shows how the account's own are marked,
+    # a thread that already holds a message of the account is refused.
+    'theirs': '.msg-s-event-listitem--other',
+    'mine': '.msg-s-event-listitem--self',
+    # What a thread with no message yet shows in the list's place (her card): the positive sign of an empty thread.
+    'fresh': '.msg-s-profile-card',
+    # What the bubble shows while its thread is still loading.
+    'loading': '.artdeco-loader, [role="progressbar"]',
     # What closes the bubble.
     'close': r'^(cerrar (tu|la) conversaci[oó]n|close your conversation)\b',
     # A wall instead of a box: a dialog that sells InMail or Premium.
@@ -66,13 +92,23 @@ ASSUMED = {
     'premium': r'\bpremium\b',
 }
 
-# Runs in the page. Counts, states and directions only: the texts compared (`text`) never come back.
+# Runs in the page. Counts, states and directions only: the texts compared (`text`) never come back. Texts are compared
+# line by line (spaces inside a line collapsed, blank lines dropped: the editor's own paragraphs add them).
 LOOK = """(a) => {
   const shown = e => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
   const norm = s => (s || '').replace(/\\s+/g, ' ').trim();
+  const lines = s => (s || '').replace(/\\r/g, '').split('\\n').map(l => l.replace(/[ \\t\\u00a0]+/g, ' ').trim())
+    .filter(l => l).join('\\n');
   const name = e => norm(e.getAttribute('aria-label')) || norm(e.innerText);
   const all = (root, sel) => root ? [...root.querySelectorAll(sel)] : [];
+  const member = p => {
+    const m = /^\\/in\\/([^\\/]+)/.exec(p || '');
+    if (!m) return '';
+    try { return decodeURIComponent(m[1]).toLowerCase(); } catch (e) { return m[1].toLowerCase(); }
+  };
   const top = all(document, a.top).find(s => s.querySelector('h1')) || null;
+  const who = top ? norm(top.querySelector('h1').innerText).toLowerCase() : '';
+  const landed = member(location.pathname);
   const badges = all(top, a.degree).filter(shown);
   const controls = all(top, 'button, a').filter(shown);
   const message = controls.filter(e => new RegExp(a.message, 'i').test(name(e)));
@@ -82,19 +118,33 @@ LOOK = """(a) => {
   const dialogs = all(document, a.dialog).filter(shown);
   const selling = norm(dialogs.map(d => d.innerText).join(' ')).slice(0, 4000);
   const box = boxes.length === 1 ? boxes[0] : null;
+  const headers = all(box, a.header).filter(shown);
+  const header = headers.length === 1 ? headers[0] : null;
+  const links = all(header, 'a[href]').map(l => {
+    try { return member(new URL(l.getAttribute('href'), location.href).pathname); } catch (e) { return ''; }
+  }).filter(x => x);
+  const names = all(header, 'h1, h2, h3, h4, a, span').map(e => norm(e.innerText).toLowerCase()).filter(x => x);
+  let owner = 'unknown';
+  if (header && links.length) owner = landed && links.every(x => x === landed) ? 'link' : 'other';
+  else if (header && names.length) owner = who && names.includes(who) ? 'name' : 'other';
   const inside = all(box, a.composer).filter(shown);
   const composer = inside.length === 1 ? inside[0] : null;
   const sends = all(box, a.send).filter(shown);
   const events = all(box, a.event);
-  const mine = events.filter(e => !e.matches(a.theirs));
-  const text = a.text == null ? null : norm(a.text);
-  const said = e => norm((e.querySelector(a.body) || e).innerText);
-  const rows = events.map(e => {
-    const t = e.querySelector('time');
-    return {from: e.matches(a.theirs) ? 'member' : 'me',
-            at: t ? (t.getAttribute('datetime') || norm(t.innerText)).slice(0, 40) : ''};
+  const kinds = events.map(e => {
+    const theirs = e.matches(a.theirs), mine = e.matches(a.mine);
+    return theirs && !mine ? 'member' : mine && !theirs ? 'me' : 'unknown';
   });
-  const hints = all(box, 'li, time, [role="listitem"]').filter(e => !e.closest(a.event) && !e.closest('form'));
+  const mine = events.filter((e, i) => kinds[i] === 'me');
+  const text = a.text == null ? null : lines(a.text);
+  const said = e => lines((e.querySelector(a.body) || e).innerText);
+  const rows = events.map((e, i) => {
+    const t = e.querySelector('time');
+    return {from: kinds[i], at: t ? (t.getAttribute('datetime') || norm(t.innerText)).slice(0, 40) : ''};
+  });
+  const hints = all(box, 'li, time, [role="listitem"]').filter(
+    e => !e.closest(a.event) && !e.closest('form') && !e.closest(a.fresh) && !e.closest(a.header));
+  const active = document.activeElement;
   return {
     where: location.pathname.split('/').slice(0, 2).join('/'),
     top: top ? 1 : 0,
@@ -103,18 +153,24 @@ LOOK = """(a) => {
     buttons: message.length,
     connect: connect.length,
     boxes: boxes.length,
+    headers: headers.length,
+    owner: owner,
     composers: composers.length,
     in_box: inside.length,
     dialogs: dialogs.length,
     wall: new RegExp(a.inmail, 'i').test(selling) ? 'inmail' : new RegExp(a.premium, 'i').test(selling) ? 'premium' : '',
     lists: all(box, a.list).length,
+    loading: all(box, a.loading).filter(shown).length,
+    fresh: all(box, a.fresh).filter(shown).length,
     sends: sends.length,
     enabled: sends.length === 1 ? !(sends[0].disabled || sends[0].getAttribute('aria-disabled') === 'true') : null,
-    empty: composer ? norm(composer.innerText) === '' : null,
-    typed: composer && text !== null ? norm(composer.innerText) === text : null,
+    focused: composer ? !!active && (active === composer || composer.contains(active)) : null,
+    empty: composer ? lines(composer.innerText) === '' : null,
+    typed: composer && text !== null ? lines(composer.innerText) === text : null,
     messages: rows.length,
     from_me: mine.length,
-    from_member: rows.length - mine.length,
+    from_member: kinds.filter(k => k === 'member').length,
+    unknown: kinds.filter(k => k === 'unknown').length,
     last: rows.length ? rows[rows.length - 1].from : null,
     last_mine: mine.length && text !== null ? said(mine[mine.length - 1]) === text : null,
     events: rows.slice(-20),
@@ -122,8 +178,14 @@ LOOK = """(a) => {
   };
 }"""
 
+# Runs in the page: the thread said it finished loading (nothing spinning, and either messages or the empty thread's own
+# sign), and the proof after a send. Both are LOOK's answer, judged where it is read.
+LOADED = f'(a) => {{ const s = ({LOOK})(a); return s.boxes === 1 && s.in_box === 1 && !s.loading && (s.messages > 0 || s.fresh > 0); }}'
+SENT = (f'(a) => {{ const s = ({LOOK})(a); return (s.owner === "link" || s.owner === "name") && s.unknown === 0 && '
+        's.last_mine === true && s.from_me === a.count + 1 && s.empty === true; }')
+
 # Runs in the page: the ONE visible control of a kind, or null (none, or more than one). `which`: message (the top
-# card's control), composer, send, or close (the n-th open bubble's own).
+# card's control), composer, send, or close (the first open bubble's own).
 PICK = """([a, which, n]) => {
   const shown = e => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
   const norm = s => (s || '').replace(/\\s+/g, ' ').trim();
@@ -149,42 +211,49 @@ OPENED = """(a) => {
 }"""
 
 # Runs in the page, for the probe only: what the markup looks like, so the ASSUMED selectors can be corrected. Per
-# element: depth, tag, role, accessible name, test ids, classes, type, state. Text only for buttons, button-like links
-# and times, cut short; nothing at all of a list item's own text (a message is one) or of a paragraph.
+# element: depth, tag, role, test ids, classes, type, state; `link: in` on a link to a profile (never its address).
+# Capped: 150 elements per area, 3 areas of each kind, 80 characters per label, 40 per text.
+# - Accessible names (aria-label): in the profile's top card, of every element (they may carry her name). In the
+#   conversation, around a text box and in a dialog, ONLY of buttons, inputs and text boxes: a message, or its sender's
+#   line, could sit in any other label.
+# - Text: only of buttons and button-like links outside list items, of times, and of a short «1er»-like mark. Never of
+#   a paragraph, a heading or a list item (a message is one).
 DIGEST = """(a) => {
   const shown = e => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
   const norm = s => (s || '').replace(/\\s+/g, ' ').trim();
   const cut = (s, n) => norm(s).slice(0, n);
-  const TAGS = ['BUTTON', 'A', 'FORM', 'TEXTAREA', 'INPUT', 'TIME', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'SECTION', 'HEADER',
-                'FOOTER', 'ASIDE', 'DIALOG'];
+  const TAGS = ['BUTTON', 'A', 'FORM', 'TEXTAREA', 'INPUT', 'TIME', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'SECTION',
+                'HEADER', 'FOOTER', 'ASIDE', 'DIALOG'];
   const IDS = ['data-testid', 'data-test-id', 'data-view-name', 'data-control-name', 'componentkey'];
   const degree = /^\\s*·?\\s*[123]\\s*(er|st|nd|rd|º|\\.º|°)?\\+?\\s*$/;
-  const node = (e, root) => {
+  const node = (e, root, talk) => {
     let depth = 0;
     for (let p = e; p && p !== root; p = p.parentElement) depth++;
     const out = {d: depth, tag: e.tagName.toLowerCase()};
     const item = !!e.closest('li, [role="listitem"]');
+    const field = ['BUTTON', 'INPUT', 'TEXTAREA'].includes(e.tagName) || e.getAttribute('role') === 'textbox';
     const put = (k, v) => { if (v) out[k] = v; };
     put('role', cut(e.getAttribute('role'), 40));
-    if (!item || e.tagName === 'BUTTON') put('label', cut(e.getAttribute('aria-label'), 80));
+    if (field || (!talk && !item)) put('label', cut(e.getAttribute('aria-label'), 80));
     for (const k of IDS) put(k, cut(e.getAttribute(k), 80));
     put('class', cut(typeof e.className === 'string' ? e.className : '', 160));
     put('type', cut(e.getAttribute('type'), 20));
+    if (e.tagName === 'A' && /^\\/in\\//.test((() => { try { return new URL(e.getAttribute('href') || '', location.href).pathname; } catch (x) { return ''; } })())) out.link = 'in';
     if (e.getAttribute('contenteditable')) out.editable = e.getAttribute('contenteditable');
     if (e.disabled || e.getAttribute('aria-disabled') === 'true') out.disabled = true;
     if (!shown(e)) out.hidden = true;
     const buttonish = e.tagName === 'BUTTON' || e.getAttribute('role') === 'button';
     if (e.tagName === 'TIME') { put('text', cut(e.innerText, 40)); put('datetime', cut(e.getAttribute('datetime'), 40)); }
     else if (buttonish && !item) put('text', cut(e.innerText, 40));
-    else if (!e.children.length && degree.test(e.innerText || '')) { out.degree_like = true; put('text', cut(e.innerText, 12)); }
+    else if (!talk && !e.children.length && degree.test(e.innerText || '')) { out.degree_like = true; put('text', cut(e.innerText, 12)); }
     return out;
   };
-  const digest = root => {
+  const digest = (root, talk) => {
     const out = [];
     for (const e of [root, ...root.querySelectorAll('*')]) {
       const marked = e.hasAttribute('role') || e.hasAttribute('aria-label') || e.hasAttribute('contenteditable') ||
-        IDS.some(k => e.hasAttribute(k)) || (!e.children.length && degree.test(e.innerText || ''));
-      if (e === root || TAGS.includes(e.tagName) || marked) out.push(node(e, root));
+        IDS.some(k => e.hasAttribute(k)) || (!talk && !e.children.length && degree.test(e.innerText || ''));
+      if (e === root || TAGS.includes(e.tagName) || marked) out.push(node(e, root, talk));
       if (out.length >= 150) break;
     }
     return out;
@@ -203,10 +272,11 @@ DIGEST = """(a) => {
     if (p && !around.includes(p) && !around.some(r => r.contains(p))) around.push(p);
   }
   return {
-    top: top ? digest(top) : [],
-    boxes: all(a.box).filter(shown).slice(0, 3).map(digest),
-    editables: around.slice(0, 3).map(digest),
-    dialogs: all(a.dialog).filter(shown).slice(0, 2).map(digest),
+    top: top ? digest(top, false) : [],
+    boxes: all(a.box).filter(shown).slice(0, 3).map(r => digest(r, true)),
+    headers: all(a.box).filter(shown).slice(0, 3).flatMap(b => [...b.querySelectorAll(a.header)]).slice(0, 3).map(r => digest(r, true)),
+    editables: around.slice(0, 3).map(r => digest(r, true)),
+    dialogs: all(a.dialog).filter(shown).slice(0, 2).map(r => digest(r, true)),
   };
 }"""
 
@@ -224,10 +294,19 @@ class Refusal(Exception):
         self.code = code
 
 
+class Late(Exception):
+    """Not enough of the operation's time is left to type the text and see the proof: nothing was typed."""
+
+
 def member_key(path):
     """What the store keeps of who a message went to: a hash of the profile path's identifier, never the identifier."""
     ident = unquote(path.strip('/').split('/')[-1]).casefold()
     return hashlib.sha256(ident.encode()).hexdigest()[:32]
+
+
+def text_key(text):
+    """What the store keeps of a text sent to a member: a hash of it without case or spacing, never the text."""
+    return hashlib.sha256(' '.join(text.casefold().split()).encode()).hexdigest()[:32]
 
 
 def degree(text):
@@ -237,13 +316,26 @@ def degree(text):
 
 def thread(state):
     return {'exists': bool(state['messages']), 'messages': state['messages'], 'from_me': state['from_me'],
-            'from_member': state['from_member'], 'last': state['last'], 'events': state['events']}
+            'from_member': state['from_member'], 'unknown': state['unknown'], 'last': state['last'],
+            'events': state['events']}
+
+
+def key_ms(length):
+    """Milliseconds per key before jitter: quicker for a long text so it fits TYPING_MS, within KEY_MS."""
+    return min(max(TYPING_MS / max(length, 1), KEY_MS[0]), KEY_MS[1])
+
+
+def typing_seconds(length):
+    """The longest typing a text of that length can take: every key at its slowest, plus the driver's own time."""
+    return length * (key_ms(length) * JITTER[1] + KEY_OVERHEAD_MS) / 1000
 
 
 class Conversation:
-    def __init__(self, page, path, rand=random.uniform):
+    def __init__(self, page, path, rand=random.uniform, budget=BUDGET, clock=time.monotonic):
         self.page, self.tab, self.path, self.rand = page, page.tab, path, rand
+        self.budget, self.clock, self.started = budget, clock, clock()
         self.state = None  # the last look at the screen
+        self.landed = ''  # where her profile's address ended: /in/<public id>/
         self.clicked = False  # the top card's control was clicked: the page may hold her box now
         self.typed = False  # something was typed in the composer
 
@@ -262,6 +354,12 @@ class Conversation:
         if not landed.startswith('in/') or landed.count('/') != 1 \
                 or not (landed == asked or PROFILE_ID.fullmatch(self.path.strip('/').split('/')[-1])):
             raise Changed('La página no es el perfil pedido.')
+        self.landed = f'/{landed}/'
+
+    def keys(self):
+        """The store's keys of this member: by the identifier asked and by the address her profile landed on (the same
+        person asked for by her profile id and by her public id is one person)."""
+        return sorted({member_key(self.path), *([member_key(self.landed)] if self.landed else [])})
 
     async def look(self, text=None):
         self.state = await self.tab.evaluate(LOOK, {**ASSUMED, 'text': text})
@@ -271,10 +369,12 @@ class Conversation:
         return (await self.tab.evaluate_handle(PICK, [ASSUMED, which, n])).as_element()
 
     # --- opening ---------------------------------------------------------------------------------------------------------
-    async def open(self, lenient=False):
-        """Her profile, then her message box, checked. Raises Changed, Refusal or pagina.Stop; self.state is the last
-        look either way. `lenient` (the probe): a failed check does not end the visit while the box can still be opened
-        (opening it sends nothing), so one probe shows the whole screen; the first failure is raised at the end."""
+    async def open(self, lenient=False, force=False):
+        """Her profile, then her message box, loaded and checked. Raises Changed, Refusal or pagina.Stop; self.state is
+        the last look either way. `lenient` (the probe): a failed check does not end the visit while the box can still
+        be opened, so one probe shows the whole screen; the first failure is raised at the end. Even so, «Enviar
+        mensaje» is only clicked on someone read as 1st degree (elsewhere it may open an InMail composer), unless
+        `force`."""
         problem = None
 
         def fail(exc):
@@ -304,6 +404,8 @@ class Conversation:
             fail(Changed(f'No se reconoce el grado de conexión ({state["badges"]} marcas).'))
         elif first != 1:
             fail(Refusal('message_degree', f'No es una conexión de primer grado (grado {first}); no se envió nada.'))
+        if first != 1 and not force:
+            raise problem
         if state['buttons'] != 1:
             if not state['buttons'] and state['connect']:
                 raise problem or Refusal('message_wall', 'El perfil ofrece conectar y no un mensaje; no se envió nada.')
@@ -322,19 +424,40 @@ class Conversation:
                 raise
             problem = problem or Changed('Nada se abrió tras pulsar «Enviar mensaje».')
         await self.guard(moved=True)
-        # The bubble draws its thread a moment after it appears; the composer is the last thing in it.
-        try:
-            await self.tab.locator(f'{ASSUMED["box"]} {ASSUMED["composer"]}').first.wait_for(state='visible', timeout=TIMEOUT)
-        except Exception:
-            pass  # judged below
-        await self.tab.wait_for_timeout(int(self.rand(600, 1400)))
         state = await self.look()
+        if state['wall'] or state['where'] != '/in' or state['boxes'] != 1:
+            if problem:
+                raise problem
+            return self.check(state)  # raises: a wall, another page, or not one bubble
+        try:
+            state = await self.settle(TIMEOUT if lenient else SLOW)
+        except Changed as exc:
+            fail(exc)
+            state = self.state
         if problem:
             raise problem
         return self.check(state)
 
+    async def settle(self, timeout):
+        """Wait until the thread says it finished loading, then until two looks agree. A thread still loading reads as
+        an empty one, so without the positive sign nothing is believed."""
+        try:
+            await self.tab.wait_for_function(LOADED, arg={**ASSUMED, 'text': None}, timeout=timeout)
+        except Exception:
+            state = await self.look()
+            raise Changed(f'La conversación no dio señal de haber terminado de cargar ({state["loading"]} cargando, '
+                          f'{state["messages"]} mensajes, {state["fresh"]} señales de hilo vacío).') from None
+        before = await self.look()
+        await self.tab.wait_for_timeout(int(self.rand(600, 1400)))
+        state = await self.look()
+        same = ('messages', 'from_me', 'from_member', 'unknown', 'hints', 'fresh', 'loading', 'owner')
+        if any(before[k] != state[k] for k in same):
+            raise Changed('La conversación seguía cambiando mientras se leía.')
+        return state
+
     def check(self, state):
-        """The box as a send needs it: no wall, one bubble, one composer, one list, one send control."""
+        """The box as a send needs it: no wall, one bubble that names her, one composer, one list whose every message
+        has a known direction, one send control."""
         if state['wall']:
             raise Refusal('message_wall', f'LinkedIn muestra un muro de {"InMail" if state["wall"] == "inmail" else "Premium"} '
                                           'en vez del cuadro de mensaje; no se envió nada.')
@@ -342,11 +465,19 @@ class Conversation:
             raise Changed(f'El control llevó a otra página ({state["where"]}) en vez de abrir la conversación sobre el perfil.')
         if state['boxes'] != 1:
             raise Changed(f'No hay exactamente una conversación abierta ({state["boxes"]}; {state["dialogs"]} diálogos).')
+        if state['headers'] != 1 or state['owner'] not in OWNERS:
+            # Fail closed: a bubble that does not say it is hers is not typed into, whoever it belongs to.
+            raise Changed(f'La conversación abierta no se reconoce como la de esta persona ({state["headers"]} cabeceras, '
+                          f'dueño «{state["owner"]}»).')
         if state['in_box'] != 1 or state['composers'] != 1:
             raise Changed(f'No hay exactamente un cuadro de texto ({state["in_box"]} en la conversación, '
                           f'{state["composers"]} en la página).')
         if state['lists'] != 1:
             raise Changed(f'No se reconoce la lista de mensajes de la conversación ({state["lists"]}).')
+        if state['unknown']:
+            raise Changed(f'Hay {state["unknown"]} mensajes cuya dirección no se reconoce (ni de la cuenta ni de ella).')
+        if state['loading']:
+            raise Changed('La conversación volvió a cargar mientras se leía.')
         if state['sends'] != 1:
             raise Changed(f'No hay exactamente un control de enviar ({state["sends"]}).')
         return state
@@ -359,60 +490,76 @@ class Conversation:
         if state['from_me'] != count:
             raise Refusal('message_thread', f'La conversación tiene {state["from_me"]} mensajes de la cuenta y se esperaban '
                                             f'{count}; no se envió nada.')
-        if expect == 'empty' and state['hints']:
+        if expect == 'empty':
             # Fail closed: a thread this code cannot read must never pass for an empty one.
-            raise Changed(f'La conversación parece tener contenido que no se reconoce como mensajes ({state["hints"]} señales).')
+            if state['hints']:
+                raise Changed('La conversación parece tener contenido que no se reconoce como mensajes '
+                              f'({state["hints"]} señales).')
+            if state['fresh'] != 1:
+                raise Changed(f'No está la señal de una conversación sin mensajes ({state["fresh"]}).')
 
     # --- the probe ---------------------------------------------------------------------------------------------------------
-    async def probe(self, sending):
+    async def probe(self, sending, force=False):
         """What is on screen, for whoever corrects the selectors. Never raises for a screen it does not know: that is
-        the answer (`refusal`, `reason`). Types nothing; clicks only what opens and closes the box."""
+        the answer (`refusal`, `reason`). Types nothing; clicks only what opens and closes the box, and what opens it
+        only when she reads as 1st degree or `force` says so."""
         code = reason = ''
         try:
-            await self.open(lenient=True)
+            await self.open(lenient=True, force=force)
         except Refusal as exc:
             code, reason = exc.code, str(exc)
         except Changed as exc:
             code, reason = 'message_screen', str(exc)
-        state = self.state or await self.look()
-        if self.clicked:
-            state = await self.look()
+        state = await self.look() if self.clicked or self.state is None else self.state
         digest = await self.tab.evaluate(DIGEST, ASSUMED)
         closed = await self.close()
-        return {'degree': degree(state['degree']), 'button': state['buttons'], 'opened': state['boxes'] == 1,
+        return {'degree': degree(state['degree']), 'button': state['buttons'], 'clicked': self.clicked,
+                'opened': state['boxes'] == 1, 'owner': state['owner'],
                 'wall': state['wall'] or ('connect' if not state['buttons'] and state['connect'] else ''),
                 'thread': thread(state), 'composer': {'count': state['in_box'], 'empty': state['empty']},
                 'send': {'count': state['sends'], 'enabled': state['enabled']},
-                'counts': {k: state[k] for k in ('top', 'badges', 'connect', 'boxes', 'composers', 'dialogs', 'lists', 'hints')},
+                'counts': {k: state[k] for k in ('top', 'badges', 'connect', 'boxes', 'headers', 'composers', 'dialogs',
+                                                 'lists', 'loading', 'fresh', 'hints')},
                 'where': state['where'], 'refusal': code, 'reason': reason, 'sending': bool(sending), 'closed': closed,
                 'digest': digest}
 
     # --- the send ----------------------------------------------------------------------------------------------------------
-    def delay(self, length):
-        """Milliseconds per key: a person's uneven pace, quicker for a long text so it all fits TYPING_MS."""
-        return int(min(max(TYPING_MS / max(length, 1), KEY_MS[0]), KEY_MS[1]) * self.rand(0.8, 1.2))
-
-    async def ready(self, text, expect, count):
-        """Open, check, type. Returns the send control, not clicked: nothing has left yet."""
+    async def ready(self, text, expect, count, known=None):
+        """Open, check, type. Returns the send control, not clicked: nothing has left yet. `known(keys)` is the caller's
+        own check of her keys once the address her profile landed on is known (it raises to refuse)."""
         state = await self.open()
+        if known:
+            known(self.keys())
         self.expected(state, expect, count)
         if state['empty'] is not True:
             raise Refusal('message_draft', 'El cuadro de texto ya tenía algo escrito; no se envió nada.')
+        # The typing at its slowest, the proof's wait and a margin must fit what is left: a text cut by the deadline
+        # would stay in her box as a draft.
+        need = typing_seconds(len(text)) + SLOW / 1000 + 5
+        if self.clock() - self.started + need > self.budget:
+            raise Late(f'No queda tiempo para escribir el texto y comprobar el envío (hacen falta {need:.0f} s).')
         composer = await self.pick('composer')
         if composer is None:
             raise Changed('El cuadro de texto cambió mientras se leía.')
         await composer.click(timeout=TIMEOUT)
+        state = self.check(await self.look())
+        if state['focused'] is not True or state['empty'] is not True:
+            raise Changed('El cursor no quedó dentro del cuadro de texto de esta conversación.')
         self.typed = True
+        pace = key_ms(len(text))
         for i, line in enumerate(text.split('\n')):
             if i:
                 await self.tab.keyboard.press('Shift+Enter')  # a bare Enter may send (the account's own setting)
                 await self.tab.wait_for_timeout(int(self.rand(200, 500)))
-            if line:
-                await self.tab.keyboard.type(line, delay=self.delay(len(text)))
+            # Word by word: a deadline that cuts the typing leaves at most one word still on its way to the page.
+            for word in re.findall(r'\S+\s*|\s+', line):
+                await self.tab.keyboard.type(word, delay=int(pace * self.rand(*JITTER)))
         await self.tab.wait_for_timeout(int(self.rand(500, 1200)))
         await self.guard(moved=True)
         state = self.check(await self.look(text))
-        self.expected(state, 'last_from_me', count)  # she may have written while the text was typed
+        self.expected(state, expect, count)  # as the caller expected, again: she may have written meanwhile
+        if state['focused'] is not True:
+            raise Changed('El cursor salió del cuadro de texto mientras se escribía.')
         if state['typed'] is not True:
             raise Changed('El texto escrito en el cuadro no coincide con el pedido.')
         if state['enabled'] is not True:
@@ -423,22 +570,21 @@ class Conversation:
         return button
 
     async def send(self, button, text, count):
-        """ONE click, then the proof: the text is the thread's last outgoing message, one more than before, and the
-        composer is empty again. Anything else raises, and the caller reports an uncertain write."""
+        """ONE click, then the proof: in her bubble, the text is the thread's last outgoing message, one more than
+        before, and the composer is empty again. Anything else raises, and the caller reports an uncertain write."""
         await button.click(timeout=TIMEOUT)
-        await self.tab.wait_for_function(
-            f'(a) => {{ const s = ({LOOK})(a); return s.last_mine === true && s.from_me === a.count + 1 && s.empty === true; }}',
-            arg={**ASSUMED, 'text': text, 'count': count}, timeout=SLOW)
+        await self.tab.wait_for_function(SENT, arg={**ASSUMED, 'text': text, 'count': count}, timeout=SLOW)
         await self.guard(moved=True)
         state = await self.look(text)
-        if state['last_mine'] is not True or state['from_me'] != count + 1:
+        if state['owner'] not in OWNERS or state['last_mine'] is not True or state['from_me'] != count + 1:
             raise Changed('El mensaje no quedó como el último de la cuenta en la conversación.')
         self.typed = False
         return {'sent': True, 'ordinal': count + 1, 'thread': thread(state), 'closed': await self.close()}
 
     # --- leaving the page as a person would ----------------------------------------------------------------------------
     async def close(self):
-        """Close every open bubble by its own close control. True when none is left. Never raises."""
+        """Close every open bubble by its own close control. True when none is left. Never raises. It never touches a
+        composer: after a click on send whose fate is unknown, this is all that may be done."""
         try:
             for _ in range(3):
                 button = await self.pick('close')
@@ -451,16 +597,29 @@ class Conversation:
             return False
 
     async def tidy(self):
-        """After a failure before the click on send: take back what was typed (LinkedIn keeps a draft per thread, and a
-        later message would be typed after it) and close the box. Never raises; a draft left behind refuses the next
-        send by itself (`message_draft`)."""
+        """After a failure BEFORE the click on send: take back what was typed (LinkedIn keeps a draft per thread, and a
+        later message would be typed after it) and close the box. Only in the one bubble that names her, and only with
+        the focus inside its composer (Control+A anywhere else selects the page). Waits first for a word still on its
+        way. Never raises; a draft left behind refuses the next send by itself (`message_draft`)."""
         try:
-            composer = await self.pick('composer') if self.typed else None
-            if composer is not None:
-                await composer.click(timeout=TIMEOUT)
-                await self.tab.keyboard.press('Control+A')
-                await self.tab.keyboard.press('Backspace')
-                self.typed = False
+            if self.typed:
+                await self.tab.wait_for_timeout(1500)
+                for _ in range(2):
+                    state = await self.look()
+                    if state['boxes'] != 1 or state['owner'] not in OWNERS or state['in_box'] != 1:
+                        break
+                    if state['empty'] is True:
+                        self.typed = False
+                        break
+                    composer = await self.pick('composer')
+                    if composer is None:
+                        break
+                    await composer.click(timeout=TIMEOUT)
+                    if (await self.look())['focused'] is not True:
+                        break
+                    await self.tab.keyboard.press('Control+A')
+                    await self.tab.keyboard.press('Backspace')
+                    await self.tab.wait_for_timeout(400)
         except Exception:
             pass
         if self.clicked:

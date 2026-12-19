@@ -4,6 +4,7 @@ The pause before each LinkedIn call and the per-account budgets are the guards o
 has a floor (PAUSE_FLOOR) whatever the environment says, and a ceiling so the backend's 75 s wait still covers the
 queue, the pause and LinkedIn's 30 s (docs/navegador-contrato.md)."""
 import hashlib
+import math
 import os
 import re
 from dataclasses import dataclass, field
@@ -37,6 +38,7 @@ BUDGET_ENV = {('read', 'hour'): 'NAVEGADOR_LECTURAS_HORA', ('read', 'day'): 'NAV
 # Seconds between two private messages of one account: to another person (MESSAGE_GAP) and to the same one, the second
 # message of a pair (MESSAGE_PAIR_GAP). Floors whatever the environment says: two messages in the same second are a bot.
 MESSAGE_GAP, MESSAGE_GAP_FLOOR = 600.0, 60.0
+MESSAGE_DAY_CEILING = 25  # whatever NAVEGADOR_MENSAJES_DIA says: more first messages a day than this is not a person
 MESSAGE_PAIR_GAP, MESSAGE_PAIR_GAP_FLOOR = 45.0, 20.0
 ACCOUNT = re.compile(r'[a-z0-9][a-z0-9_\-]{0,62}')  # the backend's ConnectorAccount.external_account_id
 # Where a browser goes out to the internet: straight (DIRECT) or through a proxy given as scheme://host:port, never with
@@ -126,6 +128,8 @@ def number(env, name, default, cast=int):
         value = cast(raw)
     except ValueError:
         raise ConfigError(f'{name} debe ser un número.') from None
+    if not math.isfinite(value):  # «nan» compares false with everything: no floor or ceiling would hold it
+        raise ConfigError(f'{name} debe ser un número finito.')
     if value < 0:
         raise ConfigError(f'{name} no puede ser negativo.')
     return value
@@ -160,6 +164,7 @@ def load(env=None, need_token=True):
     if need_token and len(token) < TOKEN_MIN:
         raise ConfigError(f'Falta NAVEGADOR_TOKEN (al menos {TOKEN_MIN} caracteres): el servicio no arranca sin él.')
     budgets = {key: number(env, name, BUDGETS[key]) for key, name in BUDGET_ENV.items()}
+    budgets[('message', 'day')] = min(budgets[('message', 'day')], MESSAGE_DAY_CEILING)
     default, own = proxy('NAVEGADOR_PROXY', env.get('NAVEGADOR_PROXY')), proxies(env)
     user, password = env.get('NAVEGADOR_PROXY_USUARIO') or '', env.get('NAVEGADOR_PROXY_CLAVE') or ''
     if bool(user) != bool(password):

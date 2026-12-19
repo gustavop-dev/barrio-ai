@@ -182,7 +182,8 @@ def application(request):
 
 def message(request):
     """Service-local fixed DOM operations on one member's profile page, never a fetch route or a caller-supplied
-    selector/script: the probe (a read, no fields) and the send (a write: the text, and the thread state it expects)."""
+    selector/script: the probe (a read; `force: true` alone lets it click «Enviar mensaje» on someone who is not 1st
+    degree) and the send (a write: the text, and the thread state it expects)."""
     body = request.body
     if request.method != 'POST' or not isinstance(body, dict) or not request.path.startswith('/in/') \
             or not request.path.endswith('/') or not rutas.MEMBER.fullmatch(request.path[4:-1]):
@@ -190,8 +191,11 @@ def message(request):
     action = body.get('action')
     if action not in ('box', 'send') or request.operation != 'message_' + action:
         refuse('paso de mensaje fuera de la lista')
-    if set(body) != ({'action'} if action == 'box' else {'action', 'text', 'expect', 'count'}) \
-            or request.write != (action == 'send'):
+    if action == 'box':
+        shaped = set(body) == {'action'} or set(body) == {'action', 'force'} and body['force'] is True
+    else:
+        shaped = set(body) == {'action', 'text', 'expect', 'count'}
+    if not shaped or request.write != (action == 'send'):
         refuse('paso de mensaje mal marcado')
     if action == 'send':
         why = rutas.message_text(body['text'])

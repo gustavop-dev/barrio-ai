@@ -58,13 +58,18 @@ NOTE_LIMIT = 300  # characters LinkedIn takes in an invitation note
 # A private message to a 1st-degree connection (the navegador service's `message` operations, navegador/mensajes.py).
 # These are Barrio's own limits, not LinkedIn's: a first message is short, and the owner sends them in pairs (a greeting,
 # then the question), so a long text is a draft gone wrong. MESSAGE_AHEAD is how many messages of the account may
-# already stand unanswered in the thread before one more (the course's 4 messages, each sent as a pair, are 8).
+# already stand unanswered in the thread before one more: 3, so a thread never holds more than four of the account
+# without an answer of hers (a first contact is two).
 MESSAGE_LIMIT = 600
 MESSAGE_BREAKS = 4  # line breaks in one message (typed as Shift+Enter: a bare Enter may send)
-MESSAGE_AHEAD = 7
+MESSAGE_AHEAD = 3
 # A link in a first message is what LinkedIn's spam rules and people both read as a pitch: none leaves. A scheme, a
-# «www.» or a name with a common ending; a false positive only refuses a text, which someone then rewrites.
+# «www.» or a name with a common ending; a false positive only refuses a text, which someone then rewrites. A QUALITY
+# filter, not a boundary: an address written another way («ejemplo punto com», an ending not listed) passes it.
+# MESSAGE_MENTION: «@» at the start of a word opens the editor's mention list, and the keys typed after it would pick
+# a person instead of writing the text (an address like a@b.co is not at a word's start).
 MESSAGE_URL = re.compile(r'://|\bwww\.|\b[a-z0-9\-]{2,}\.(?:com|co|net|org|io|ai|app|dev|ly|me|es|mx|ar|cl|pe|us|info|link|page|site)\b', re.I)
+MESSAGE_MENTION = re.compile(r'(?:^|(?<=[\s(\[{¡¿"\'«“]))[@＠]')
 # A member's profile page by public identifier or profile id (ACo…), the only address the message operations take.
 MEMBER = re.compile(r'[A-Za-z0-9][A-Za-z0-9\-_%.]{1,99}')
 # The profile-views summary card counts LinkedIn's own window (the web says «past 90 days»; not checked against the
@@ -358,7 +363,7 @@ def profile_page(member):
 
 def message_text(text):
     """Why a text may not leave as a private message ('' when it may): empty or padded, too long, with a control
-    character or too many line breaks, or with a link. One rule for the allowlist, the service and the simulated account."""
+    character or too many line breaks, with a link, or with «@» at the start of a word. One rule for the allowlist, the service and the simulated account."""
     if not isinstance(text, str) or not text.strip() or text != text.strip():
         return 'vacío o con espacios al borde'
     if len(text) > MESSAGE_LIMIT:
@@ -367,6 +372,8 @@ def message_text(text):
         return f'con caracteres de control o más de {MESSAGE_BREAKS} saltos de línea'
     if MESSAGE_URL.search(text):
         return 'con un enlace'
+    if MESSAGE_MENTION.search(text):
+        return 'con «@» al inicio de una palabra (abriría la lista de menciones)'
     return ''
 
 

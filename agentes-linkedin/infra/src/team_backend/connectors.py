@@ -482,18 +482,18 @@ class FakeConnector:
         chat=next((c for c in self.state['chats'].values() if c['user']['id']==user['id']),None)
         rows=[m for m in (chat['messages'] if chat else [])]
         mine=sum(1 for m in rows if m['is_sender'])
-        thread={'exists':bool(rows),'messages':len(rows),'from_me':mine,'from_member':len(rows)-mine,
+        thread={'exists':bool(rows),'messages':len(rows),'from_me':mine,'from_member':len(rows)-mine,'unknown':0,
                 'last':None if not rows else 'me' if rows[-1]['is_sender'] else 'member',
                 'events':[{'from':'me' if m['is_sender'] else 'member','at':m['timestamp']} for m in rows[-20:]]}
         net=self.state['network'].get(user['id'],{'network_distance':'THIRD_DEGREE'})
         degree={'FIRST_DEGREE':1,'SECOND_DEGREE':2}.get(net['network_distance'],3)
         return user,chat,thread,degree
 
-    def message_box(self,user_id):
+    def message_box(self,user_id,force=False):
         self._read_fail();user,chat,thread,degree=self._thread(user_id)
         self.state.setdefault('message_calls',[]).append(('box',user['id']))
-        first=degree==1
-        return {'degree':degree,'button':1,'opened':first,'wall':'' if first else 'connect','thread':thread,
+        first=degree==1;clicked=first or bool(force)
+        return {'degree':degree,'button':1,'clicked':clicked,'owner':'link' if first else 'unknown','opened':first,'wall':'' if first else 'connect','thread':thread,
                 'composer':{'count':1 if first else 0,'empty':True if first else None},
                 'send':{'count':1 if first else 0,'enabled':False if first else None},
                 'counts':{},'where':'/in','refusal':'' if first else 'message_degree',
@@ -508,10 +508,11 @@ class FakeConnector:
         if degree!=1:raise ConnectorError('Simulado: no es una conexión de primer grado; no se envió nada.',status=422,kind='message_degree')
         if thread['from_member'] or thread['from_me']!=count:
             raise ConnectorError('Simulado: la conversación no está como se esperaba; no se envió nada.',status=422,kind='message_thread')
-        if (user['id'],count+1) in self.state.setdefault('message_attempts',[]):
+        said=' '.join(text.casefold().split())
+        if (user['id'],count+1) in self.state.setdefault('message_attempts',[]) or (user['id'],said) in self.state.setdefault('message_texts',[]):
             raise ConnectorError('Simulado: ese mensaje ya tuvo un intento; no se repite.',status=422,kind='message_repeated')
         mode=self._fail()
-        self.state['message_attempts'].append((user['id'],count+1))
+        self.state['message_attempts'].append((user['id'],count+1));self.state['message_texts'].append((user['id'],said))
         self.state.setdefault('message_calls',[]).append(('send',user['id'],text))
         if mode!='uncertain_not_applied':
             cid=next((k for k,c in self.state['chats'].items() if c is chat),None) or self.seed_chat(user['id'],[])

@@ -118,7 +118,7 @@ class DirectoConnector:
     # until its own switch is on (NAVEGADOR_MENSAJES_ENVIO) and its screen checks pass. `message_box` sends nothing: it
     # opens her message box and says what is there. `message_send` writes ONE text; an outcome it could not verify is
     # ConnectorUncertain and is never repeated. Its refusals carry a kind of linkedin_directo.servicio.MESSAGE_KINDS.
-    def message_box(self,user_id):return self._do('message_box',user_id)
+    def message_box(self,user_id,force=False):return self._do('message_box',user_id,force)
     def message_send(self,user_id,text,expect='empty',count=0):return self._do('message_send',user_id,text,expect,count)
     # Only here: the account's creator analytics (linkedin_directo.analitica.Workbook). The simulated account has no such
     # read, so callers check `hasattr(connector,'analytics')` (analitica.py) instead of a stub there.

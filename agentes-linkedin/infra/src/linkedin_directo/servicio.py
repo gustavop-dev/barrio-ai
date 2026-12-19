@@ -17,6 +17,9 @@ QUERIES = '/v1/cuentas/{}/consultas'
 RESUME = '/v1/cuentas/{}/reanudar'
 # The service waits 3 to 7 s before each call and gives LinkedIn 30 s inside the page: 75 s covers both.
 READ_TIMEOUT, CONNECT_TIMEOUT = 75.0, 5.0
+# A message operation types a text key by key and waits for its proof: the service gives it 90 s in the page
+# (navegador/mensajes.BUDGET) after the same 3 to 7 s.
+MESSAGE_TIMEOUT = 110.0
 # The service's own answers (anything but 200): (kind, pause, sent). `sent` = the call may have reached LinkedIn.
 SERVICE = {
     400: ('contract', False, False),  # the service did not understand the request
@@ -37,7 +40,10 @@ MESSAGE_KINDS = (
     'message_wall',      # an InMail, Premium or «connect first» wall instead of a message box
     'message_thread',    # the thread is not in the state the caller expected (she wrote, or the count differs)
     'message_draft',     # the composer already holds a text
-    'message_repeated',  # that message to that member already had an attempt (sent or uncertain): never a second
+    'message_repeated',  # that message (its place in the thread, or its text) to that member already had an attempt
+                         # (sent or uncertain): never a second
+    'message_latched',   # two sends in a row ended after the click without proof: the service sends no more messages
+                         # from that account until an operator looks (python -m navegador mensajes <cuenta> --reanudar)
 )
 # What the owner has to do when the service stopped the account: the callers put the message in the pause reason.
 TO_DO = {
@@ -64,7 +70,9 @@ class ServiceTransport(Transport):
                    'write': request.write, 'operation': request.operation, 'request_id': str(uuid.uuid4())}
         name = request.operation or request.kind
         try:
-            response = self.http.post(CALLS.format(quote(self.account, safe='')), json=payload)
+            slow = {'timeout': httpx.Timeout(max(MESSAGE_TIMEOUT, self.http.timeout.read or 0), connect=CONNECT_TIMEOUT)} \
+                if request.kind == 'message' else {}
+            response = self.http.post(CALLS.format(quote(self.account, safe='')), json=payload, **slow)
         except (httpx.ConnectError, httpx.ConnectTimeout):
             raise LinkedInError(f'El servicio navegador no respondió; {name} no salió.', kind='not_sent') from None
         except httpx.HTTPError as exc:

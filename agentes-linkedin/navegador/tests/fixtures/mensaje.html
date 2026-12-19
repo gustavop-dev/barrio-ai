@@ -19,10 +19,11 @@ function openBox(){
  draw();
 }
 function draw(){
- overlay.innerHTML=`<div class="msg-overlay-conversation-bubble"><header><h2>Ana Ficticia</h2>
+ overlay.innerHTML=`<div class="msg-overlay-conversation-bubble"><header class="msg-overlay-bubble-header"><h2><a href="${location.pathname}">Ana Ficticia</a></h2>
   <button aria-label="Cerrar tu conversación con Ana Ficticia" onclick="closeBox()">×</button></header>
-  <ul class="msg-s-message-list">${thread.map(m=>`<li class="msg-s-event-listitem ${m.from==='member'?'msg-s-event-listitem--other':''}">
-   <time datetime="${m.at}">${m.at}</time><p class="msg-s-event-listitem__body">${esc(m.text)}</p></li>`).join('')}</ul>
+  <ul class="msg-s-message-list">${thread.map(m=>`<li class="msg-s-event-listitem ${m.from==='member'?'msg-s-event-listitem--other':'msg-s-event-listitem--self'}">
+   <time datetime="${m.at}">${m.at}</time><p class="msg-s-event-listitem__body" style="white-space:pre-wrap">${esc(m.text)}</p></li>`).join('')}</ul>
+  ${thread.length?'':'<div class="msg-s-profile-card"><p>Ana Ficticia</p></div>'}
   <form onsubmit="return false"><div class="msg-form__contenteditable" contenteditable="true" role="textbox"
    aria-label="Escribe un mensaje…" oninput="sync()" onkeydown="key(event)" style="min-height:2em;border:1px solid"></div>
   <button type="submit" disabled onclick="sendIt()">Enviar</button></form></div>`;
