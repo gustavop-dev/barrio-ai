@@ -166,7 +166,7 @@ def application(request):
         refuse('datos de solicitud inválidos')
     if set(body)!=keys or request.write!=(action=='submit'):
         refuse('paso de solicitud mal marcado')
-    if action!='open' and (not isinstance(body['session'],str) or not re.fullmatch(r'[0-9a-f]{32}',body['session'])):
+    if action not in ('open','agent') and (not isinstance(body['session'],str) or not re.fullmatch(r'[0-9a-f]{32}',body['session'])):
         refuse('sesión de solicitud inválida')
     if action=='fill':
         values=body['values']
