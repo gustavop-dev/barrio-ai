@@ -576,3 +576,14 @@
   overflow-wrap: anywhere;
   margin-top: 12px;
 }
+/* Por aplicar: la casilla para elegir filas y copiar sus enlaces. */
+.pa-pick {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-0ff1ce);
+}
+.sg-sort:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

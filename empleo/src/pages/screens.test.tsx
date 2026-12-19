@@ -8,7 +8,7 @@ import { createMockTransport } from '../api/mock';
 import { createQueryClient } from '../api/queryClient';
 import { oferta } from '../api/empleo';
 import { App } from '../App';
-import { porAplicar } from './PorAplicar';
+import { enlaceDe, porAplicar } from './PorAplicar';
 let mock: ReturnType<typeof createMockTransport>;
 const clients: ReturnType<typeof createQueryClient>[] = [];
 function open(path = '/') {
@@ -47,7 +47,7 @@ describe('02: la bandeja de la oficina y el tablero de entrevistas', () => {
     open('/por-aplicar');
     const hoja = await screen.findByRole('region', { name: 'Hoja de ofertas por aplicar' });
     const antes = porAplicar(mock.data.ofertas.map(oferta)).length;
-    await user.click(within(hoja).getAllByRole('checkbox')[0]!);
+    await user.click(within(hoja).getAllByRole('checkbox', { name: /^Ya apliqué a / })[0]!);
     await waitFor(() => expect(mock.calls.some((c) => c.path.endsWith('/decision'))).toBe(true));
     await waitFor(() => expect(porAplicar(mock.data.ofertas.map(oferta)).length).toBe(antes - 1));
   });
@@ -61,6 +61,17 @@ describe('02: la bandeja de la oficina y el tablero de entrevistas', () => {
     ask.mockRestore();
     await user.click(screen.getByRole('button', { name: 'Ver el detalle de Casa Lumen (ejemplo)' }));
     expect(await screen.findByRole('link', { name: /Abrir la oferta original/ })).toBeVisible();
+  });
+  it('copia el enlace de una fila, o los de varias seleccionadas, uno por línea', async () => {
+    const user = userEvent.setup();
+    open('/por-aplicar');
+    const hoja = await screen.findByRole('region', { name: 'Hoja de ofertas por aplicar' });
+    const filas = porAplicar(mock.data.ofertas.map(oferta));
+    await user.click(within(hoja).getAllByRole('button', { name: /^Copiar el enlace de / })[0]!);
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(enlaceDe(filas[0]!)));
+    await user.click(screen.getByRole('button', { name: 'Seleccionar todas' }));
+    await user.click(screen.getByRole('button', { name: new RegExp(`^Copiar ${filas.length} enlaces?$`) }));
+    await waitFor(async () => expect(await navigator.clipboard.readText()).toBe(filas.map(enlaceDe).join('\n')));
   });
   it('la bandeja sigue en su dirección', async () => {
     open('/tu-turno');
