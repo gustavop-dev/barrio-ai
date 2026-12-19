@@ -7,6 +7,7 @@
   estado [<cuenta>]            perfil, sesión, parada, salida y consumo de cada cuenta
   salida <cuenta> [--aceptar]  la salida a internet de la cuenta; --aceptar la cambia a la configurada
   canario <cuenta>             la revisión diaria, solo lectura, a través del servicio en marcha
+  mensaje <cuenta> <persona>   qué muestra el cuadro de mensajes de UNA persona; no escribe ni envía nada (sondeo.py)
   rodaje <cuenta>              la prueba de resistencia de la fase 4: un día de producción, día tras día
   rodaje estado [<cuenta>]     los últimos días de rodaje en una tabla
 
@@ -191,11 +192,15 @@ def main(argv=None):
     canary = orders.add_parser('canario', help='revisión diaria de solo lectura')
     canary.add_argument('cuenta')
     canary.add_argument('--url', help='dirección del servicio (por defecto NAVEGADOR_URL o 127.0.0.1:NAVEGADOR_PUERTO)')
+    probe = orders.add_parser('mensaje', help='sondeo del cuadro de mensajes de una persona; no envía nada')
+    probe.add_argument('cuenta')
+    probe.add_argument('persona', help='su identificador público (linkedin.com/in/<este>/) o su id de perfil (ACo…)')
+    probe.add_argument('--url', help='dirección del servicio (por defecto NAVEGADOR_URL o 127.0.0.1:NAVEGADOR_PUERTO)')
     rodaje.options(orders.add_parser('rodaje', help='prueba de resistencia de la fase 4 (README «Rodaje»)'))
     args = parser.parse_args(argv)
     soak_status = args.orden == 'rodaje' and args.cuenta == 'estado'
     try:
-        settings = ajustes.load(need_token=args.orden in ('servir', 'canario', 'rodaje') and not soak_status)
+        settings = ajustes.load(need_token=args.orden in ('servir', 'canario', 'mensaje', 'rodaje') and not soak_status)
         if args.orden == 'rodaje':
             named = args.otra if soak_status else args.cuenta
             if named:  # none: RODAJE_CUENTA was empty too, and rodaje.main says so
@@ -218,8 +223,11 @@ def main(argv=None):
         return status(settings, name)
     if args.orden == 'salida':
         return internet_exit(settings, name, args.aceptar)
-    from .canario import run
     url = args.url or os.environ.get('NAVEGADOR_URL') or f'http://127.0.0.1:{settings.port}'
+    if args.orden == 'mensaje':
+        from . import sondeo
+        return sondeo.run(url, settings.token, name, args.persona, settings.data)
+    from .canario import run
     return run(url, settings.token, name, settings.data)
 
 

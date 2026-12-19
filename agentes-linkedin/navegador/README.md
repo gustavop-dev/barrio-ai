@@ -12,7 +12,8 @@ El contrato entre los dos lados está en `agentes-linkedin/infra/docs/navegador-
 - **Una llamada a la vez por cuenta**, y antes de cada una una pausa al azar de 3 a 7 s (configurable, nunca
   menos de 3 s).
 - **Topes por cuenta** por hora y por día, lecturas y escrituras por separado, y además un tope por día para cada
-  tipo de escritura (comentarios y respuestas, reacciones, seguimientos, invitaciones, aceptaciones). Agotado uno, la
+  tipo de escritura (comentarios y respuestas, reacciones, seguimientos, invitaciones, aceptaciones, postulaciones y
+  mensajes privados). Agotado uno, la
   llamada no sale y el backend recibe `422` con `code: budget` y los segundos que faltan para que haya cupo
   (`retry_after`). El backend no pausa la cuenta ni lo toma por un límite de LinkedIn: la acción queda aprobada y se
   reintenta después. Los números salen del ritmo real (ver [Topes frente al ritmo real](#topes-frente-al-ritmo-real)).
@@ -84,6 +85,9 @@ cuentas/<cuenta>/consumo.json     las llamadas de las últimas 24 h (para los to
 cuentas/<cuenta>/salida.json      la etiqueta de la última salida a internet de su sesión
 cuentas/<cuenta>/salida-rechazada.json  desde cuándo rechaza otra salida (solo una hora; se borra al resolverse)
 cuentas/<cuenta>/escrituras/      una ficha por request_id de escritura (7 días)
+cuentas/<cuenta>/mensajes/        una ficha permanente por persona y número de mensaje privado intentado (la persona
+                                  como resumen, nunca su nombre ni su id) y cuándo salió el último; no se borra
+sondeos/                          las respuestas de `python -m navegador mensaje` (ver «Mensajes privados»)
 cuentas/<cuenta>/rodaje/          el rodaje de la fase 4: un resumen por día y lo ya hecho (solo resúmenes con sal)
 canario/                          los informes del canario
 ```
@@ -142,6 +146,12 @@ respuesta está en `linkedin_directo/canario.py`.
 | `NAVEGADOR_SEGUIMIENTOS_DIA` | `30` | Seguimientos por día (RED-01) |
 | `NAVEGADOR_INVITACIONES_DIA` | `30` | Invitaciones por día (RED-02) |
 | `NAVEGADOR_ACEPTACIONES_DIA` | `15` | Aceptaciones por día (RED-04) |
+| `NAVEGADOR_POSTULACIONES_DIA` | `5` | Solicitudes sencillas enviadas por día |
+| `NAVEGADOR_MENSAJES_ENVIO` | `false` | Enviar mensajes privados. **Apagado**: el envío se rechaza (`422`, `message_off`) hasta ponerlo en `true`. El sondeo no depende de él. Ver «Mensajes privados» |
+| `NAVEGADOR_MENSAJES_DIA` | `10` | Mensajes privados por día (cada globo cuenta: 10 son 5 personas con su par) |
+| `NAVEGADOR_MENSAJES_ESPACIO_S` | `600` | Segundos mínimos entre un mensaje y el siguiente a **otra** persona (nunca menos de 60) |
+| `NAVEGADOR_MENSAJES_ESPACIO_PAR_S` | `45` | Segundos mínimos entre dos mensajes a la **misma** persona, el par (nunca menos de 20) |
+| `NAVEGADOR_SONDEOS_MENSAJE_DIA` | `20` | Veces al día que se abre el perfil de alguien para mirar o usar su cuadro de mensajes (sondeos y envíos) |
 | `NAVEGADOR_RECARGA_HORAS` | `6` | Cada cuánto se recarga la página de inicio de una cuenta |
 | `NAVEGADOR_CIERRE_INACTIVO_MIN` | vacío (`0`, nunca) | Cerrar el navegador de una cuenta tras estos minutos sin llamadas; ver «Memoria» arriba |
 | `NAVEGADOR_MEMORIA_MINIMA_MB` | `0` (nunca se mira); `1100` en `deploy/compose.prod.yaml` | MiB libres que hacen falta para abrir el navegador de una cuenta; por debajo, `503` con `code: memoria`. Ver «Memoria» arriba |
@@ -250,6 +260,97 @@ del siguiente: por eso cada tipo tiene más o menos 1,5 veces el tope del operad
 seguridad detrás de los topes del operador, no el ritmo: si un error del backend repitiera llamadas, se cortan aquí.
 Lo que más lee es la revisión de referentes (hasta 120 al día); pasarla a cada 6 h
 (`OPERATOR_OBSERVE_EVERY_MINUTES=360`) la deja en la mitad.
+
+## Mensajes privados
+
+Decisión de Gustavo del 18/12/2026: el equipo debe poder mandar el primer mensaje a una conexión que aceptó. Hasta ese
+día ningún mensaje privado podía salir de aquí ([INB-08](../../docs/funcionalidades/inbox.md#inb-08)). Lo que existe
+ahora es **solo la pieza del navegador y los dos métodos del conector**: ningún trabajo, agente ni pantalla los llama
+todavía, y **el envío está apagado** (`NAVEGADOR_MENSAJES_ENVIO=false`).
+
+**Estado real: construido, apagado y sin comprobar contra LinkedIn.** Nadie ha visto todavía cómo es el cuadro de
+mensajes en la cuenta real. Todos los selectores y textos que busca `navegador/mensajes.py` (el diccionario `ASSUMED`,
+en un solo sitio) son **supuestos**, sacados del cuadro de mensajes de siempre de LinkedIn; pueden estar todos mal en
+las páginas que hoy recibe la cuenta. Lo que no reconoce lo rechaza: nunca adivina. Antes de encender el envío hay que
+correr el sondeo una vez en la cuenta real, corregir `ASSUMED` con lo que devuelva y volver a sondear hasta que diga
+que la pantalla es la que el envío conoce.
+
+### Cómo se abre la conversación
+
+Se carga el perfil de la persona (`/in/<id>/`), como haría alguien, y se pulsa el único control «Enviar mensaje» de la
+cabecera. Es la única página que muestra a la vez su grado de conexión y el control para escribirle, y es la misma
+clase de navegación que el servicio ya hace con una oferta de empleo. No se usan las direcciones de mensajería: la de
+un hilo necesita un id que no existe antes del primer mensaje, y la de redactar lleva parámetros que habría que
+inventar.
+
+### Las dos operaciones
+
+Van por `/llamadas` con `kind: "message"`, `method: "POST"` y `path: "/in/<persona>/"` (su identificador público o su
+id de perfil `ACo…`). No aceptan selectores, direcciones ni código de quien llama.
+
+| Operación | Cuerpo | Qué hace |
+|---|---|---|
+| `message_box` (lectura) | `{"action": "box"}` | Abre el cuadro, lo describe y lo cierra. **No escribe ni envía nada.** |
+| `message_send` (escritura) | `{"action": "send", "text": "…", "expect": "empty" \| "last_from_me", "count": n}` | Escribe **un** mensaje, pulsa enviar **una** vez y comprueba que quedó en el hilo. |
+
+`expect` dice cómo tiene que estar el hilo antes de escribir: `empty` con `count: 0` (no hay nada), o `last_from_me`
+con los `count` mensajes que la cuenta ya mandó (de 1 a 7) y **ninguno de ella**. Así el segundo mensaje de un par solo
+sale cuando el primero ya se ve en el hilo. Si ella escribió algo, no sale nada: contestarle es cosa de Gustavo.
+
+El sondeo devuelve: `degree` (1, 2, 3 o `null` si no se reconoce), `button` (cuántos controles «Enviar mensaje»),
+`opened`, `wall` (`inmail`, `premium`, `connect` o vacío), `thread` (cuántos mensajes, cuántos de cada lado, de quién
+es el último y, de los últimos 20, **solo dirección y hora**), `composer` y `send` (cuántos hay y su estado),
+`counts`, `where`, `refusal` y `reason` (por qué el envío se negaría con esa pantalla, o vacío), `sending` (cómo está el
+interruptor), `closed` y `digest`: un resumen del HTML de la cabecera del perfil, de la conversación, de lo que rodea a
+cualquier cuadro de texto y de los diálogos (etiqueta, `role`, `aria-label`, `data-testid` y parecidos, clases, estado;
+texto solo de botones y horas). **Nunca el texto de un mensaje.** Las etiquetas de los controles del perfil pueden
+llevar el nombre de la persona.
+
+El envío devuelve `{"sent": true, "ordinal": n, "thread": {…}, "closed": true|false}`.
+
+### Cuándo se niega a enviar
+
+Todo esto es `422`, no salió nada, y **ninguno detiene la cuenta**:
+
+| `code` | Motivo |
+|---|---|
+| `message_off` | El envío está apagado en el servicio |
+| `message_degree` | No es conexión de primer grado |
+| `message_wall` | Hay un muro de InMail o Premium, o el perfil ofrece «Conectar» en vez de un mensaje |
+| `message_thread` | El hilo no está como se dijo: ella ya escribió, o la cuenta lleva otro número de mensajes |
+| `message_draft` | El cuadro de texto ya tenía algo escrito |
+| `message_repeated` | Ese mensaje (ese número) a esa persona ya tuvo un intento, enviado o incierto. No se repite nunca |
+| `message_screen` | La pantalla no es la que el código conoce: falta un control, hay más de uno, no se lee el grado, el hilo tiene algo que no se reconoce como mensajes, la página tardó. El motivo trae lo que se contó |
+| `budget` | Tope de mensajes del día, tope de sondeos, o aún no pasa el espacio mínimo; trae `retry_after` |
+| (sin código) | Fuera de la lista permitida: texto vacío, de más de 600 caracteres, con más de 4 saltos de línea, con caracteres de control o **con un enlace**; estado esperado inválido |
+
+Una pantalla que no se reconoce **no detiene la cuenta** (lección de las postulaciones del 18/12/2026, cuando un
+diálogo que no se reconocía la detuvo cada 30 minutos). La cuenta solo se detiene por lo de siempre: LinkedIn pide
+entrar o verificar, se pierde la cookie de sesión, o responde 429/999.
+
+Después de pulsar enviar, el servicio busca el texto como último mensaje de la cuenta en el hilo. Si no lo ve,
+contesta `504`: **incierto**, nunca «enviado», y no se reintenta. La ficha de ese mensaje queda para siempre y el
+backend tiene que mirar la bandeja para saber qué pasó.
+
+### El sondeo a mano, una vez, en el servidor
+
+```bash
+dc exec navegador python -m navegador mensaje <cuenta> <persona>
+```
+
+`<persona>` es lo que va después de `linkedin.com/in/`. Imprime un resumen y la respuesta entera, y la deja en
+`<datos>/sondeos/`. Sale con 0 si la pantalla es la que el envío conoce, 2 si no (lo normal la primera vez: con esa
+respuesta se corrige `ASSUMED`), 3 si la cuenta está detenida o sin sesión y 4 si no llegó a correr. Elegir a alguien
+de confianza: **puede ver la visita a su perfil**, y si tenía mensajes sin leer en ese hilo, pueden quedar leídos, como
+cuando lo abre una persona.
+
+### Lo que el servicio no puede cuidar solo
+
+- No sabe si la persona es un comprador, si el mensaje fue aprobado ni cuántos van en la semana: eso es del backend.
+- El hilo se lee de la pantalla con selectores supuestos. El backend debe comprobar antes, con sus lecturas de la
+  bandeja (`list_chats`, `list_chat_messages`), que no hay hilo o que está como espera.
+- Una invitación con nota puede aparecer como mensaje en el hilo (no comprobado): para esa persona `expect: "empty"`
+  se rechazaría.
 
 ## Rodaje
 
@@ -465,7 +566,12 @@ que un perfil abierto se note desde otro proceso, la pantalla y el cierre por in
 cgroup con archivos falsos); la conexión desde la app
 con procesos falsos (una a la vez, la vista solo con su clave y solo mientras dura, sus cuatro finales, qué parada
 quita y que la clave no va al registro);
-y el rodaje con un reloj falso (el plan del día, los topes, nada dos veces, las paradas y el resumen sin datos). Corren en CI (job
+el rodaje con un reloj falso (el plan del día, los topes, nada dos veces, las paradas y el resumen sin datos);
+y los mensajes privados (`tests/test_mensajes.py`): el interruptor, los topes y el espacio, que nada se repite, lo
+incierto, que una pantalla desconocida no detiene la cuenta, y las decisiones de los pasos sobre una página falsa. Los
+guiones que leen la página de verdad (`LOOK`, `PICK`, `DIGEST`) solo corren en `LocalMessageTests`, con un Chromium real
+sobre `tests/fixtures/mensaje.html` (HTML escrito a mano con el marcado **supuesto**); en CI no hay Chromium y esas
+pruebas se saltan, igual que las de las postulaciones. Corren en CI (job
 `navegador` de `.github/workflows/barrio-ai.yml`):
 
 ```bash

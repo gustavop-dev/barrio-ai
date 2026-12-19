@@ -1,0 +1,39 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Perfil sintético</title>
+<body>
+<!-- Synthetic fixture, written by hand. ASSUMED markup, NOT a claim about real markup: nothing here was observed on
+     LinkedIn. It only mirrors navegador/mensajes.ASSUMED so the fixed steps run in a real Chromium; when the probe has
+     shown the real markup, this file and those selectors change together. Every name and text is invented. -->
+<main>
+<section id="card"><h1>Ana Ficticia</h1><span class="dist-value">· 1er</span>
+<button aria-label="Enviar mensaje a Ana Ficticia" onclick="openBox()">Enviar mensaje</button>
+<button aria-label="Más acciones">Más</button></section>
+<section><h2>Acerca de</h2><p>Texto sintético.</p></section>
+</main>
+<div id="overlay"></div>
+<script>
+window.sent=0;window.wall=false;window.lost=false;
+window.thread=[];
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+function openBox(){
+ if(window.wall){overlay.innerHTML='<div role="dialog"><h2>Prueba Premium</h2><p>Escríbele con un mensaje InMail</p></div>';return;}
+ draw();
+}
+function draw(){
+ overlay.innerHTML=`<div class="msg-overlay-conversation-bubble"><header><h2>Ana Ficticia</h2>
+  <button aria-label="Cerrar tu conversación con Ana Ficticia" onclick="closeBox()">×</button></header>
+  <ul class="msg-s-message-list">${thread.map(m=>`<li class="msg-s-event-listitem ${m.from==='member'?'msg-s-event-listitem--other':''}">
+   <time datetime="${m.at}">${m.at}</time><p class="msg-s-event-listitem__body">${esc(m.text)}</p></li>`).join('')}</ul>
+  <form onsubmit="return false"><div class="msg-form__contenteditable" contenteditable="true" role="textbox"
+   aria-label="Escribe un mensaje…" oninput="sync()" onkeydown="key(event)" style="min-height:2em;border:1px solid"></div>
+  <button type="submit" disabled onclick="sendIt()">Enviar</button></form></div>`;
+}
+function sync(){document.querySelector('form button').disabled=!document.querySelector('[role=textbox]').innerText.trim();}
+// A bare Enter sends, as the real composer may: the steps must type a line break as Shift+Enter.
+function key(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendIt();}}
+function sendIt(){
+ const text=document.querySelector('[role=textbox]').innerText;window.sent++;
+ if(window.lost)return;
+ thread.push({from:'me',text,at:'2026-12-18T10:00:00Z'});draw();
+}
+function closeBox(){overlay.innerHTML='';}
+</script></body></html>

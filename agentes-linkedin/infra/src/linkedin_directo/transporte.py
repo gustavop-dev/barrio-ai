@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 from .errores import LinkedInError, Uncertain
 
-KINDS = ('voyager', 'sdui', 'page', 'application')
+KINDS = ('voyager', 'sdui', 'page', 'application', 'message')
 # The headers each kind of call carries. The service adds the csrf-token (the page's JSESSIONID, read inside the page,
 # never sent to us) and, for the server-driven UI, the x-li-* headers of the page's own latest call; nothing else.
 HEADERS = {
@@ -36,7 +36,9 @@ CODE = re.compile(r'[A-Za-z][A-Za-z0-9_]{1,59}')
 class Request:
     method: str  # GET or POST
     path: str  # on www.linkedin.com, query included and already encoded
-    kind: str  # voyager (JSON API), sdui (server-driven UI, a component stream) or page (an HTML document)
+    # voyager (JSON API), sdui (server-driven UI, a component stream), page (an HTML document), or one of the two
+    # service-local DOM operations, never a fetch: application (Easy Apply steps) and message (a member's message box)
+    kind: str
     body: dict | None = None
     write: bool = False
     operation: str = ''  # the connector method that sends it: the service's budgets and audit
@@ -123,7 +125,7 @@ def check_answer(request, answer):
         raise LinkedInError(f'LinkedIn: HTTP {status} en {name}' + (f' ({code}).' if code else '.'),
                             kind=f'linkedin/{code}' if code else 'not_found' if status == 404 else 'http_error',
                             status=status)
-    if request.kind not in ('voyager', 'application'):
+    if request.kind not in ('voyager', 'application', 'message'):
         return text
     if not isinstance(data, dict):
         if request.write:

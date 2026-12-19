@@ -16,6 +16,10 @@
 7. a random pause, then the page checked (on LinkedIn, the session cookie there, no 429/999 on its own calls);
 8. ONE fetch from inside the page, or one fixed application step (solicitudes.py), never a retry.
    An application reserves the page between calls, discards on failure and marks submit permanently per offer.
+   A message operation (mensajes.py) is one call: the probe reads a member's message box; the send, off unless
+   settings.messages, has its own daily cap and spacing and marks each message permanently per member. A screen it
+   does not recognize refuses that call (422 `message_screen`) and NEVER stops the account: only LinkedIn pushing back
+   does (the incident of 2026-12-18: an unrecognized dialog of the applications stopped the account every 30 minutes).
 
 The answer is judged with the backend's own check_answer: pushback (401/403/429/999, a redirect, a login, checkpoint or
 CAPTCHA page, HTML where data was expected) stops the account, and so do the page leaving for a login or checkpoint
@@ -38,13 +42,14 @@ from linkedin_directo import permitidas, rutas
 from linkedin_directo.errores import LinkedInError, Uncertain
 from linkedin_directo.transporte import HEADERS, Answer, check_answer
 
-from . import memoria, pagina, solicitudes
+from . import memoria, mensajes, pagina, solicitudes
 from .almacen import IMPORTED, Store
 
 log = logging.getLogger('navegador')
 HOUR, DAY = 3600, 86400
 WORDS = {'read': 'lecturas', 'write': 'escrituras', 'hour': 'hora', 'day': 'día', 'comment': 'comentarios y respuestas',
-         'reaction': 'reacciones', 'follow': 'seguimientos', 'invitation': 'invitaciones', 'accept': 'aceptaciones', 'applications': 'postulaciones'}
+         'reaction': 'reacciones', 'follow': 'seguimientos', 'invitation': 'invitaciones', 'accept': 'aceptaciones', 'applications': 'postulaciones',
+         'message': 'mensajes privados', 'probe': 'sondeos del cuadro de mensajes'}
 WRITES = {rutas.COMMENT: 'comment', rutas.REACT: 'reaction', rutas.FOLLOW: 'follow'}  # by sduiid
 IDS = re.compile(r'urn(?::|%3A)li(?::|%3A)[^/]*|ACo[A-Za-z0-9_\-]{6,}|\d{5,}')
 TAG = re.compile(r'[A-Za-z][A-Za-z0-9_.]{0,100}')
@@ -61,9 +66,10 @@ class Refused(Exception):
 
 
 def write_kind(request):
-    """Which of the five writes an allowed request is, read from the request itself (not from its operation name): a
+    """Which of the writes an allowed request is, read from the request itself (not from its operation name): a
     comment and a reply share one."""
     if request.kind == 'application':return 'applications'
+    if request.kind == 'message':return 'message'
     if request.kind == 'voyager':
         return 'invitation' if request.path == rutas.voyager(rutas.INVITE) else 'accept'
     return WRITES.get((parse_qs(urlsplit(request.path).query).get('sduiid') or [''])[0], '')
@@ -304,6 +310,7 @@ class Account:
 
     async def _send(self, request, request_id, arrived):
         if request.kind == 'application':return await self._send_application(request,request_id,arrived)
+        if request.kind == 'message':return await self._send_message(request,request_id,arrived)
         if self.application:raise Refused(503, 'hay una solicitud abierta; espera a que termine')
         self._not_stopped()  # again: a call queued behind the one that stopped the account
         kinds = ('write', write_kind(request)) if request.write else ('read',)
@@ -439,3 +446,88 @@ class Account:
             if isinstance(exc,pagina.Stop):raise Refused(409,'LinkedIn frenó la solicitud; la cuenta se detiene.') from None
             if isinstance(exc,solicitudes.Changed):reason=str(exc)
             raise Refused(422,reason,code='application_shape') from None
+
+    def _message_gap(self, member):
+        """Refused(422, code 'budget', retry_after) while the last private message is too recent: settings.message_gap
+        after one to another person, settings.message_pair_gap after one to this same member (the second of a pair).
+        An attempt whose fate is unknown counts: it may have left."""
+        last = self.store.last_message()
+        if not last:
+            return
+        gap = self.settings.message_pair_gap if last.get('member') == member else self.settings.message_gap
+        left = last['at'] + gap - self.clock()
+        if left > 0:
+            raise Refused(422, f'aún no pasa el espacio mínimo entre mensajes privados ({gap:.0f} s); no salió nada',
+                          code='budget', retry_after=max(1, math.ceil(left)))
+
+    async def _send_message(self, request, request_id, arrived):
+        """One message operation (mensajes.py) under the same lock, stop flag, pacing, budgets and durable write records
+        as every other call. The probe is a read with its own daily cap. The send is a write: off unless
+        settings.messages, capped per day and spaced, and marked per member and ordinal at the click, forever, so a
+        message that may have left is never sent again. Only LinkedIn pushing back stops the account."""
+        body = request.body
+        send, pressed, talk = body['action'] == 'send', False, None
+        member = mensajes.member_key(request.path)
+        ordinal = body['count'] + 1 if send else 0
+        try:
+            self._not_stopped()
+            if self.application:raise Refused(503, 'hay una solicitud abierta; espera a que termine')
+            if send:
+                if not self.settings.messages:
+                    raise Refused(422, 'el envío de mensajes privados está apagado en el servicio '
+                                       '(NAVEGADOR_MENSAJES_ENVIO); no salió nada', code='message_off')
+                if self.store.message_attempt(member, ordinal):
+                    raise Refused(422, 'ese mensaje a esa persona ya tuvo un intento de envío; no se repite',
+                                  code='message_repeated')
+                self._budget(('write', 'message'))
+                self._message_gap(member)
+            self._budget(('read', 'probe'))  # either one loads her profile
+            page = await self._open(arrived)
+            await self.sleep(self.rand(*self.settings.pause))
+            self._not_stopped()
+            if self.clock() - arrived > self.settings.deadline:
+                raise Refused(503, 'se agotó el plazo antes de abrir la conversación; no salió nada')
+            # The profile load, the box, the typing (mensajes.TYPING_MS) and the proof fit the backend's 75 s wait.
+            async with asyncio.timeout(55 if send else 45):
+                talk = mensajes.Conversation(page, request.path, self.rand)
+                self.store.count(('read', 'probe'), self.clock())
+                if not send:
+                    result = await talk.probe(self.settings.messages)
+                else:
+                    button = await talk.ready(body['text'], body['expect'], body['count'])
+                    self._not_stopped()
+                    self._budget(('write', 'message'))
+                    self.store.sending(request_id, self.clock())
+                    self.store.attempt_message(member, ordinal, request_id, self.clock())
+                    self.store.count(('write', 'message'), self.clock())
+                    pressed = True  # uncertainty starts at the click boundary, never retried
+                    result = await talk.send(button, body['text'], body['count'])
+            answer = Answer(200, json.dumps(result, ensure_ascii=False), 'application/json')
+            if send:
+                self.store.message_sent(member, ordinal, request_id, self.clock())
+                self.store.answered(request_id, answer.__dict__, self.clock())
+            log.info('cuenta=%s op=%s -> 200', self.name, request.operation)
+            return answer
+        except Exception as exc:
+            if self.page and not isinstance(exc, pagina.Stop):
+                try:why = await self.page.trouble()
+                except Exception:why = ''
+                if why:exc = pagina.Stop(why, session=pagina.lost_session(why))
+            # The cause, for whoever reads the log: our own sentences and counts, never anything the page showed.
+            log.warning('cuenta=%s op=%s no se hizo: %s %s', self.name, request.operation, type(exc).__name__, str(exc)[:300])
+            if talk and not pressed and not isinstance(exc, pagina.Stop):
+                try:await asyncio.wait_for(talk.tidy(), 10)
+                except Exception:pass
+            if isinstance(exc, pagina.Stop):
+                await self._stop(str(exc), exc.session)
+            if pressed:raise Refused(504, 'el mensaje pudo haber salido; no se repetirá') from None
+            if isinstance(exc, Refused):raise
+            if isinstance(exc, pagina.Stop):raise Refused(409, 'LinkedIn frenó al abrir la conversación; la cuenta se detiene') from None
+            if isinstance(exc, mensajes.Refusal):raise Refused(422, str(exc), code=exc.code) from None
+            # A screen this code does not know is ours to mend, not LinkedIn pushing back: this call is refused with what
+            # was counted, and the account goes on (it is NOT stopped).
+            slow = isinstance(exc, TimeoutError) or type(exc).__name__ == 'TimeoutError'
+            reason = str(exc) if isinstance(exc, mensajes.Changed) else \
+                'LinkedIn tardó demasiado en mostrar la conversación; no se envió nada.' if slow else \
+                'La pantalla de mensajes no se reconoce; no se envió nada.'
+            raise Refused(422, reason, code='message_screen') from None

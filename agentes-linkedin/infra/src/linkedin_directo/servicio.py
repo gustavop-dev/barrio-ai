@@ -29,6 +29,16 @@ SERVICE = {
     503: ('not_sent', False, False),  # browser not ready or busy: nothing left (another internet exit: 'egress', below)
     504: ('network', False, True),  # the call left the page and its answer did not come back in time
 }
+# A 422 of the message operations (navegador/mensajes.py), by its `code`: nothing was sent in any of them.
+MESSAGE_KINDS = (
+    'message_off',       # the service's send switch is off (NAVEGADOR_MENSAJES_ENVIO)
+    'message_screen',    # the screen is not the one the service knows (a control missing or repeated): ours to mend
+    'message_degree',    # she is not a 1st-degree connection
+    'message_wall',      # an InMail, Premium or «connect first» wall instead of a message box
+    'message_thread',    # the thread is not in the state the caller expected (she wrote, or the count differs)
+    'message_draft',     # the composer already holds a text
+    'message_repeated',  # that message to that member already had an attempt (sent or uncertain): never a second
+)
 # What the owner has to do when the service stopped the account: the callers put the message in the pause reason.
 TO_DO = {
     409: 'Revisa LinkedIn a mano en el navegador del servicio (verificación, aviso o restricción) y, cuando esté bien, '
@@ -79,9 +89,12 @@ class ServiceTransport(Transport):
                                     f'nada. {EGRESS_TO_DO.format(self.account)}', kind='egress',
                                     status=response.status_code, since=since)
             if response.status_code==422:
-                try:shape=response.json().get('code')=='application_shape'
-                except (ValueError,AttributeError):shape=False
-                if shape:kind='unreadable'
+                try:code=response.json().get('code')
+                except (ValueError,AttributeError):code=''
+                if code=='application_shape':kind='unreadable'
+                # The message operations' own refusals, each a kind the caller can tell apart (MESSAGE_KINDS):
+                # nothing left in any of them.
+                elif code in MESSAGE_KINDS:kind=code
             hint = TO_DO.get(response.status_code, '').format(self.account)
             raise LinkedInError(f'Servicio navegador: HTTP {response.status_code} en {name} ({_reason(response)}).'
                                 + (f' {hint}' if hint else ''), kind=kind, status=response.status_code, pause=pause)

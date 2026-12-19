@@ -12,6 +12,8 @@ forgets nothing that guards LinkedIn:
 - salida-rechazada.json  since when that refusal lasts (only a time): the backend tells the owner once per episode. Gone
                  once the account opens by its exit again or an operator accepts the new one.
 - postulaciones/ permanent per-job submit attempts, including uncertain ones; never pruned or reset with budgets.
+- mensajes/      permanent per-member, per-ordinal send attempts of private messages (the member as a hash, never a
+                 name or an id), including uncertain ones, and when the last one left; never pruned or reset.
 - escrituras/    one file per write's request_id: LinkedIn's answer, or `sending` while it is out (and forever if the
                  process died mid-send). A repeated id gets the stored answer back, never a second send.
 
@@ -158,3 +160,38 @@ class Store:
     def attempt_application(self,path,request_id,now):
         write_json(self.root / 'postulaciones' / (path.strip('/').split('/')[-1]+'.json'),
                    {'request_id':request_id,'at':now})
+
+    # --- private messages: one permanent record per member and ordinal (her 1st, 2nd... message from the account) ------
+    def _message_path(self, member, ordinal):
+        return self.root / 'mensajes' / f'{member}-{int(ordinal)}.json'
+
+    def message_attempt(self, member, ordinal):
+        """The record of an attempt to send that message ({'state': 'sending'|'sent', ...}), or None. An unreadable
+        one counts as an attempt whose fate is unknown. `member` is mensajes.member_key: a hash."""
+        target = self._message_path(member, ordinal)
+        if not target.exists():
+            return None
+        record = read_json(target)
+        return record if isinstance(record, dict) and record else {'state': 'sending'}
+
+    def attempt_message(self, member, ordinal, request_id, now):
+        """Written at the click boundary: from here the message may have left, and it is never sent again."""
+        write_json(self._message_path(member, ordinal), {'state': 'sending', 'request_id': request_id, 'at': now})
+        write_json(self.root / 'mensajes' / 'ultimo.json', {'member': member, 'at': now})
+
+    def message_sent(self, member, ordinal, request_id, now):
+        """The message was seen in the thread after sending."""
+        write_json(self._message_path(member, ordinal), {'state': 'sent', 'request_id': request_id, 'at': now})
+
+    def last_message(self):
+        """{'member', 'at'} of the last attempt to send a private message, or None: the spacing counts from it."""
+        path = self.root / 'mensajes' / 'ultimo.json'
+        data = read_json(path)
+        if data is None:
+            return None
+        if isinstance(data, dict) and isinstance(data.get('at'), (int, float)) and not isinstance(data['at'], bool):
+            return data
+        try:  # unreadable: someone was written to, so the spacing counts from the file's own time
+            return {'member': '', 'at': path.stat().st_mtime}
+        except OSError:
+            return {'member': '', 'at': time.time()}

@@ -110,9 +110,16 @@ class DirectoConnector:
     def accept_invitation(self,request_id):return self._do('accept_invitation',request_id)
     def own_audience(self):return self._do('own_audience')
     def profile_views(self,days=14):return self._do('profile_views',days)
-    # Inbox: reads only. Nothing here sends, marks as read or edits a message.
+    # Inbox reads: nothing in these two sends, marks as read or edits a message.
     def list_chats(self,limit=20,inbox='CLASSIC_PRIMARY'):return self._do('list_chats',limit,inbox)
     def list_chat_messages(self,chat_id,limit=10):return self._do('list_chat_messages',chat_id,limit)
+    # A first message to a 1st-degree connection (owner's decision of 2026-12-18; until then INB-08 forbade any send).
+    # Only the connector methods exist: no job, agent or view calls them yet, and the navegador service refuses the send
+    # until its own switch is on (NAVEGADOR_MENSAJES_ENVIO) and its screen checks pass. `message_box` sends nothing: it
+    # opens her message box and says what is there. `message_send` writes ONE text; an outcome it could not verify is
+    # ConnectorUncertain and is never repeated. Its refusals carry a kind of linkedin_directo.servicio.MESSAGE_KINDS.
+    def message_box(self,user_id):return self._do('message_box',user_id)
+    def message_send(self,user_id,text,expect='empty',count=0):return self._do('message_send',user_id,text,expect,count)
     # Only here: the account's creator analytics (linkedin_directo.analitica.Workbook). The simulated account has no such
     # read, so callers check `hasattr(connector,'analytics')` (analitica.py) instead of a stub there.
     def analytics(self,start,end,order=None):return self._do('analytics',start,end,order)
