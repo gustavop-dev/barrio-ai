@@ -521,7 +521,35 @@ def _review_matches(html,bank):
         if not answers.follow_company(q) and q.kind!='file':pairs.append((q.text,_observed(q.prefilled)))
     expected=[(r['text'],r['answer']) for r in bank.values() if r['kind']!='file' and r['source']!='regla:no_seguir_empresa']
     # A duplicate label cannot prove which question's answer is being reviewed.
-    return bool(expected) and len({k for k,v in expected})==len(expected) and sorted(pairs)==sorted(expected)
+    if not expected or len({k for k,v in expected})!=len(expected):return False
+    if sorted(pairs)==sorted(expected):return True
+    return _review_shown(tree,bank)
+
+
+def _review_shown(tree,bank):
+    """OBSERVED 2026-12-19, the real review page: under each section, one block per answer holding exactly two <p>, the
+    question (without its asterisk) and the value; the résumé is shown by its file name alone; the telephone's country
+    code and an answer left blank are not shown. Every pair shown must be an answer of ours with that very value, every
+    answer of ours must be shown unless it is one of those two, and the résumé's name must be on the page."""
+    def plain(text):return ' '.join(str(text).replace('*',' ').split()).casefold()
+    shown={};texts=set()
+    for node in tree.root.walk():
+        if not hasattr(node,'tag'):continue
+        kids=[n for n in node.children if hasattr(n,'tag')]
+        if [n.tag for n in kids]==['p','p']:
+            label=plain(kids[0].text())
+            if label in shown:return False
+            shown[label]=' '.join(kids[1].text().split())
+        if node.tag in ('p','span'):texts.add(' '.join(node.text().split()))
+    if not shown:return False
+    rows={plain(r['text']):r for r in bank.values() if r['kind']!='file' and r['source']!='regla:no_seguir_empresa'}
+    if any(label not in rows or ' '.join(rows[label]['answer'].split())!=value for label,value in shown.items()):return False
+    for label,row in rows.items():
+        if label in shown:continue
+        if row['kind']=='radio' and str(row['source']).startswith('curriculum:'):
+            if row['answer'] not in texts:return False
+        elif row['answer']!='' and not (row['kind']=='select' and row['source']=='empleo.telefono'):return False
+    return True
 
 
 def _observed(value):
