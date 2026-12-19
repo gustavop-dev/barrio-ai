@@ -471,3 +471,17 @@ y el rodaje con un reloj falso (el plan del día, los topes, nada dos veces, las
 ```bash
 PYTHONPATH=../infra/src uv run python -m unittest discover -s tests -t . -v
 ```
+
+## Agente general de formularios
+
+`NAVEGADOR_AGENTE=true` enciende `navegador/agente.py`: un agente (browser-use, el mismo pin del servicio `externo`)
+que abre la oferta en una pestaña propia del navegador de la cuenta, llena la solicitud sencilla con su criterio y la
+envía. Reemplaza los pasos fijos de `solicitudes.py` cuando el backend tiene `POSTULACIONES_AGENTE=true`.
+
+- El backend lo arranca (`application_agent`, con lo que el miembro confirmó de sí mismo) y le pregunta cómo va
+  (`application_agent_status`); mientras corre, la cuenta no atiende otra llamada.
+- En código queda lo que no se le cree al modelo: solo puede abrir `linkedin.com`; «enviada» es únicamente cuando la
+  página muestra la confirmación de LinkedIn (si el agente dice que envió y no se ve, queda «incierta» y no se repite);
+  si termina en un inicio de sesión o una verificación, la cuenta se detiene como en cualquier otra llamada.
+- Usa el presupuesto diario de postulaciones y la marca permanente por oferta de siempre.
+- El navegador se abre con un puerto de depuración en `127.0.0.1` del contenedor, que es por donde entra el agente.

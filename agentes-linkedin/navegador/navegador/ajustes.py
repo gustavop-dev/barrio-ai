@@ -77,6 +77,10 @@ class Settings:
     # default here, for a laptop; deploy/compose.prod.yaml sets 1100 on the server). README «Memoria».
     min_memory_mb: int = 0
     headless: bool = False
+    # The general agent that fills Easy Apply forms (agente.py): off unless NAVEGADOR_AGENTE=true. It needs the model's
+    # key in the service's environment and opens the browser with a debugging port on 127.0.0.1 only.
+    agent: bool = False
+    agent_model: str = 'claude-sonnet-5-5'
     host: str = '127.0.0.1'
     port: int = 8790
     proxy: str = ''  # every account's egress unless `proxies` names its own ('' = straight out)
@@ -161,6 +165,8 @@ def load(env=None, need_token=True):
         idle_minutes=number(env, 'NAVEGADOR_CIERRE_INACTIVO_MIN', 0.0, float),
         min_memory_mb=number(env, 'NAVEGADOR_MEMORIA_MINIMA_MB', 0),
         headless=(env.get('NAVEGADOR_HEADLESS') or 'false').lower() == 'true',
+        agent=(env.get('NAVEGADOR_AGENTE') or 'false').strip().lower() == 'true',
+        agent_model=env.get('NAVEGADOR_AGENTE_MODELO') or 'claude-sonnet-5-5',
         host=env.get('NAVEGADOR_HOST') or '127.0.0.1',
         port=number(env, 'NAVEGADOR_PUERTO', 8790),
         proxy=default,

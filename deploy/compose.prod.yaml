@@ -178,6 +178,10 @@ services:
       NAVEGADOR_INVITACIONES_DIA: ${NAVEGADOR_INVITACIONES_DIA:-}
       NAVEGADOR_ACEPTACIONES_DIA: ${NAVEGADOR_ACEPTACIONES_DIA:-}
       NAVEGADOR_POSTULACIONES_DIA: ${NAVEGADOR_POSTULACIONES_DIA:-}
+      # The general agent that fills Easy Apply forms (navegador/agente.py): off unless true. It calls the model itself.
+      NAVEGADOR_AGENTE: ${NAVEGADOR_AGENTE:-}
+      NAVEGADOR_AGENTE_MODELO: ${NAVEGADOR_AGENTE_MODELO:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       NAVEGADOR_PAUSA_MIN: ${NAVEGADOR_PAUSA_MIN:-3}
       NAVEGADOR_PAUSA_MAX: ${NAVEGADOR_PAUSA_MAX:-7}
       # Close an account's browser after this many idle minutes (empty or 0 = never, the default). Kept off on purpose:
