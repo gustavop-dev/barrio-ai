@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone as utc_zone
 from urllib.parse import urlsplit
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from . import alertas_slack, idioma, operador
@@ -308,13 +309,15 @@ NOTES = ('salario_ideal', 'por_horas_o_contrato', 'remoto_sin_confirmar')  # sai
 LATAM_PLACE = re.compile(r'\b(?:colombia|latam|latinoam[eé]rica|latin\s+america|am[eé]rica\s+latina|sudam[eé]rica|south\s+america|'
                          r'm[eé]xico|argentina|bra[sz]il|chile|per[uú]|ecuador|uruguay|paraguay|bolivia|costa\s+rica|panam[aá]|'
                          r'guatemala|rep[uú]blica\s+dominicana|dominican\s+republic)\b', re.I)
+STALE_SEARCH_HOURS = 30  # a search the daily cap left out yesterday looks further back, so its offers are not lost
 OPEN = ('cualquier_pais', 'latinoamerica', 'contratista', 'abierta_a_latinoamerica', 'abierta_a_cualquier_pais', 'contrata_contratistas_fuera')
 
 
 def latam_fixed():
     """OFERTAS_LATAM_FIJO: the member's fixed rule (19/12/2026). An offer must be fully remote and hireable from Latin
-    America: one that is not marked remote, or is placed outside Latin America and either asks for a permit or does not
-    say it hires there, is no_apta whatever else it says. Off by default."""
+    America: one that is not marked remote, or is placed outside Latin America and asks for a permit or to live there,
+    is no_apta whatever else it says. One placed outside that says nothing of who can apply stays dudosa: the member
+    reads it. Off by default."""
     return os.environ.get('OFERTAS_LATAM_FIJO', 'false').strip().lower() in ON
 
 
@@ -326,8 +329,10 @@ def gate(offer):
         return JobOffer.Eligibility.UNFIT, ['no_remota'] + [r for r in offer.reasons if r != 'remoto_sin_confirmar']
     if LATAM_PLACE.search(offer.location or ''):
         return None
-    if any(r in AGAINST for r in offer.reasons) or not any(r in OPEN for r in offer.reasons):
-        return JobOffer.Eligibility.UNFIT, ['no_contrata_en_latam'] + [r for r in offer.reasons if r not in ('sin_senal', 'no_lo_dice')]
+    if any(r in AGAINST for r in offer.reasons):
+        return JobOffer.Eligibility.UNFIT, ['no_contrata_en_latam'] + list(offer.reasons)
+    if offer.eligibility == JobOffer.Eligibility.FIT and not any(r in OPEN for r in offer.reasons):
+        return JobOffer.Eligibility.UNCLEAR, list(offer.reasons)
     return None
 
 
@@ -410,7 +415,9 @@ def run(account, connector=None, now=None):
         return dict(result, estado='sin_conector')  # the account's provider cannot look for offers yet: nothing is read
     read = []
     try:
-        for search in JobSearch.objects.filter(account=account, active=True).order_by('created_at'):  # the first added, first
+        # The search that has waited longest goes first (one never run, before all): with more searches than the daily
+        # cap allows, they take turns instead of the last ones added never running.
+        for search in JobSearch.objects.filter(account=account, active=True).order_by(F('last_run_at').asc(nulls_first=True), 'created_at'):
             try:
                 _read(account, 'search')
             except ReadCapReached as exc:
@@ -418,7 +425,9 @@ def run(account, connector=None, now=None):
                 # The searches left wait for tomorrow; what is already found is still read.
                 result.update(estado='tope', error=str(exc))
                 break
-            cards = connector.search_jobs(search.keywords, location=search.location_id or None, **({'easy_apply': True} if easy_apply_only() else {}))
+            waited = search.last_run_at and ((now or timezone.now()) - search.last_run_at).total_seconds() > STALE_SEARCH_HOURS * 3600
+            cards = connector.search_jobs(search.keywords, location=search.location_id or None, **({'days': 3} if waited else {}),
+                                          **({'easy_apply': True} if easy_apply_only() else {}))
             found = _store_cards(account, search, cards)
             JobSearch.objects.filter(pk=search.pk).update(last_run_at=now or timezone.now(), last_found=len(cards))
             result['busquedas'] += 1
@@ -482,7 +491,7 @@ def daily_due(account, now=None):
 SLACK_ROWS = 10
 REASONS = {**REVIEW_REASONS, 'vetada': 'empresa o sitio que descartaste', 'cerrada': 'LinkedIn ya no la muestra', 'pide_mas_anios': 'pide más años de experiencia de los que tienes', 'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
            'solo_residentes': 'pide residir en un país', 'permiso_de_trabajo': 'pide permiso de trabajo',
-           'no_contrata_en_latam': 'está fuera de Latinoamérica y no dice que contrate aquí',
+           'no_contrata_en_latam': 'está fuera de Latinoamérica y pide permiso o residir allá',
            'sin_patrocinio': 'no patrocina visa', 'autorizacion_de_seguridad': 'pide autorización de seguridad',
            'sin_senal': 'no dice quién puede postular', 'remoto_sin_confirmar': 'no confirma que sea remota',
            'salario_bajo': 'paga menos del mínimo',           'por_horas_o_contrato': 'medio tiempo o por contrato', 'salario_ideal': 'paga el ideal o más', 'no_remota': 'no es remota',

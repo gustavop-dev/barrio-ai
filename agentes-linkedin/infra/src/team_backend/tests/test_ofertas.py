@@ -262,11 +262,24 @@ class RunTests(TestCase):
         with patch.dict(os.environ, {'OFERTAS_LATAM_FIJO': 'true'}):
             ofertas.run(self.account)
         got = {o.external_id: (o.eligibility, o.reasons[0]) for o in JobOffer.objects.filter(external_id__startswith='50')}
-        self.assertEqual(got['501'], ('no_apta', 'no_contrata_en_latam'))
+        self.assertEqual(got['501'][0], 'dudosa')  # outside and silent: she reads it
         self.assertEqual(got['502'][0], 'apta')  # placed in Colombia: the place itself opens the door
         self.assertEqual(got['503'][0], 'apta')
         self.assertEqual(got['504'], ('no_apta', 'no_contrata_en_latam'))
         self.assertEqual(got['505'], ('no_apta', 'no_remota'))
+
+    def test_with_more_searches_than_the_cap_they_take_turns_and_one_that_waited_looks_further_back(self):
+        for words in ('second', 'third'):
+            JobSearch.objects.create(account=self.account, keywords=words)
+        with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'search=2'}):
+            self.assertEqual(ofertas.run(self.account)['estado'], 'tope')
+            # The next day: the two that ran did so 40 hours ago, and the day's count starts again.
+            JobSearch.objects.exclude(last_run_at=None).update(last_run_at=timezone.now() - timedelta(hours=40))
+            AuditEvent.objects.filter(action='jobs.read').delete()
+            ofertas.run(self.account)
+        calls = self.fake.state['job_search_calls']
+        self.assertEqual([c['keywords'] for c in calls], ['backend engineer', 'second', 'third', 'backend engineer'])
+        self.assertEqual([c['days'] for c in calls], [1, 1, 1, 3])
 
     def test_a_round_rules_out_a_vetoed_site_whatever_the_offer_says(self):
         with patch.dict(os.environ, {'OFERTAS_VETADAS': 'greenhouse.io'}):
