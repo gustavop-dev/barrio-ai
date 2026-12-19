@@ -190,7 +190,10 @@ DIGEST = """(a) => {
     return out;
   };
   const all = sel => [...document.querySelectorAll(sel)];
-  const top = all(a.top).find(s => s.querySelector('h1')) || null;
+  // The top card as ASSUMED finds it; when it does not, whatever is around the page's first heading.
+  const h1 = document.querySelector('main h1') || document.querySelector('h1');
+  const top = all(a.top).find(s => s.querySelector('h1')) ||
+    (h1 ? h1.closest('section') || (h1.parentElement && h1.parentElement.parentElement) || h1.parentElement : null);
   // Wherever a text box is, whatever the ASSUMED selectors say: its nearest ancestor that also holds a button.
   const around = [];
   for (const e of all('[contenteditable="true"], [role="textbox"], textarea').filter(shown)) {
@@ -312,7 +315,8 @@ class Conversation:
         self.clicked = True
         await button.click(timeout=TIMEOUT)
         try:
-            await self.tab.wait_for_function(OPENED, arg=ASSUMED, timeout=SLOW)
+            # The probe waits less: with a wrong selector nothing ever «opens», and it must still have time to describe.
+            await self.tab.wait_for_function(OPENED, arg=ASSUMED, timeout=TIMEOUT + 3000 if lenient else SLOW)
         except Exception:
             if not lenient:
                 raise

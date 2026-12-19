@@ -487,8 +487,9 @@ class Account:
             self._not_stopped()
             if self.clock() - arrived > self.settings.deadline:
                 raise Refused(503, 'se agotó el plazo antes de abrir la conversación; no salió nada')
-            # The profile load, the box, the typing (mensajes.TYPING_MS) and the proof fit the backend's 75 s wait.
-            async with asyncio.timeout(55 if send else 45):
+            # The profile load, the box, the typing (mensajes.TYPING_MS) and the proof fit the backend's 75 s wait. The
+            # probe gets as long: on a screen it does not know, every wait runs out before it can describe it.
+            async with asyncio.timeout(55):
                 talk = mensajes.Conversation(page, request.path, self.rand)
                 self.store.count(('read', 'probe'), self.clock())
                 if not send:
