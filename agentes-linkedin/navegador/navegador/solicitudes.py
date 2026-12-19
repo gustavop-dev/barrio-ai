@@ -189,10 +189,23 @@ class Application:
                                 if wrapper is not None:break
                                 await self.tab.wait_for_timeout(300)
                             if wrapper is None:
-                                connected=await c.evaluate('e=>e.isConnected')
-                                raise Changed(f'El control no es visible ni tiene un envoltorio reconocible (en la página: {connected}).')
-                            c=await wrapper.query_selector(f'input[type={kind}]') or c
-                            if await c.is_checked()==value:continue
+                                # OBSERVED 2026-12-19 (production): the node is on the page and still has no role=checkbox
+                                # above it, while another browser gets one for the same form: LinkedIn serves more than one
+                                # markup. Take what stands for the control (a switch, anything that says aria-checked, its
+                                # label) or the input itself, click it, and read the state where the page keeps it.
+                                STATE="""e=>{const w=e.closest('[role=checkbox],[role=switch],[role=radio],[aria-checked]');
+                                    return w&&w.getAttribute('aria-checked')!==null?w.getAttribute('aria-checked')==='true':e.checked}"""
+                                if await c.evaluate(STATE)!=value:
+                                    await c.evaluate("e=>(e.closest('[role=checkbox],[role=switch],[role=radio],[aria-checked],label')||e).click()")
+                                    for _ in range(10):
+                                        await self.tab.wait_for_timeout(300)
+                                        if await c.evaluate('e=>e.isConnected') and await c.evaluate(STATE)==value:break
+                                    else:
+                                        shape=await c.evaluate("""e=>{let p=e.parentElement,out=[];for(let i=0;i<6&&p;i++){
+                                            out.push(p.tagName+(p.getAttribute('role')?'[role='+p.getAttribute('role')+']':'')+
+                                            (p.getAttribute('aria-checked')!==null?'[aria-checked]':''));p=p.parentElement}return out.join('<')}""")
+                                        raise Changed(f'El control no quedó en el estado pedido ({shape}).')
+                                continue
                         # OBSERVED 2026-12-15: an employer's radio group re-renders on click and the old node is gone, so
                         # the state is read again by id from the live page.
                         # Ids may change with it, so a radio is found again by its group name and visible text, a
