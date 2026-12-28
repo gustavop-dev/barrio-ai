@@ -147,6 +147,9 @@ Aparte del veredicto, en `years` da los años de experiencia que la oferta EXIGE
 obligatorios («5+ years of TypeScript» es 5; «3-5 years» es 3). No cuentes lo deseable («preferred», «nice to have»,
 «a plus») ni lo que pide para un nivel superior al del cargo («8+ years for lead-level scope»). 0 si no exige años.
 Contesta solo el veredicto, sus motivos y los años.'''
+# OBSERVED 2026-12-28: with 300 the answer was cut in three of every ten reviews (the model's thinking counts against
+# max_tokens), the review was dropped and the offer kept the rules' verdict, so the years limit never saw it.
+REVIEW_TOKENS = 2000
 FACTS = ('no_remota', 'no_en_ingles', 'salario_bajo')  # what the page states: no reading of the text changes them
 
 
@@ -177,7 +180,7 @@ def review(offer):
     message = json.dumps({'oferta': {'titulo': offer.title, 'empresa': offer.company, 'lugar': offer.location,
                                      'modalidad': offer.workplace, 'descripcion': offer.description[:12000]}}, ensure_ascii=False)
     try:
-        answer = providers.claude(REVIEW_SYSTEM, message, max_tokens=300, output_schema=REVIEW_SCHEMA, effort='low',
+        answer = providers.claude(REVIEW_SYSTEM, message, max_tokens=REVIEW_TOKENS, output_schema=REVIEW_SCHEMA, effort='low',
                                   purpose='job-offer-review', model=reviewer_model())
         data = json.loads(answer['text'])
         verdict, why = data['verdict'], [x for x in data['reasons'] if x in REVIEW_REASONS][:4]
@@ -202,6 +205,9 @@ class ReadCapReached(Exception):
 
 # Read after the rest of its group: a title above the member's level usually demands more years than they have.
 ABOVE_TITLE = re.compile(r'\b(senior|sr|staff|principal|lead|head|director|architect|manager|vp)\b', re.I)
+# The titles the member does not apply to when OFERTAS_SIN_CARGOS_ALTOS is on. Narrower than ABOVE_TITLE: «architect» and
+# «manager» name roles of every level.
+SENIOR_TITLE = re.compile(r'\b(senior|sr|staff|principal|lead|head|director|vp)\b', re.I)
 AI_TITLE = re.compile(r'\b(ai|a\.i\.|ia|llm|genai|gen ai|generative|agentic|agents?|machine learning|ml|nlp|rag|forward deployed)\b', re.I)
 
 
@@ -212,6 +218,20 @@ def spanish_too():
     """OFERTAS_EN_ESPANOL=true: an offer written in Spanish is judged like any other instead of being ruled out. Off (the
     default) only offers in English pass."""
     return os.environ.get('OFERTAS_EN_ESPANOL', 'false').strip().lower() in ON
+
+
+def no_senior_titles():
+    """OFERTAS_SIN_CARGOS_ALTOS=true: an offer whose title is above the member's level (senior, staff, lead...) is no_apta
+    and its detail is not read, so the day's reads go to the offers they can get. Off (the default) the title rules
+    nothing out: only the years the offer demands do."""
+    return os.environ.get('OFERTAS_SIN_CARGOS_ALTOS', 'false').strip().lower() in ON
+
+
+def above_level(offer):
+    """(eligibility, reasons) for a title above the member's level, or None when the switch is off or it is not one."""
+    if not no_senior_titles() or not SENIOR_TITLE.search(offer.title or ''):
+        return None
+    return JobOffer.Eligibility.UNFIT, ['cargo_superior'] + [r for r in offer.reasons or [] if r != 'cargo_superior']
 
 
 def easy_apply_only():
@@ -391,8 +411,37 @@ def _store_detail(offer, job):
     fixed = gate(offer)
     if fixed:
         offer.eligibility, offer.reasons = fixed
+    if offer.eligibility != JobOffer.Eligibility.UNFIT and above_level(offer):
+        offer.eligibility, offer.reasons = above_level(offer)
     offer.detail_read_at = timezone.now()
     offer.save()
+
+
+def recheck(account):
+    """The saved offers still to apply to, judged again with today's rules. Reads nothing from LinkedIn: it works on the
+    text already kept. It only tightens: an offer the model had read keeps its verdict unless it is now no_apta (it
+    demands more years, say); one whose review failed gets the review it never had."""
+    result = {'repasadas': 0, 'no_aptas': 0, 'cambiadas': 0}
+    waiting = JobOffer.objects.filter(account=account, status=JobOffer.Status.NEW,
+                                      eligibility__in=(JobOffer.Eligibility.FIT, JobOffer.Eligibility.UNCLEAR))
+    for offer in waiting.order_by('first_seen_at', 'pk'):
+        before = offer.eligibility, list(offer.reasons)
+        verdict = above_level(offer)
+        if verdict:
+            offer.eligibility, offer.reasons = verdict
+        else:
+            reviewed = review(offer)
+            if reviewed and (reviewed[0] == JobOffer.Eligibility.UNFIT or not offer.rule.endswith('+revisor')):
+                offer.eligibility, offer.reasons, offer.rule = reviewed[0], reviewed[1], RULE + '+revisor'
+            fixed = gate(offer)
+            if fixed:
+                offer.eligibility, offer.reasons = fixed
+        result['repasadas'] += 1
+        if (offer.eligibility, offer.reasons) != before:
+            offer.save(update_fields=['eligibility', 'reasons', 'rule'])
+            result['cambiadas'] += 1
+            result['no_aptas'] += offer.eligibility == JobOffer.Eligibility.UNFIT
+    return result
 
 
 def _stopped(account, exc, result):
@@ -439,6 +488,12 @@ def run(account, connector=None, now=None):
         # first: an offer about to turn three days old leaves little time to apply.
         fresh = pending.filter(first_seen_at__gte=(now or timezone.now()) - timedelta(days=3))
         gone = 0
+        if no_senior_titles():
+            # Ruled out by the title alone: reading them would spend the day's reads on offers the member does not want.
+            above = [o.pk for o in fresh.only('title') if SENIOR_TITLE.search(o.title)]
+            result['cargos_altos'] = JobOffer.objects.filter(pk__in=above).update(
+                eligibility=JobOffer.Eligibility.UNFIT, reasons=['cargo_superior'], rule=RULE, detail_read_at=now or timezone.now())
+            fresh = fresh.exclude(pk__in=above)
         for offer in sorted(fresh.order_by('-first_seen_at', 'pk'), key=lambda o: (not AI_TITLE.search(o.title), bool(ABOVE_TITLE.search(o.title)))):
             _read(account, 'detail')
             try:
@@ -489,7 +544,7 @@ def daily_due(account, now=None):
 
 
 SLACK_ROWS = 10
-REASONS = {**REVIEW_REASONS, 'vetada': 'empresa o sitio que descartaste', 'cerrada': 'LinkedIn ya no la muestra', 'pide_mas_anios': 'pide más años de experiencia de los que tienes', 'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
+REASONS = {**REVIEW_REASONS, 'vetada': 'empresa o sitio que descartaste', 'cerrada': 'LinkedIn ya no la muestra', 'pide_mas_anios': 'pide más años de experiencia de los que tienes', 'cargo_superior': 'el cargo es de un nivel por encima del tuyo', 'cualquier_pais': 'desde cualquier país', 'latinoamerica': 'nombra Latinoamérica', 'contratista': 'como contratista',
            'solo_residentes': 'pide residir en un país', 'permiso_de_trabajo': 'pide permiso de trabajo',
            'no_contrata_en_latam': 'está fuera de Latinoamérica y pide permiso o residir allá',
            'sin_patrocinio': 'no patrocina visa', 'autorizacion_de_seguridad': 'pide autorización de seguridad',

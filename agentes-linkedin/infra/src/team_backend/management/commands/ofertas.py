@@ -4,8 +4,10 @@
     manage.py ofertas busquedas <cuenta>
     manage.py ofertas buscar <cuenta>
     manage.py ofertas listar <cuenta> [--elegibilidad apta|dudosa|no_apta]
+    manage.py ofertas repasar <cuenta>
 
-`buscar` reads LinkedIn (within OFERTAS_READ_CAPS) and only with OFERTAS_ENABLED=true; the others never do."""
+`buscar` reads LinkedIn (within OFERTAS_READ_CAPS) and only with OFERTAS_ENABLED=true; the others never do. `repasar`
+judges again the saved offers still to apply to, from the text already kept (the reviewer's calls are paid)."""
 import json
 import uuid
 
@@ -32,6 +34,7 @@ class Command(BaseCommand):
         add.add_argument('--ubicacion',default='');add.add_argument('--nombre',default='')
         sub.add_parser('busquedas').add_argument('cuenta')
         sub.add_parser('buscar').add_argument('cuenta')
+        sub.add_parser('repasar').add_argument('cuenta')
         show=sub.add_parser('listar');show.add_argument('cuenta')
         show.add_argument('--elegibilidad',choices=['apta','dudosa','no_apta'])
 
@@ -52,6 +55,8 @@ class Command(BaseCommand):
                               'encontradas':s.last_found} for s in JobSearch.objects.filter(account=acc)])
         if options['orden']=='buscar':
             return self.out(ofertas.run(acc))
+        if options['orden']=='repasar':
+            return self.out(ofertas.recheck(acc))
         self.out([{'titulo':o.title,'empresa':o.company,'lugar':o.location,'elegibilidad':o.eligibility,'motivos':o.reasons,
                    'salario':o.salary,'postulacion':o.apply_kind,'plataforma':o.platform,'enlace':o.url}
                   for o in ofertas.board(acc,eligibility=options.get('elegibilidad'))])
