@@ -116,8 +116,9 @@ class DirectoConnector:
     def list_chats(self,limit=20,inbox='CLASSIC_PRIMARY'):return self._do('list_chats',limit,inbox)
     def list_chat_messages(self,chat_id,limit=10):return self._do('list_chat_messages',chat_id,limit)
     # A first message to a 1st-degree connection (owner's decision of 2026-12-18; until then INB-08 forbade any send).
-    # Only the connector methods exist: no job, agent or view calls them yet, and the navegador service refuses the send
-    # until its own switch is on (NAVEGADOR_MENSAJES_ENVIO) and its screen checks pass. `message_box` sends nothing: it
+    # ONE caller: envio_comprador.send (the soft pair of a first contact, behind BUYER_SOFT_AUTO_SEND_ENABLED); no other
+    # job, agent or view calls them, and the navegador service refuses the send until its own switch is on
+    # (NAVEGADOR_MENSAJES_ENVIO) and its screen checks pass. `message_box` sends nothing: it
     # opens her message box and says what is there. `message_send` writes ONE text; an outcome it could not verify is
     # ConnectorUncertain and is never repeated. Its refusals carry a kind of linkedin_directo.servicio.MESSAGE_KINDS.
     def message_box(self,user_id,force=False):return self._do('message_box',user_id,force)

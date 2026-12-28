@@ -38,6 +38,9 @@ greeting that says he was looking at her profile (only when it was read: profile
 one on record: observed_post), and then the context with the casual question. Both live in BuyerDraft.text separated
 by one blank line (parts()); the pair is one draft, one card, one «Hecho» and one first contact. Its sizes are fixed
 rules (soft_limits, soft_text_issues), not only instructions.
+Since 28/12/2026 (Gustavo: «lo importante es que salgan los primeros mensajes») the team may send that pair itself:
+envio_comprador.py, behind BUYER_SOFT_AUTO_SEND_ENABLED (default false). Off, the card is the one he copies and sends,
+as before. On, its card says the hour it will be sent at and what happened with the send; nothing else is ever sent.
 
 Phase 4 (secuencia_comprador.py, BUYER_SEQUENCE_ENABLED) drafts messages 2–4 here too: the same job, one redraft and the
 lead, with its own methodology, rules and card; `number` says which. Phases 5–6 read and write here: BuyerDraft,
@@ -961,6 +964,11 @@ def _retire(account,now,kinds=(MESSAGE,NOTE)):
         journey=getattr(row.contact,'buyer_journey',None)
         if row.kind==MESSAGE:
             gone=journey is None or journey.step!=Step.ACCEPTED or journey.attempt!=row.attempt
+            # A pair the team sent (or may have sent) part of: once the inbox shows that message the step is «mensaje 1»,
+            # and the card stays until he finishes it by hand (envio_comprador.HELD).
+            if gone and journey is not None and journey.attempt==row.attempt and journey.step==Step.MESSAGE_1 and row.delivery:
+                from . import envio_comprador
+                gone=not envio_comprador.held(row)
             reason='Ya no está en el paso «aceptó»: hubo otro primer mensaje o salió del recorrido.'
             state=State.REPLACED
         else:
@@ -986,7 +994,10 @@ def _announce(account,now):
         if not visible(row):continue
         if AuditEvent.objects.filter(action='buyer.dm_ready',target=str(row.pk)).exists():continue
         name=row.contact.display_name or 'Alguien'
-        avisar('dm_ready',f'{name} aceptó tu invitación','El equipo te dejó un primer mensaje en la Bandeja; lo envías tú desde LinkedIn.',
+        from . import envio_comprador
+        auto=envio_comprador.enabled() and envio_comprador.card(row,now)  # the team will send it itself after the veto
+        avisar('dm_ready',f'{name} aceptó tu invitación','El equipo te dejó un primer contacto en la Bandeja y lo envía solo si no lo cierras antes.'
+               if auto else 'El equipo te dejó un primer mensaje en la Bandeja; lo envías tú desde LinkedIn.',
                member=de_cuenta(account))
         _audit(None,'buyer.dm_ready',row.pk,contact=str(row.contact_id))
 
@@ -1063,7 +1074,7 @@ def note_outcome(proposal,sent):
 
 # --------------------------------------------------------------------------- Tu turno
 
-def _card_body(anchor):
+def _card_body(anchor,auto=None):
     kind=(anchor or {}).get('tipo')
     lead={'respondio_comentario':'Respondió un comentario del equipo en su post y aceptó tu invitación.',
           'comento_post':'Comentó en un post tuyo y aceptó tu invitación.',
@@ -1074,13 +1085,18 @@ def _card_body(anchor):
           SOFT:'Aceptó tu invitación y todavía no han hablado. Son dos mensajes seguidos: un saludo y, aparte, una pregunta casual que '
                'parte de su cargo y su empresa, sin vender.',
           }.get(kind,'Aceptó tu invitación.')
+    if auto:  # the automatic send has something to say (envio_comprador.card): the card never says «lo envías tú» then
+        return lead+' '+auto['text']+' «No escribirle» la saca del recorrido.'
     return lead+' El equipo te dejó un primer mensaje; lo envías tú desde LinkedIn. «No escribirle» la saca del recorrido.'
 
 def cards(card,now=None,member=None):
     """Tu turno «Mensaje sugerido» for the journey's first message: one card per person, from show_at on, never while a
-    conversation on his post has its own card (RSP-07 wins). Same actions and endpoint as RSP-07's. Hers only."""
+    conversation on his post has its own card (RSP-07 wins). Same actions and endpoint as RSP-07's. Hers only.
+    A soft pair with the automatic send (envio_comprador) carries `message.auto` ({state, at, text}): the hour it will
+    be sent at, or what happened with the send; a pair part of which left keeps its card in the step «mensaje 1» too."""
     if not (enabled() or soft_enabled()):return []
     now=now or timezone.now()
+    from . import envio_comprador
     from .respuestas import _dm_rows
     rsp={row.contact_id for row in _dm_rows(member)}
     out=[]
@@ -1088,7 +1104,10 @@ def cards(card,now=None,member=None):
           .filter(Q(show_at__isnull=True)|Q(show_at__lte=now)).order_by('show_at','created_at'))
     for row in rows:
         contact=row.contact;journey=getattr(contact,'buyer_journey',None)
-        if contact.pk in rsp or journey is None or journey.step!=Step.ACCEPTED or not visible(row):continue
+        if contact.pk in rsp or journey is None or not visible(row):continue
+        sent_part=bool(row.delivery) and envio_comprador.held(row) and journey.attempt==row.attempt and journey.step==Step.MESSAGE_1
+        if journey.step!=Step.ACCEPTED and not sent_part:continue
+        auto=envio_comprador.card(row,now) if (row.delivery or envio_comprador.enabled()) else None
         name=contact.display_name or 'Alguien';anchor=row.anchor or {}
         # A soft pair: `texts` are its messages in the order he sends them (each with its own copy button); `text` keeps both.
         pair=parts(row.text) if soft_draft(row) else []
@@ -1097,19 +1116,32 @@ def cards(card,now=None,member=None):
         actions=[{'label':'Abrir su perfil','href':contact.profile_url,'primary':True},
                  {'label':'Hecho, le escribí','endpoint':close,'body':{'how':'enviado'}},
                  {'label':'No escribirle','endpoint':close,'body':{'how':'no'},'note_optional':True}]
-        out.append(card(f'dm:{row.id}','mensaje',f'{name} aceptó tu invitación',_card_body(anchor),actions,agent=AGENT,
+        out.append(card(f'dm:{row.id}','mensaje',f'{name} aceptó tu invitación',_card_body(anchor,auto),actions,agent=AGENT,
                         priority='importante',created_at=row.show_at or row.decided_at,
-                        message={**voz.marca(row),'text':row.text,**({'texts':pair} if len(pair)>1 else {}),
+                        message={**voz.marca(row),'text':row.text,**({'texts':pair} if len(pair)>1 else {}),**({'auto':auto} if auto else {}),
                                  'comment':(anchor.get('texto') or '')[:600],'reply':(anchor.get('comentario_del_equipo') or '')[:900],
                                  'comment_label':labels[0],'reply_label':labels[1],'piece_id':'','topic':'','origin':'recorrido',
                                  'person':{'id':str(contact.id),'display_name':name,'headline':contact.headline,
                                            'profile_url':contact.profile_url,'role':(contact.classification or {}).get('role')}}))
     return out
 
+def apply_close(row,how,extra,now,line=None):
+    """What closing a message writes, whoever closes it (Gustavo, or envio_comprador once both messages of a soft pair
+    left): its state, the contact's history (`line`, else CLOSE_HOW's) and the journey (comprador reads the «mensaje»
+    touch from the closed draft). The row is locked by the caller. Returns (contact, journey)."""
+    from .red import note
+    from .respuestas import CLOSE_HOW
+    row.state=State.SENT if how=='enviado' else State.NOT_SENT;row.closed_at=now;row.closed_note=extra[:1000]
+    row.save(update_fields=['state','closed_at','closed_note'])
+    contact=Contact.objects.select_for_update().get(pk=row.contact_id)
+    note(contact,'dm',line or (CLOSE_HOW[how]+(f' {extra}' if extra else '')));contact.save()
+    return contact,comprador.on_contact(contact,'mensaje_recorrido')
+
 def close(user,draft_id,how,note_text=''):
     """Gustavo closes the card: «enviado» records the message (mensaje_1, or mensaje_n for a follow-up: its «Hecho» starts
     the clock of the next one); «no» is a definitive exit of the journey (descartado_por_gustavo). The team never sends
-    it. A follow-up cancelled because she replied is no longer in Tu turno."""
+    it, but the soft pair with BUYER_SOFT_AUTO_SEND_ENABLED (envio_comprador): while that send is in flight the card
+    cannot be closed. A follow-up cancelled because she replied is no longer in Tu turno."""
     require(user,'approve_actions')
     from .respuestas import CLOSE_HOW
     if how not in CLOSE_HOW:raise ValueError('how debe ser enviado o no')
@@ -1119,12 +1151,10 @@ def close(user,draft_id,how,note_text=''):
         if row.state in (State.SENT,State.NOT_SENT):return row
         if row.state!=State.READY:raise Conflict('Este mensaje ya no está en Tu turno.')
         now=timezone.now();extra=(note_text or '').strip()
-        row.state=State.SENT if how=='enviado' else State.NOT_SENT;row.closed_at=now;row.closed_note=extra[:1000]
-        row.save(update_fields=['state','closed_at','closed_note'])
-        from .red import note
-        contact=Contact.objects.select_for_update().get(pk=row.contact_id)
-        note(contact,'dm',CLOSE_HOW[how]+(f' {extra}' if extra else ''));contact.save()
-        journey=comprador.on_contact(contact,'mensaje_recorrido')
+        if row.delivery:
+            from . import envio_comprador
+            if envio_comprador.in_flight(row,now):raise Conflict('El equipo está enviando este mensaje ahora; espera un momento y vuelve a mirar la tarjeta.')
+        contact,journey=apply_close(row,how,extra,now)
         if how=='no' and journey is not None and journey.step!=Step.LEFT:
             comprador._guard('mensaje_recorrido',contact.pk,lambda:comprador.leave(
                 journey,BuyerJourney.ExitReason.DISCARDED_BY_GUSTAVO,at=now,note=('No escribirle. '+extra).strip()))
@@ -1132,9 +1162,10 @@ def close(user,draft_id,how,note_text=''):
     return row
 
 def recently_resolved(days=7,member=None):
-    """Tu turno → Hecho recientemente: the journey's messages Gustavo closed (the first one and the follow-ups); hers."""
+    """Tu turno → Hecho recientemente: the journey's messages Gustavo closed (the first one and the follow-ups) and the
+    soft pairs the team sent itself (buyer.dm_auto_sent, «Lo envió el equipo»); hers."""
     since=timezone.now()-timedelta(days=days)
-    events=list(AuditEvent.objects.filter(action='buyer.dm_closed',created_at__gte=since).order_by('-created_at'))
+    events=list(AuditEvent.objects.filter(action__in=['buyer.dm_closed','buyer.dm_auto_sent'],created_at__gte=since).order_by('-created_at'))
     hers=alcance.suyos(BuyerDraft,member,[e.target for e in events])
     events=[e for e in events if e.target in hers][:20]
     rows={str(k):(name,number) for k,name,number in BuyerDraft.objects.filter(id__in=[e.target for e in events])
@@ -1143,4 +1174,5 @@ def recently_resolved(days=7,member=None):
         name,number=rows.get(target,('',1))
         return (f'Seguimiento {number} de 4 para ' if number>1 else 'Mensaje sugerido para ')+(name or 'alguien')
     return [{'kind':'mensaje','id':f'dm:{e.target}','title':title(e.target),'at':e.created_at,
-             'how':'Le escribiste' if (e.metadata or {}).get('how')=='enviado' else 'No le escribiste'} for e in events]
+             'how':'Lo envió el equipo' if e.action=='buyer.dm_auto_sent' else
+                   'Le escribiste' if (e.metadata or {}).get('how')=='enviado' else 'No le escribiste'} for e in events]

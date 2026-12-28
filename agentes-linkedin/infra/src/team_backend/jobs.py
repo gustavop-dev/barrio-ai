@@ -56,6 +56,7 @@ OPERATION_PERMISSIONS={
     'read_own_comments':['operate_linkedin'],
     'propose_reply':['operate_linkedin','run_agents','use_paid_providers'],
     'prepare_buyer_draft':['operate_linkedin','run_agents','use_paid_providers'],
+    'send_buyer_message':['operate_linkedin','execute_actions'],
     'execute_action':['execute_actions'],
     'reconcile_action':['operate_linkedin'],
     'prepare_piece':['operate_linkedin','run_agents','use_paid_providers'],
@@ -114,7 +115,8 @@ def cancel(user,jid,request_id=''):
 
 # Lanes: LinkedIn executions and their reconciliation run on their own worker, so a write never waits behind
 # minutes of LLM calls, profile reads or a transcription. 'todas' (one worker for everything) is the default.
-ACTION_KINDS=('execute_action','reconcile_action')
+# send_buyer_message (envio_comprador) is a LinkedIn write too: one message of a soft first contact.
+ACTION_KINDS=('execute_action','reconcile_action','send_buyer_message')
 LANES=('todas','acciones','general')
 
 def lane_jobs(lane):

@@ -1039,6 +1039,13 @@ export interface TurnoMessage {
    * separated by a blank line. The apps show each one with its own copy button.
    */
   texts?: string[];
+  /**
+   * The automatic send of that soft pair (BUYER_SOFT_AUTO_SEND_ENABLED, since 28/12/2026). Present only when the team
+   * will send it itself or already tried: `text` says, in plain words, the hour it will be sent at («a partir de las
+   * 14:35») or what happened (sending now, only the greeting left, nobody could verify it, refused and why). `state`:
+   * pending | sending_first | first_sent | sending_second | first_only | uncertain | manual. Absent: he sends it himself.
+   */
+  auto?: { state: string; at: string | null; text: string };
   /** What the person commented, and the team's last public reply to them. */
   comment: string;
   reply: string;

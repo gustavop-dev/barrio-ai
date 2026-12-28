@@ -1606,6 +1606,10 @@ def _run_job(job):
             from . import mensajes_comprador
             r=mensajes_comprador.prepare(user,params,origin_job=str(job.id))
             return 'complete',f"{params.get('kind')}:{r['decision']}"[:30],''
+        if job.kind=='send_buyer_message':
+            from . import envio_comprador
+            r=envio_comprador.send(user,params,job_id=str(job.id))
+            return 'complete',f"mensaje {params.get('part')}:{r['decision']}"[:30],r.get('reason','') if r['decision']=='skip' else ''
         if job.kind=='execute_action':
             execution=execute(user,params['proposal'])
             return ('complete' if execution.state!='failed' else 'failed'),execution.state,execution.note

@@ -180,7 +180,7 @@ ROLES=['postulaciones','posicionamiento','perfil','investigador_referentes','inv
 # Real work behind each implemented role. Roles without work here are contracts in design.
 JOB_ROLES={'send_job_application':'postulaciones','prepare_job_application':'postulaciones','prepare_profile_assets':'perfil','prepare_profile':'perfil','review_referents':'investigador_lider','advance_experiments':'investigador_lider','observe':'investigador_referentes','propose_comment':'relaciones_comunidad',
            'read_own_comments':'relaciones_comunidad','propose_reply':'relaciones_comunidad','prepare_buyer_draft':'relaciones_comunidad',
-           'execute_action':'operador_cuenta','reconcile_action':'operador_cuenta',
+           'execute_action':'operador_cuenta','reconcile_action':'operador_cuenta','send_buyer_message':'operador_cuenta',
            'discover_network':'investigador_referentes','classify_contacts':'investigador_referentes',
            'check_buyer_stages':'investigador_referentes',
            'plan_network':'relaciones_comunidad','sync_network':'relaciones_comunidad',
@@ -195,6 +195,7 @@ DESCRIPTIONS={'send_job_application':'Preparando y enviando tu solicitud sencill
               'read_own_comments':'Leyendo los comentarios de tus posts','propose_reply':'Redactando una respuesta en tu post',
               'prepare_buyer_draft':'Preparando un primer mensaje o una nota para un posible cliente',
               'execute_action':'Ejecutando una acción aprobada','reconcile_action':'Conciliando una acción',
+              'send_buyer_message':'Enviando un primer mensaje a un posible cliente',
               'agent_run':'Preparando una propuesta','prepare_piece':'Preparando la pieza del día',
               'discover_network':'Buscando personas para el barrio','classify_contacts':'Clasificando personas del barrio',
               'check_buyer_stages':'Buscando en la web la empresa de un posible cliente',

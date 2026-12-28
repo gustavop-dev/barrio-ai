@@ -273,6 +273,33 @@ describe('Tu turno · Pendiente', () => {
     expect(view.getByText('La app nunca envía mensajes: envías los dos tú desde LinkedIn, uno después del otro.')).toBeInTheDocument();
   });
 
+  it('says when the team will send the soft pair itself, instead of «la app nunca envía mensajes»', async () => {
+    const greeting = 'Hi Ana, I was looking at your profile.';
+    const question = 'You run Acme as founder and CEO. How does Acme onboard a new client today?';
+    const note =
+      'El equipo enviará estos dos mensajes solo a partir de las 14:35. Hasta entonces puedes enviarlos tú («Hecho, le escribí») o descartarlos («No escribirle»).';
+    const pair = {
+      ...MESSAGE_CARD,
+      id: 'dm:bd-4',
+      title: 'Ana Acme aceptó tu invitación',
+      message: {
+        ...MESSAGE_CARD.message!,
+        text: `${greeting}\n\n${question}`,
+        texts: [greeting, question],
+        auto: { state: 'pending', at: '2026-12-28T19:35:00Z', text: note },
+        origin: 'recorrido' as const,
+      },
+    };
+    server(busyTurno({ items: [pair], alerts: [], questions: [], tasks: { perfil: [], conversaciones: [], mensajes: [pair] } }));
+    renderApp('/tu-turno');
+    const view = within(await cardTitled('Ana Acme aceptó tu invitación'));
+    expect(view.getByTestId('auto-send')).toHaveTextContent(note);
+    expect(view.getByTestId('copy-suggested-message-2')).toBeInTheDocument();
+    expect(view.queryByText(/La app nunca envía mensajes/)).not.toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Hecho, le escribí' })).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'No escribirle' })).toBeInTheDocument();
+  });
+
   it('labels a follow-up of the buyer sequence «Seguimiento 2 de 4» and shows the message he sent her last', async () => {
     const close = '/api/v1/respuestas/bd-2/mensaje';
     const followUp = {

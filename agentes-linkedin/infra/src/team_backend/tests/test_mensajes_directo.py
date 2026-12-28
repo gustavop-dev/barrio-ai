@@ -1,6 +1,8 @@
 """Mensajes privados por el conector directo (decisión de Gustavo del 18/12/2026): solo los dos métodos del conector y
-su lista permitida. Nada de aquí llama a LinkedIn ni al servicio navegador; ningún trabajo, agente ni vista usa todavía
-estos métodos, y el servicio mantiene el envío apagado (NAVEGADOR_MENSAJES_ENVIO)."""
+su lista permitida. Nada de aquí llama a LinkedIn ni al servicio navegador. Desde el 28/12/2026 los usa un solo trabajo,
+el envío automático del par suave del primer contacto (envio_comprador, apagado por defecto con
+BUYER_SOFT_AUTO_SEND_ENABLED; test_envio_primer_contacto.py); ningún otro trabajo, agente ni vista los llama, y el
+servicio mantiene el envío apagado mientras no se encienda su propio interruptor (NAVEGADOR_MENSAJES_ENVIO)."""
 import inspect
 import json
 import os

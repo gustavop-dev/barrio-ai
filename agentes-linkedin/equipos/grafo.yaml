@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "graph_version": "6.20-temas-equipo",
+  "graph_version": "6.21-envio-primer-contacto",
   "scope": "runtime",
   "description": "Inventario del código actual. No concede permisos ni despacha llamadas. Las aristas workflow_step pertenecen al código; los eventos de la escena no son invocaciones entre especialistas.",
   "groups": {
@@ -1902,7 +1902,8 @@
       "activity": {
         "job_kinds": [
           "execute_action",
-          "reconcile_action"
+          "reconcile_action",
+          "send_buyer_message"
         ],
         "event_roles": [
           "operador_cuenta"
@@ -4769,6 +4770,12 @@
           "deduplication": "IDs deterministas del job por persona, tipo, intento, número de mensaje (2–4) y número de intento (hasta 3); una decisión por persona, tipo, número e intento (one_buyer_draft_per_step); _pending impide dos a la vez."
         },
         {
+          "kind": "send_buyer_message",
+          "cadence": "Tick 60 s, solo con BUYER_SOFT_AUTO_SEND_ENABLED y BUYER_SOFT_FIRST_MESSAGE_ENABLED (apagado por defecto), dentro de OPERATOR_WINDOW: un mensaje por trabajo del primer contacto suave (el par saludo + pregunta) de una tarjeta lista cuyo plazo de veto ya pasó (BUYER_SOFT_AUTO_SEND_VETO_MINUTES=60), con el inbox leído hace poco, hasta BUYER_SOFT_AUTO_SEND_DAILY=3 pares en 24 h y separados; el segundo mensaje, no antes de BUYER_SOFT_AUTO_SEND_PAIR_SECONDS. Nada más se envía: respuestas, seguimientos y notas siguen a mano.",
+          "binding": "team_backend.autopiloto._buyer_sends",
+          "deduplication": "ID determinista del job por borrador, mensaje (1 o 2) y número de espera; el estado del envío queda en BuyerDraft.delivery (pending → first_sent → sent) y se reclama antes de llamar al servicio: un envío incierto no se repite; un par en curso por cuenta (_pending)."
+        },
+        {
           "kind": "execute_action",
           "cadence": "Tick 60 s; aprobación y capacidad disponible.",
           "binding": "team_backend.autopiloto._execute",
@@ -5655,6 +5662,7 @@
       "plan_week": "director_editorial",
       "monthly_review": "analista_barrio_resultados",
       "prepare_buyer_draft": "relaciones_comunidad",
+      "send_buyer_message": "operador_cuenta",
       "prepare_job_application": "postulaciones",
       "send_job_application": "postulaciones",
       "propose_topics": "director_editorial"
@@ -5708,6 +5716,7 @@
       "read_own_comments",
       "reconcile_action",
       "search_job_offers",
+      "send_buyer_message",
       "sync_network"
     ],
     "network_ramp_stages": [

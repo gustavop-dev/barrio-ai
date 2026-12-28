@@ -2,7 +2,7 @@
 
 <!-- Generado por scripts/grafo/mermaid.py. No editar a mano. -->
 
-Versión `6.20-temas-equipo` · SHA-256 `5568f00f06dca935fec83cf69f1458410ad4e0173b702767e2005023b94f8ce7`.
+Versión `6.21-envio-primer-contacto` · SHA-256 `ec7d615f1a93671efb47077d448ce3b918ea53c078e065e5b099f6a068664e2c`.
 
 51 nodos (51 activos), 81 aristas y 19 ciclos.
 
@@ -268,6 +268,7 @@ Estado: `active`. Orquestador: `relaciones_comunidad`.
 - `read_own_comments`: REPLIES_FRESH_EVERY_MINUTES (120 min) en las primeras 72 h de cada post propio; REPLIES_LATE_EVERY_MINUTES (720 min) hasta el día 7.
 - `propose_reply`: Tick 60 s, un borrador pagado a la vez por comentario pendiente y cupo INT-04.
 - `prepare_buyer_draft`: Tick 60 s, antes del plan de red; con BUYER_FIRST_MESSAGE_ENABLED y el líder encendido, un borrador pagado a la vez: la nota de un comprador calentado que se va a invitar o el primer mensaje de uno que aceptó, cuando toca; con BUYER_SEQUENCE_ENABLED e INBOX_ENABLED, también los mensajes 2 a 4 a quien no respondió (4, 5 y 7 días después del «Hecho» del anterior, lunes a viernes, con el inbox leído en las últimas 3 h); con BUYER_REPLY_ENABLED, la clasificación y la contestación a quien respondió (kind respuesta, una por mensaje suyo, hasta 5 por intento).
+- `send_buyer_message`: Tick 60 s, solo con BUYER_SOFT_AUTO_SEND_ENABLED y BUYER_SOFT_FIRST_MESSAGE_ENABLED (apagado por defecto), dentro de OPERATOR_WINDOW: un mensaje por trabajo del primer contacto suave (el par saludo + pregunta) de una tarjeta lista cuyo plazo de veto ya pasó (BUYER_SOFT_AUTO_SEND_VETO_MINUTES=60), con el inbox leído hace poco, hasta BUYER_SOFT_AUTO_SEND_DAILY=3 pares en 24 h y separados; el segundo mensaje, no antes de BUYER_SOFT_AUTO_SEND_PAIR_SECONDS. Nada más se envía: respuestas, seguimientos y notas siguen a mano.
 - `execute_action`: Tick 60 s; aprobación y capacidad disponible.
 - `reconcile_action`: Hasta 3 por tick; bucket de una hora.
 

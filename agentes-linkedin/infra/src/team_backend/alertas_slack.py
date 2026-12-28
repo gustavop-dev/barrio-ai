@@ -720,6 +720,20 @@ def linkedin_cambio(now):
 
 # --------------------------------------------------------------------------- money and the invitation health
 
+@vigilante
+def envio_mensajes_detenido(now):
+    """The automatic send of the soft first contact (envio_comprador, BUYER_SOFT_AUTO_SEND_ENABLED) stopped for the day on
+    an account: the service refused twice before anything left (LinkedIn changed its message box, most likely), or its
+    send switch is off or latched. Once a day per account, with the reason; never a person nor a text."""
+    from . import envio_comprador
+    if not envio_comprador.enabled():return []
+    return [Aviso(f'envio_mensajes:detenido:{account.id}',
+                  f'Barrio · El envío automático de primeros mensajes se detuvo por hoy en «{account.label}»: '
+                  f'{meta.get("motivo") or "el servicio rechazó los envíos"}. No salió nada a medias; las tarjetas siguen en Tu turno para '
+                  'enviarlas a mano y mañana se intenta de nuevo. Si LinkedIn cambió el cuadro de mensajes, hay que sondearlo '
+                  '(python -m navegador mensaje <cuenta> <persona>).')
+            for account,meta in envio_comprador.stopped_today(now)]
+
 def usd(value):
     return f'{float(value):,.2f}'.replace(',','X').replace('.',',').replace('X','.')
 

@@ -389,11 +389,18 @@ function MessageDetails({ card }: { card: TurnoCard }) {
           <CopyButton text={message.text} data-testid="copy-suggested-message" />
         </div>
       )}
-      <p className="turno-meta">
-        {pair
-          ? 'La app nunca envía mensajes: envías los dos tú desde LinkedIn, uno después del otro.'
-          : 'La app nunca envía mensajes: lo envías tú desde LinkedIn.'}
-      </p>
+      {message.auto ? (
+        // The team sends this pair itself (BUYER_SOFT_AUTO_SEND_ENABLED): when, or what happened with the send.
+        <p className="turno-meta" data-testid="auto-send">
+          {message.auto.text}
+        </p>
+      ) : (
+        <p className="turno-meta">
+          {pair
+            ? 'La app nunca envía mensajes: envías los dos tú desde LinkedIn, uno después del otro.'
+            : 'La app nunca envía mensajes: lo envías tú desde LinkedIn.'}
+        </p>
+      )}
     </>
   );
 }
