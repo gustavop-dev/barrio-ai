@@ -505,9 +505,16 @@ BUYER_MESSAGE_CHECKS=DM_CHECKS+[('inventa','max',0.2,'el primer mensaje atribuye
 # one question about two people (what the text says of her, what it attributes to him) and sat near 0.5 on honest
 # drafts (18/12/2026: 0.52 on «I build software too» plus two words of her headline): here it asks only about him, and
 # `inventa_persona` asks about her against the soft fact's fields. Both at the same 0.2.
-SOFT_MESSAGE_CHECKS=([(qid,bound,threshold,'el primer mensaje no es específico de su industria, su cargo o su empresa' if qid=='dm_toque' else label)
+# Owner's decision (28/12/2026): the lead was discarding 26 of 30 honest soft drafts, so nothing went out, «which is
+# worse than sending a so-so message». Production scores of those drafts: dm_pitch 0.27–0.72 on «I build software for
+# companies like yours» (the bridge the drafter is asked for), dm_puente 0.40–0.59, dm_en_persona 0.50–0.56,
+# inventa_persona 0.27 on a paraphrase of her headline. The soft pair keeps the questions and blocks only what is clearly
+# wrong: an open pitch, a generic or invented text. `inventa` (what it attributes to him) stays at 0.2.
+SOFT_THRESHOLDS={'dm_toque':0.6,'dm_puente':0.4,'dm_pregunta':0.5,'dm_un_tema':0.6,'dm_en_persona':0.45,'dm_pitch':0.75}
+SOFT_MESSAGE_CHECKS=([(qid,bound,SOFT_THRESHOLDS.get(qid,threshold),
+                       'el primer mensaje no es específico de su industria, su cargo o su empresa' if qid=='dm_toque' else label)
                       for qid,bound,threshold,label in BUYER_MESSAGE_CHECKS]
-                     +[('inventa_persona','max',0.2,'el primer mensaje afirma de la persona algo que no consta de ella')])
+                     +[('inventa_persona','max',0.3,'el primer mensaje afirma de la persona algo que no consta de ella')])
 
 def soft_invention_questions():
     """«inventa» and «inventa_persona» of the soft pair: one subject each. What it says of her is checked against the

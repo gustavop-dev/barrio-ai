@@ -130,9 +130,9 @@ class SoftFirstMessageTests(SoftBase):
             self.assertIn('lo respalda', review['questions']['inventa']['criteria']['false'])
             self.assertIn('`titular`', review['questions']['inventa_persona']['instructions'])
             self.assertEqual(draft.review['thresholds']['inventa'], ['max', 0.2])
-            self.assertEqual(draft.review['thresholds']['inventa_persona'], ['max', 0.2])
-            self.assertEqual(draft.review['thresholds']['dm_toque'], ['min', 0.7])
-            self.assertEqual(draft.review['thresholds']['dm_pitch'], ['max', 0.2])
+            self.assertEqual(draft.review['thresholds']['inventa_persona'], ['max', 0.3])
+            self.assertEqual(draft.review['thresholds']['dm_toque'], ['min', 0.6])
+            self.assertEqual(draft.review['thresholds']['dm_pitch'], ['max', 0.75])
             self.assertNotIn('dm_toque', draft.review['criterion_sources'])
             # Tu turno: the card says what the message leans on; Gustavo sends it himself.
             cards = self.cards_of(ana, at - timezone.now() + timedelta(minutes=5))
@@ -446,9 +446,14 @@ class SoftRulesTests(SimpleTestCase):
         self.assertTrue(mensajes_comprador.SOFT_MESSAGE_SYSTEM.startswith('Eres el agente de Relaciones'))
         self.assertNotIn('contexto_profesional', mensajes_comprador.MESSAGE_SYSTEM)
         self.assertEqual(set(lider.dm_questions('contexto')), set(lider.dm_questions('recorrido')))
-        # Same ids and thresholds as any first message of the journey, plus what the text says of her on its own.
-        self.assertEqual([c[:3] for c in lider.SOFT_MESSAGE_CHECKS],
-                         [c[:3] for c in lider.BUYER_MESSAGE_CHECKS] + [('inventa_persona', 'max', 0.2)])
+        # Same ids as any first message of the journey, plus what the text says of her on its own; softer thresholds
+        # (28/12/2026: the lead discarded 26 of 30 honest drafts), and the journey's own are untouched.
+        self.assertEqual([c[:2] for c in lider.SOFT_MESSAGE_CHECKS],
+                         [c[:2] for c in lider.BUYER_MESSAGE_CHECKS] + [('inventa_persona', 'max')])
+        self.assertEqual({c[0]: c[2] for c in lider.SOFT_MESSAGE_CHECKS},
+                         {'dm_toque': 0.6, 'dm_puente': 0.4, 'dm_pregunta': 0.5, 'dm_un_tema': 0.6, 'dm_en_persona': 0.45,
+                          'dm_pitch': 0.75, 'inventa': 0.2, 'inventa_persona': 0.3})
+        self.assertEqual(dict((c[0], c[2]) for c in lider.BUYER_MESSAGE_CHECKS)['dm_pitch'], 0.2)
         soft_questions = lider.dm_questions('contexto')
         for qid in ('dm_toque', 'dm_puente', 'dm_pregunta'):  # the second message: specific, honest, one easy question
             self.assertIn('`primer_mensaje.texto`', soft_questions[qid]['instructions'])

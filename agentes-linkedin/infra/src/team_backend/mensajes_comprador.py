@@ -531,9 +531,10 @@ hace, sin decir a qué se dedica {nombre}, sin elogios y sin propuesta.
 Mensaje 2, en "message": el contexto y la pregunta. Como mucho [[pregunta_caracteres]] caracteres y [[pregunta_frases]] frases cortas, sin volver a
 saludar:
 (1) una entrada natural que nombra lo que la persona hace o dónde trabaja, solo con lo que dice `hechos`; sin elogios;
-(2) una línea honesta de por qué a {nombre} le da curiosidad: construye software para empresas como esa y quiere entender
-cómo manejan algo concreto (de lo que hace {nombre}, solo lo que digan public_facts); sin describir sus servicios, sin
-decir a quién ayuda y sin ofrecer nada;
+(2) una línea honesta de por qué a {nombre} le da curiosidad: él también construye software y quiere entender cómo
+manejan algo concreto (de lo que hace {nombre}, solo lo que digan public_facts). Dilo como oficio propio («I build
+software myself», «yo también hago software»), nunca como oferta: no digas que lo hace «para empresas como la suya»,
+«para negocios» ni «para clientes»; sin describir sus servicios, sin decir a quién ayuda y sin ofrecer nada;
 (3) UNA sola pregunta casual y fácil de contestar en una o dos líneas, sobre su industria o sobre un proceso concreto de
 su empresa (cómo manejan hoy X, qué herramienta usan para Y); que no sirva igual para cualquier otra persona, que no sea
 filosófica y que no insinúe un problema ni una solución.
