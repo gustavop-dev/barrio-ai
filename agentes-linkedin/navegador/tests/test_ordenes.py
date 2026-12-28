@@ -70,7 +70,9 @@ class SettingsTests(unittest.TestCase):
         loaded = ajustes.load({'NAVEGADOR_TOKEN': TOKEN, 'NAVEGADOR_ESCRITURAS_DIA': '5', 'NAVEGADOR_INVITACIONES_DIA': '0'})
         self.assertEqual(loaded.budgets, {**ajustes.BUDGETS, ('write', 'day'): 5, ('invitation', 'day'): 0})
         self.assertEqual(set(ajustes.BUDGET_ENV), set(ajustes.BUDGETS))
-        self.assertEqual({kind for kind, _ in ajustes.BUDGETS} - {'read', 'write'}, set(ajustes.WRITE_KINDS))
+        # Every other budget is a kind of write, or the one read with its own cap (the message-box probe).
+        self.assertEqual({kind for kind, _ in ajustes.BUDGETS} - {'read', 'write'},
+                         set(ajustes.WRITE_KINDS) | set(ajustes.READ_KINDS))
         for bad in ('muchas', '-1'):
             with self.subTest(bad=bad), self.assertRaises(ajustes.ConfigError):
                 ajustes.load({'NAVEGADOR_TOKEN': TOKEN, 'NAVEGADOR_LECTURAS_HORA': bad})

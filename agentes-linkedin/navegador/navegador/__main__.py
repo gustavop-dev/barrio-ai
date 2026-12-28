@@ -7,6 +7,8 @@
   estado [<cuenta>]            perfil, sesión, parada, salida y consumo de cada cuenta
   salida <cuenta> [--aceptar]  la salida a internet de la cuenta; --aceptar la cambia a la configurada
   canario <cuenta>             la revisión diaria, solo lectura, a través del servicio en marcha
+  mensaje <cuenta> <persona>   qué muestra el cuadro de mensajes de UNA persona; no escribe ni envía nada (sondeo.py)
+  mensajes <cuenta>            si el envío de mensajes de la cuenta está trabado; --reanudar lo destraba
   rodaje <cuenta>              la prueba de resistencia de la fase 4: un día de producción, día tras día
   rodaje estado [<cuenta>]     los últimos días de rodaje en una tabla
 
@@ -131,6 +133,24 @@ def resume(settings, name):
     return 0
 
 
+def message_latch(settings, name, release=False):
+    """Whether the account's message sending is latched off (two sends in a row ended after the click without proof);
+    --reanudar releases it. The running service reads the same file: no restart."""
+    store = Store(settings.account_dir(name))
+    if not store.exists():
+        sys.exit('Cuenta desconocida.')
+    failures = store.message_failures()
+    print(f'Envío de mensajes en el servicio: {"encendido" if settings.messages else "apagado"} (NAVEGADOR_MENSAJES_ENVIO).')
+    print(f'Envíos seguidos sin comprobarse: {failures}'
+          + (' -> TRABADO: no sale ningún mensaje de esta cuenta.' if store.message_latched() else '.'))
+    if release:
+        print('Destrabado.' if store.release_messages() else 'No había nada que destrabar.')
+    elif store.message_latched():
+        print('Antes de destrabar: mira a mano en LinkedIn si esos mensajes salieron, y sondea el cuadro '
+              f'(python -m navegador mensaje {name} <persona>). Luego: python -m navegador mensajes {name} --reanudar')
+    return 0
+
+
 def internet_exit(settings, name, accept=False):
     """Show the account's last internet exit and the configured one; --aceptar records the configured one."""
     store = Store(settings.account_dir(name))
@@ -191,11 +211,21 @@ def main(argv=None):
     canary = orders.add_parser('canario', help='revisión diaria de solo lectura')
     canary.add_argument('cuenta')
     canary.add_argument('--url', help='dirección del servicio (por defecto NAVEGADOR_URL o 127.0.0.1:NAVEGADOR_PUERTO)')
+    probe = orders.add_parser('mensaje', help='sondeo del cuadro de mensajes de una persona; no envía nada')
+    probe.add_argument('cuenta')
+    probe.add_argument('persona', help='su identificador público (linkedin.com/in/<este>/) o su id de perfil (ACo…)')
+    probe.add_argument('--url', help='dirección del servicio (por defecto NAVEGADOR_URL o 127.0.0.1:NAVEGADOR_PUERTO)')
+    probe.add_argument('--completo', action='store_true', help='imprimir también la respuesta entera (por defecto solo va al archivo)')
+    probe.add_argument('--aunque-no-sea-contacto', dest='forzar', action='store_true',
+                       help='pulsar «Enviar mensaje» aunque no sea de primer grado (puede abrir un InMail)')
+    latch = orders.add_parser('mensajes', help='el seguro del envío de mensajes de una cuenta')
+    latch.add_argument('cuenta')
+    latch.add_argument('--reanudar', action='store_true', help='destrabar el envío de mensajes')
     rodaje.options(orders.add_parser('rodaje', help='prueba de resistencia de la fase 4 (README «Rodaje»)'))
     args = parser.parse_args(argv)
     soak_status = args.orden == 'rodaje' and args.cuenta == 'estado'
     try:
-        settings = ajustes.load(need_token=args.orden in ('servir', 'canario', 'rodaje') and not soak_status)
+        settings = ajustes.load(need_token=args.orden in ('servir', 'canario', 'mensaje', 'rodaje') and not soak_status)
         if args.orden == 'rodaje':
             named = args.otra if soak_status else args.cuenta
             if named:  # none: RODAJE_CUENTA was empty too, and rodaje.main says so
@@ -218,8 +248,13 @@ def main(argv=None):
         return status(settings, name)
     if args.orden == 'salida':
         return internet_exit(settings, name, args.aceptar)
-    from .canario import run
+    if args.orden == 'mensajes':
+        return message_latch(settings, name, args.reanudar)
     url = args.url or os.environ.get('NAVEGADOR_URL') or f'http://127.0.0.1:{settings.port}'
+    if args.orden == 'mensaje':
+        from . import sondeo
+        return sondeo.run(url, settings.token, name, args.persona, settings.data, full=args.completo, force=args.forzar)
+    from .canario import run
     return run(url, settings.token, name, settings.data)
 
 

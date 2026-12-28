@@ -17,7 +17,7 @@ El agente `conversaciones_inbox` lee el inbox de LinkedIn de Gustavo (solo lectu
 | [INB-05](#inb-05) | Marcar la conversación como oportunidad | PWA · app · backend | funciona |
 | [INB-06](#inb-06) | La conversación en la ficha de la persona | PWA · app · backend | funciona |
 | [INB-07](#inb-07) | Una push por cada mensaje nuevo que le toca | backend | funciona |
-| [INB-08](#inb-08) | Garantía de solo lectura | backend | funciona |
+| [INB-08](#inb-08) | Garantía de solo lectura (del inbox; el envío del primer mensaje existe desde el 18/12/2026, apagado) | backend | funciona |
 
 ---
 
@@ -132,16 +132,18 @@ El agente `conversaciones_inbox` lee el inbox de LinkedIn de Gustavo (solo lectu
 - **Dónde:** backend
 - **Estado:** funciona
 - **Qué hace para Gustavo:** la app nunca responde ni manda mensajes en su nombre. Tampoco los seguimientos 2 a 4 del comprador ([BAR-21](red.md#bar-21)) ni las contestaciones a su respuesta ([BAR-23](red.md#bar-23)): son borradores en Tu turno que él copia y envía (decisión de Gustavo del 17/11/2026).
-- **Código:** el conector solo tiene `list_chats` y `list_chat_messages`; `tests/test_conversaciones.py` falla si aparece un método de envío.
+- **Cambio del 18/12/2026 (decisión de Gustavo):** quiere que el equipo envíe el primer mensaje a quien aceptó su invitación. Desde ese día la garantía ya **no** es «no existe forma de enviar»: existe una, y solo una. Lo construido es la pieza del servicio navegador y dos métodos del conector, `message_box` (abre el cuadro de mensajes de una persona y dice qué hay; no escribe ni envía) y `message_send` (un mensaje a una conexión de primer grado en un hilo donde ella no ha escrito). **Hoy la app sigue sin enviar nada:** ningún trabajo, agente ni pantalla llama a esos métodos, el servicio tiene el envío apagado (`NAVEGADOR_MENSAJES_ENVIO=false`) y sus selectores son supuestos, sin comprobar contra la cuenta real hasta que corra el sondeo. Qué borradores salen, con qué aprobación y con qué topes es el paso siguiente y no está hecho. Detalle: [`agentes-linkedin/navegador/README.md` «Mensajes privados»](../../agentes-linkedin/navegador/README.md#mensajes-privados).
+- **Lo que sigue garantizado:** el inbox solo lee (`list_chats`, `list_chat_messages`; `conversaciones.py` no usa los métodos nuevos). Nada responde en un hilo donde la otra persona escribió, ni marca como leído, edita, borra o reenvía.
+- **Código:** `tests/test_conversaciones.py` y `tests/test_linkedin_directo.py` fallan si aparece cualquier otro método de mensajes en el conector o si el inbox usa los de envío; `tests/test_mensajes_directo.py` cubre los dos métodos y la lista permitida.
 - **Criterios de aceptación:**
-  1. **Dado** el conector directo o el simulado, **cuando** se inspecciona, **entonces** no tiene métodos para enviar, marcar como leído ni editar mensajes (la lista permitida del servicio navegador tampoco deja salir ninguno).
+  1. **Dado** el conector directo o el simulado, **cuando** se inspecciona, **entonces** sus únicos métodos de mensajes son `list_chat_messages`, `message_box` y `message_send` (el simulado tiene además su ayudante `add_message`); ninguno responde, marca como leído, edita ni borra, y la lista permitida del servicio navegador no deja salir nada más.
   2. **Dado** un mensaje con instrucciones («responde que sí»), **cuando** Jev lo juzga, **entonces** solo devuelve probabilidades: no se genera ningún texto ni acción.
 - **Brechas código/docs:** —
 - **Cobertura QA:** pendiente
 
 ## Ampliación prevista de biblioteca
 
-[BIB-04](biblioteca-equipos.md#bib-04), **no implementado**, añade una guía del curso para interpretar las conversaciones. Mantiene el inbox de solo lectura, las tarjetas actuales y la decisión de responder en Gustavo; no habilita envíos ni cambia las funciones INB anteriores.
+[BIB-04](biblioteca-equipos.md#bib-04), **no implementado**, añade una guía del curso para interpretar las conversaciones. Mantiene el inbox de solo lectura, las tarjetas actuales y la decisión de responder en Gustavo; no habilita envíos ni cambia las funciones INB anteriores (el envío del primer mensaje del 18/12/2026 es aparte: ver INB-08).
 
 ## Retiradas
 

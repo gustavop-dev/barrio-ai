@@ -280,7 +280,9 @@ class GuardTests(ServiceCase):
                   'reaction': Request('POST', rutas.sdui(rutas.REACT), 'sdui', {}, True),
                   'follow': Request('POST', rutas.sdui(rutas.FOLLOW), 'sdui', {}, True),
                   'invitation': Request('POST', rutas.voyager(rutas.INVITE), 'voyager', {}, True),
-                  'accept': Request('POST', rutas.voyager(rutas.ACCEPT.format('7000001')), 'voyager', {}, True)}
+                  'accept': Request('POST', rutas.voyager(rutas.ACCEPT.format('7000001')), 'voyager', {}, True),
+                  'message': Request('POST', '/in/ana-ficticia/', 'message',
+                                     {'action': 'send', 'text': 'Hola', 'expect': 'empty', 'count': 0}, True, 'message_send')}
         self.assertEqual({kind: write_kind(request) for kind, request in writes.items()}, {k: k for k in writes})
         self.assertEqual(set(writes), set(ajustes.WRITE_KINDS))
 

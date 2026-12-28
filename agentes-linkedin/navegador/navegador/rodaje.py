@@ -13,7 +13,8 @@ A day (README «Rodaje»):
   authors, invitations WITHOUT a note to creators out of the network, and accepting invitations from people (the
   received list already leaves newsletters and pages out). Comments and replies only with an explicit number and the
   operator's own texts, each used once (default 0: a test account commenting on strangers' posts is spam to them).
-  Never an unfollow, a withdrawal, a deletion or a message: Cliente has no such call and the allowlist refuses them;
+  Never an unfollow, a withdrawal or a deletion: Cliente has no such call and the allowlist refuses them. Never a
+  private message either: Cliente can send one since 2026-12-18 (mensajes.py), and no routine here calls it;
 - spread with jitter around one long idle gap; weekends at half pace;
 - never the same post or person twice (hecho.json: salted hashes and a date, no id or name);
 - every guard of the service, as for the backend: its pauses, budgets, allowlist and request_id. A stop (the service

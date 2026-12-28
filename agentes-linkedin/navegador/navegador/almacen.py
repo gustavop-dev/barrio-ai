@@ -12,6 +12,11 @@ forgets nothing that guards LinkedIn:
 - salida-rechazada.json  since when that refusal lasts (only a time): the backend tells the owner once per episode. Gone
                  once the account opens by its exit again or an operator accepts the new one.
 - postulaciones/ permanent per-job submit attempts, including uncertain ones; never pruned or reset with budgets.
+- mensajes/      permanent send attempts of private messages, including uncertain ones: per member and ordinal, and
+                 per member and text (the member and the text as hashes, never a name, an id or a text), each under
+                 every key the member is known by; when the last one left (ultimo.json); and how many sends in a row
+                 ended without proof (fallos.json: two latch the account's message sending off until an operator
+                 releases it, `mensajes <cuenta> --reanudar`). Never pruned or reset with budgets.
 - escrituras/    one file per write's request_id: LinkedIn's answer, or `sending` while it is out (and forever if the
                  process died mid-send). A repeated id gets the stored answer back, never a second send.
 
@@ -28,13 +33,26 @@ KEEP_WRITES = 7 * DAY
 KEEP_TEXT = 256 * 1024  # a stored answer longer than this is cut: enough for any write's answer
 
 
-def write_json(path, data):
+def write_json(path, data, sync=False):
+    """`sync`: on disk before returning (the file, then its folder), for a record that must outlive a power cut."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
     with open(tmp, 'w', encoding='utf-8') as handle:
         json.dump(data, handle, ensure_ascii=False)
+        if sync:
+            handle.flush()
+            os.fsync(handle.fileno())
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
+    if sync:
+        try:
+            folder = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(folder)
+            finally:
+                os.close(folder)
+        except OSError:
+            pass  # a filesystem that cannot sync a folder: the file itself was synced
 
 
 def read_json(path):
@@ -158,3 +176,83 @@ class Store:
     def attempt_application(self,path,request_id,now):
         write_json(self.root / 'postulaciones' / (path.strip('/').split('/')[-1]+'.json'),
                    {'request_id':request_id,'at':now})
+
+    # --- private messages: permanent records per member, by ordinal (her 1st, 2nd... message from the account) and by
+    # text. `members` are mensajes.Conversation.keys: one hash per identifier she is known by (the one asked, the
+    # address her profile landed on); a record under any of them counts, and a new one is written under all.
+    MESSAGE_LATCH = 2  # sends in a row that ended after the click without proof
+
+    def _message_path(self, member, mark):
+        return self.root / 'mensajes' / f'{member}-{mark}.json'
+
+    def _message_record(self, members, mark):
+        for member in members:
+            target = self._message_path(member, mark)
+            if target.exists():
+                record = read_json(target)
+                return record if isinstance(record, dict) and record else {'state': 'sending'}
+        return None
+
+    def message_attempt(self, members, ordinal):
+        """The record of an attempt to send that message ({'state': 'sending'|'sent', ...}), or None. An unreadable
+        one counts as an attempt whose fate is unknown."""
+        return self._message_record(members, int(ordinal))
+
+    def message_said(self, members, text):
+        """The record of an attempt to send that text (mensajes.text_key: a hash) to that member, or None."""
+        return self._message_record(members, f't-{text}')
+
+    def _mark_message(self, members, ordinal, text, record):
+        for member in members:
+            write_json(self._message_path(member, int(ordinal)), record, sync=True)
+            write_json(self._message_path(member, f't-{text}'), record, sync=True)
+
+    def attempt_message(self, members, ordinal, text, request_id, now):
+        """Written at the click boundary, synced to disk: from here the message may have left, and neither that place
+        in her thread nor that text is ever sent to her again."""
+        self._mark_message(members, ordinal, text, {'state': 'sending', 'request_id': request_id, 'at': now})
+        write_json(self.root / 'mensajes' / 'ultimo.json', {'members': list(members), 'at': now}, sync=True)
+
+    def message_sent(self, members, ordinal, text, request_id, now):
+        """The message was seen in the thread after sending."""
+        self._mark_message(members, ordinal, text, {'state': 'sent', 'request_id': request_id, 'at': now})
+
+    def message_failures(self):
+        """How many sends in a row ended after the click without proof. An unreadable count is the latch's own."""
+        data = read_json(self.root / 'mensajes' / 'fallos.json')
+        if data is None:
+            return 0
+        count = data.get('count') if isinstance(data, dict) else None
+        return count if type(count) is int and count >= 0 else self.MESSAGE_LATCH
+
+    def message_latched(self):
+        return self.message_failures() >= self.MESSAGE_LATCH
+
+    def message_failed(self, now):
+        """One more send whose click left no proof. Returns whether message sending is latched off from now."""
+        count = self.message_failures() + 1
+        write_json(self.root / 'mensajes' / 'fallos.json', {'count': count, 'at': now}, sync=True)
+        return count >= self.MESSAGE_LATCH
+
+    def message_proved(self):
+        """A send left its proof: the count of failures in a row starts again."""
+        (self.root / 'mensajes' / 'fallos.json').unlink(missing_ok=True)
+
+    def release_messages(self):
+        """An operator looked: message sending may go on. Returns whether there was anything to release."""
+        had = self.message_failures() > 0
+        self.message_proved()
+        return had
+
+    def last_message(self):
+        """{'members', 'at'} of the last attempt to send a private message, or None: the spacing counts from it."""
+        path = self.root / 'mensajes' / 'ultimo.json'
+        data = read_json(path)
+        if data is None:
+            return None
+        if isinstance(data, dict) and isinstance(data.get('at'), (int, float)) and not isinstance(data['at'], bool):
+            return data
+        try:  # unreadable: someone was written to, so the spacing counts from the file's own time
+            return {'members': [], 'at': path.stat().st_mtime}
+        except OSError:
+            return {'members': [], 'at': time.time()}

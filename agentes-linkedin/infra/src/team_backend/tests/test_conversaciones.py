@@ -1,4 +1,5 @@
 """conversaciones_inbox (docs/conversaciones-inbox.md): read-only inbox, Jev's read, Tu turno card, push and person card."""
+import inspect
 import os
 from datetime import timedelta
 from unittest.mock import patch
@@ -133,9 +134,18 @@ class ReadTests(InboxBase):
         self.assertTrue(self.account.paused);self.assertIn('no está operativa',job.error)
         self.assertEqual(conversaciones.reads_today(self.account,'chats'),1)  # only the first, failed, list
 
-    def test_the_connectors_only_read_and_have_no_way_to_send(self):
-        for name in dir(DirectoConnector)+dir(FakeConnector):
-            self.assertNotRegex(name,r'send_message|start_chat|reply|forward|mark|read_message')
+    def test_the_inbox_reads_never_send_and_the_connectors_have_one_way_to_send_a_first_message(self):
+        # Until 2026-12-18 the connectors had no way to send (INB-08 as it was). Since then they have the probe and the
+        # one send of a first message (message_box, message_send: test_mensajes_directo.py), which nothing in the inbox
+        # uses. Still no method replies, forwards, marks as read, edits or deletes a message.
+        for cls in (DirectoConnector,FakeConnector):
+            public=[n for n in dir(cls) if not n.startswith('_')]
+            self.assertEqual(sorted(n for n in public if 'message' in n),sorted(['list_chat_messages','message_box','message_send']+
+                                                                               (['add_message'] if cls is FakeConnector else [])))
+            for name in dir(cls):
+                self.assertNotRegex(name,r'send_message|start_chat|reply|forward|mark|read_message')
+        source=inspect.getsource(conversaciones)
+        self.assertNotIn('message_send',source);self.assertNotIn('message_box',source)
         chats=[_chat(c) for c in [{'object':'Chat','id':'2-abc==','name':'Lucía Ficticia','type':'1to1','is_1to1':True,
                     'user_id':'ACoLucia','unread_count':1,'last_message_timestamp':'2026-11-07T15:12:00.000Z',
                     'last_message':{'object':'MessagePreview','id':'m2','text':'¿Tienes disponibilidad?','is_sender':False}}]]
