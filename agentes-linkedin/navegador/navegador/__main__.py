@@ -8,7 +8,8 @@
   salida <cuenta> [--aceptar]  la salida a internet de la cuenta; --aceptar la cambia a la configurada
   canario <cuenta>             la revisión diaria, solo lectura, a través del servicio en marcha
   mensaje <cuenta> <persona>   qué muestra el cuadro de mensajes de UNA persona; no escribe ni envía nada (sondeo.py)
-  mensajes <cuenta>            si el envío de mensajes de la cuenta está trabado; --reanudar lo destraba
+  mensajes <cuenta>            si el envío de mensajes de la cuenta está trabado (--reanudar lo destraba) y qué
+                               selectores corrige <datos>/mensajes-selectores.json
   rodaje <cuenta>              la prueba de resistencia de la fase 4: un día de producción, día tras día
   rodaje estado [<cuenta>]     los últimos días de rodaje en una tabla
 
@@ -143,6 +144,15 @@ def message_latch(settings, name, release=False):
     print(f'Envío de mensajes en el servicio: {"encendido" if settings.messages else "apagado"} (NAVEGADOR_MENSAJES_ENVIO).')
     print(f'Envíos seguidos sin comprobarse: {failures}'
           + (' -> TRABADO: no sale ningún mensaje de esta cuenta.' if store.message_latched() else '.'))
+    from . import mensajes
+    path = settings.data / mensajes.OVERRIDES
+    try:
+        corrected = mensajes.selectors(settings.data)[1]
+        print(f'Selectores corregidos sin reconstruir ({path}): ' + (', '.join(corrected) if corrected else
+              'ninguno' + ('' if path.exists() else ' (no hay archivo)')) + '.')
+    except mensajes.BadOverrides as exc:
+        print(f'Selectores corregidos: ARCHIVO INVÁLIDO, ni el sondeo ni el envío abren nada hasta corregirlo o '
+              f'borrarlo: {exc}.')
     if release:
         print('Destrabado.' if store.release_messages() else 'No había nada que destrabar.')
     elif store.message_latched():
