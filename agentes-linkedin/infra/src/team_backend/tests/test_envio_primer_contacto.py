@@ -18,7 +18,7 @@ from django.utils.dateparse import parse_datetime
 from rest_framework.test import APIClient
 from team_backend import alertas_slack, autopiloto, comprador, envio_comprador, mensajes_comprador, operador
 from team_backend.connectors import ConnectorError, FakeConnector
-from team_backend.models import AuditEvent, BuyerDraft, ConnectorAccount, Conversation, Job
+from team_backend.models import AuditEvent, BuyerDraft, ConnectorAccount, Contact, Conversation, Job
 from team_backend.tests.test_primer_mensaje_suave import BOTH_OFF, SOFT_ON, SoftBase
 
 AUTO_ON = dict(SOFT_ON, BUYER_SOFT_AUTO_SEND_ENABLED='true', INBOX_ENABLED='true')
@@ -165,7 +165,7 @@ class AutoSendPairTests(AutoBase):
             self.assertEqual(self.tick(t1), 1)
             self.assertEqual(self.sends(), [(ana.provider_user_id, greeting)])
             delivery = self.delivery(ana)
-            self.assertEqual((delivery['state'], delivery['to']), ('first_sent', ana.public_identifier or ana.provider_user_id))
+            self.assertEqual((delivery['state'], delivery['to']), ('first_sent', ana.provider_user_id))  # her stable profile id
             self.assertEqual(parse_datetime(delivery['first']['at']), t1)
             self.assertEqual(self.last(ana).state, 'listo')
             # The question waits for the pair's gap; meanwhile the card says the team is sending and cannot be closed.
@@ -274,12 +274,79 @@ class VetoTests(AutoBase):
         with self.on(OPERATOR_WINDOW='08:00-11:00'):
             self.assertEqual(self.tick(t0), 0)
             opening = (t0.astimezone(operador.local_tz()) + timedelta(days=1)).replace(hour=8)
-            self.assertEqual(parse_datetime(self.delivery(ana)['auto_at']), opening)
-            self.assertIn('solo a partir de las 08:00 de mañana', self.card_at(ana, t0)['message']['auto']['text'])
+            # The whole veto runs inside the hours he works in: an hour after the next opening, never at the opening.
+            self.assertEqual(parse_datetime(self.delivery(ana)['auto_at']), opening + VETO)
+            self.assertIn('solo a partir de las 09:00 de mañana', self.card_at(ana, t0)['message']['auto']['text'])
             self.assertEqual(self.tick(t0 + timedelta(hours=3)), 0)
+            self.assertEqual(self.tick(opening + timedelta(minutes=1)), 0)
             self.assertEqual(self.sends(), [])
-            self.assertEqual(self.tick(opening + timedelta(minutes=1)), 1)
+            self.assertEqual(self.tick(opening + AFTER_VETO), 1)
             self.assertEqual(len(self.sends()), 1)
+
+    def test_a_weekend_moves_the_hour_to_the_next_weekday_and_the_card_says_so(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            tz = operador.local_tz()
+            weekend = t0.astimezone(tz).date()  # the day of the test is a Sunday; the next one, a Monday
+            with patch('team_backend.operador.is_weekend', side_effect=lambda at=None: (at or timezone.now()).astimezone(tz).date() == weekend):
+                self.assertEqual(self.tick(t0), 0)
+                monday = (t0.astimezone(tz) + timedelta(days=1)).replace(hour=0)
+                self.assertEqual(parse_datetime(self.delivery(ana)['auto_at']), monday + VETO)
+                text = self.card_at(ana, t0)['message']['auto']['text']
+                self.assertIn('solo a partir de las 01:00 de mañana (en fin de semana el equipo no envía)', text)
+                # A pair whose veto already ended does not start on a weekend either.
+                row = self.last(ana)
+                BuyerDraft.objects.filter(pk=row.pk).update(delivery=dict(row.delivery, auto_at=(t0 - timedelta(minutes=5)).isoformat()))
+                self.assertEqual(self.tick(t0 + timedelta(hours=3)), 0)
+                self.assertEqual(self.sends(), [])
+                self.assertEqual(self.tick(monday + timedelta(minutes=1)), 1)
+            with patch('team_backend.operador.is_weekend', return_value=True):
+                self.assertEqual(self.tick(monday + timedelta(minutes=1) + PAIR), 1)  # a pair is never split by the day
+            self.assertEqual(self.last(ana).state, 'enviado')
+
+    def test_turning_the_switch_off_and_on_starts_the_veto_again(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+        with patch.dict(os.environ, dict(AUTO_ON, BUYER_SOFT_AUTO_SEND_ENABLED='false')):
+            self.assertEqual(self.tick(t0 + timedelta(minutes=30)), 0)
+            card = self.card_at(ana, t0 + timedelta(minutes=30))
+            self.assertNotIn('auto', card['message'])
+            self.assertTrue(card['body'].endswith(OLD_BODY_END), card['body'])  # «lo envías tú»: what he read meanwhile
+        with self.on():
+            back = t0 + timedelta(hours=3)
+            self.assertEqual(self.tick(back), 0)  # its old hour passed long ago: it does not leave at once
+            self.assertEqual(parse_datetime(self.delivery(ana)['auto_at']), back + VETO)
+            self.assertEqual(self.tick(back + timedelta(minutes=59)), 0)
+            self.assertEqual(self.sends(), [])
+            self.assertEqual(self.tick(back + AFTER_VETO), 1)
+        self.assertEqual([e.action.rsplit('_', 1)[1] for e in AuditEvent.objects.filter(action__startswith='buyer.dm_auto_switch').order_by('created_at')],
+                         ['on', 'off', 'on'])
+
+    def test_the_veto_starts_only_when_the_card_is_shown_to_him(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            with patch('team_backend.registro.draft_issue', return_value='Otra persona del equipo la atiende.'):
+                self.assertEqual(self.tick(t0), 0)
+                self.assertEqual(self.delivery(ana), {})
+            later = t0 + timedelta(hours=2)
+            self.assertEqual(self.tick(later), 0)
+            self.assertEqual(parse_datetime(self.delivery(ana)['auto_at']), later + VETO)
+
+    def test_a_text_the_service_would_not_take_is_his_from_the_start(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            row = self.last(ana)
+            greeting, _ = mensajes_comprador.parts(row.text)
+            BuyerDraft.objects.filter(pk=row.pk).update(text=greeting + '\n\nI read https://acme.example/blog. How does Acme onboard a new client today?')
+            self.assertEqual(self.tick(t0), 0)
+            delivery = self.delivery(ana)
+            self.assertEqual((delivery['state'], delivery['kind']), ('manual', 'text'))
+            text = self.card_at(ana, t0)['message']['auto']['text']
+            self.assertIn('El equipo no los envía solo porque el mensaje 2 es un texto con un enlace, y el servicio no lo admite', text)
+            self.assertEqual(self.tick(t0 + AFTER_VETO), 0)
+            self.assertEqual((self.sends(), self.jobs().count()), ([], 0))
+            self.assertFalse(AuditEvent.objects.filter(action='buyer.dm_auto_refused', metadata__counted=True).exists())
 
     def test_a_text_in_a_provisional_voice_is_never_sent_by_itself(self):
         with self.on():
@@ -295,7 +362,7 @@ class SwitchOffTests(AutoBase):
     def test_with_the_switch_off_everything_is_as_before(self):
         with patch.dict(os.environ, dict(SOFT_ON, BUYER_SOFT_AUTO_SEND_ENABLED='false', INBOX_ENABLED='true')):
             (ana,), t0 = self.ready()
-            with self.assertNumQueries(0):
+            with self.assertNumQueries(1):  # whether the switch was on before, from its own audit: nothing else is read
                 self.assertEqual(autopiloto._buyer_sends(self.bot, self.account, t0 + AFTER_VETO), 0)
             for later in (timedelta(0), AFTER_VETO, timedelta(days=1)):
                 self.assertEqual(self.tick(t0 + later), 0)
@@ -315,7 +382,8 @@ class SwitchOffTests(AutoBase):
             self.assertEqual(self.tick(t0 + AFTER_VETO), 0)
         with self.on():
             self.account.provider = 'linkedin'  # the official API's account never sends a private message
-            self.assertEqual(self.tick(t0 + AFTER_VETO), 0)
+            with self.assertNumQueries(0):
+                self.assertEqual(autopiloto._buyer_sends(self.bot, self.account, t0 + AFTER_VETO), 0)
             self.account.provider = 'fake'
         self.assertEqual((self.delivery(ana), self.sends()), ({}, []))
 
@@ -386,7 +454,65 @@ class OutcomeTests(AutoBase):
             self.assertEqual((self.delivery(ana)['state'], self.delivery(ana)['kind']), ('first_only', 'uncertain'))
             self.assertEqual(self.tick(t1 + PAIR + PAIR), 0)
             self.assertEqual((len(self.sends()), self.messages_sent(), self.last(ana).state), (2, 1, 'listo'))
-            self.assertIn('no se pudo comprobar si el segundo mensaje salió', self.card_at(ana, t1 + timedelta(minutes=5))['message']['auto']['text'])
+            text = self.card_at(ana, t1 + timedelta(minutes=5))['message']['auto']['text']
+            # It may have left: he looks first; the card never says flatly that it did not leave.
+            self.assertIn('no pudo comprobar si el mensaje 2 salió: puede que haya salido. Míralo primero en LinkedIn', text)
+            self.assertNotIn('no salió', text)
+
+    def test_her_reply_between_the_two_messages_stops_the_question_and_the_card_says_to_look(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            self.assertEqual(self.tick(t1), 1)
+            chat = next(k for k, c in self.fake.state['chats'].items() if c['user']['id'] == ana.provider_user_id)
+            self.fake.add_message(chat, 'Hi! Thanks for reaching out.', False)
+            self.assertEqual(self.tick(t1 + PAIR), 1)
+            delivery = self.delivery(ana)
+            self.assertEqual((delivery['state'], delivery['kind'], self.messages_sent()), ('first_only', 'message_thread', 1))
+            text = self.card_at(ana, t1 + timedelta(minutes=5))['message']['auto']['text']
+            self.assertIn('no envió el mensaje 2 porque la conversación cambió: puede que te haya respondido. Mira primero la conversación', text)
+            self.assertNotIn('no salió', text)
+            self.assertFalse(AuditEvent.objects.filter(action='buyer.dm_auto_first_only', metadata__counted=True).exists())
+
+    def test_a_close_that_fails_after_both_left_is_tried_again_and_never_looks_unsent(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            self.assertEqual(self.tick(t1), 1)
+            t2 = t1 + PAIR
+            with patch('team_backend.mensajes_comprador.apply_close', side_effect=RuntimeError('boom')):
+                self.assertEqual(self.tick(t2), 1)
+            draft = self.last(ana)
+            self.assertEqual((draft.state, draft.delivery['state'], self.messages_sent()), ('listo', 'sent', 2))
+            self.assertEqual(self.jobs().order_by('created_at').last().state, 'complete')
+            auto = self.card_at(ana, t2 + timedelta(seconds=30))['message']['auto']
+            self.assertEqual(auto['state'], 'sent')
+            self.assertIn('El equipo ya envió los dos mensajes', auto['text'])
+            self.assertEqual(self.tick(t2 + timedelta(minutes=1)), 0)  # only the close is owed
+            draft = self.last(ana)
+            self.assertEqual((draft.state, draft.closed_at, self.journey(ana).step), ('enviado', t2, 'mensaje_1'))
+            self.assertEqual((len(self.sends()), AuditEvent.objects.filter(action='buyer.dm_auto_sent').count()), (2, 1))
+            self.assertFalse(AuditEvent.objects.filter(action='buyer.dm_auto_first_only').exists())
+
+    def test_a_service_that_does_not_take_the_greeting_is_tried_four_times_and_then_it_is_his(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            down = lambda: ConnectorError('El servicio no recibió la llamada; no se envió nada.', status=503, kind='not_sent', deferrable=True)  # noqa: E731
+            script, calls = self.scripted(down(), down(), down(), down())
+            with script:
+                for n in range(4):
+                    self.assertEqual(self.tick(t1 + timedelta(minutes=11 * n)), 1)
+                    self.assertEqual(self.tick(t1 + timedelta(minutes=11 * n + 5)), 0)  # it waits before its next try
+                for later in (timedelta(hours=1), timedelta(hours=3)):
+                    self.assertEqual(self.tick(t1 + later), 0)
+            delivery = self.delivery(ana)
+            self.assertEqual((delivery['state'], delivery['kind'], len(calls), self.messages_sent()), ('manual', 'not_sent', 4, 0))
+            self.assertIn('no recibió el envío en 4 intentos', self.card_at(ana, t1 + timedelta(hours=1))['message']['auto']['text'])
+            self.assertFalse(AuditEvent.objects.filter(action='buyer.dm_auto_stopped').exists())
 
     def test_two_refusals_before_anything_left_stop_the_account_for_the_day_with_one_alert(self):
         with self.on():
@@ -448,7 +574,8 @@ class OutcomeTests(AutoBase):
             draft = self.last(ana)
             self.assertEqual((draft.state, draft.delivery['state'], draft.delivery['kind']), ('listo', 'manual', 'message_thread'))
             self.assertEqual(self.messages_sent(), 0)
-            self.assertIn('la conversación no está como se esperaba', self.card_at(ana, t1 + timedelta(minutes=1))['message']['auto']['text'])
+            text = self.card_at(ana, t1 + timedelta(minutes=1))['message']['auto']['text']
+            self.assertIn('la conversación con la persona no está vacía en LinkedIn: puede que te haya escrito. Mírala primero', text)
             self.assertEqual(self.tick(t1 + timedelta(hours=1)), 0)
             self.assertFalse(AuditEvent.objects.filter(action='buyer.dm_auto_stopped').exists())  # about her, not the screen
 
@@ -469,6 +596,82 @@ class OutcomeTests(AutoBase):
             self.assertEqual(delivery['state'], 'first_only')
             self.assertIn('a tiempo', delivery['reason'])
             self.assertEqual(self.sends(), [])
+
+
+class DeadJobTests(AutoBase):
+    """A job that ends without a trace (killed before its claim, cancelled, a failed permission) never blocks the account:
+    the same job id is not asked for again, and after three more jobs the pair is his."""
+
+    def kill(self):
+        job = self.jobs().get(state='queued')
+        Job.objects.filter(pk=job.pk).update(state='cancelled')
+        return job
+
+    def test_a_greeting_whose_job_died_gets_another_job(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            self.assertEqual(self.queue(t1), 1)
+            dead = self.kill()
+            self.assertEqual(self.delivery(ana)['state'], 'pending')
+            self.assertEqual(self.tick(t1 + timedelta(minutes=1)), 1)
+            self.assertEqual((self.jobs().count(), len(self.sends()), self.delivery(ana)['state']), (2, 1, 'first_sent'))
+            self.assertNotEqual(self.jobs().exclude(pk=dead.pk).get().params['try'], dead.params['try'])
+
+    def test_a_job_that_failed_on_its_own_counts_as_dead_too(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            with patch('team_backend.envio_comprador.send', side_effect=RuntimeError('boom')):
+                self.assertEqual(self.tick(t1), 1)
+            self.assertNotIn(self.jobs().get().state, ('queued', 'running', 'complete'))
+            self.assertEqual((self.delivery(ana)['state'], self.sends()), ('pending', []))
+            self.assertEqual(self.tick(t1 + timedelta(minutes=1)), 1)
+            self.assertEqual(len(self.sends()), 1)
+
+    def test_after_three_more_dead_jobs_it_is_his_and_the_next_card_goes(self):
+        with self.on():
+            people, t0 = self.ready(PEOPLE[:2])
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            drafts = set()
+            for n in range(4):
+                self.assertEqual(self.queue(t1 + timedelta(minutes=n)), 1)
+                drafts.add(self.kill().params['draft'])
+            self.assertEqual(len(drafts), 1)  # the same pair, four jobs: the first and three more
+            self.assertEqual(self.tick(t1 + timedelta(minutes=5)), 1)  # the dead one is left to him; the other card goes at once
+            dead = next(c for c in people if str(self.last(c).pk) in drafts)
+            other = next(c for c in people if c.pk != dead.pk)
+            self.assertEqual((self.delivery(dead)['state'], self.delivery(dead)['kind']), ('manual', 'dead_job'))
+            self.assertIn('terminó varias veces sin enviar nada', self.card_at(dead, t1 + timedelta(minutes=6))['message']['auto']['text'])
+            self.assertEqual((self.delivery(other)['state'], self.sends()[0][0]), ('first_sent', other.provider_user_id))
+            self.assertFalse(AuditEvent.objects.filter(action='buyer.dm_auto_stopped').exists())
+
+    def test_a_question_whose_job_died_gets_another_job(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            self.assertEqual(self.tick(t1), 1)
+            self.assertEqual(self.queue(t1 + PAIR), 1)
+            self.kill()
+            self.assertEqual(self.tick(t1 + PAIR + timedelta(minutes=1)), 1)
+            self.assertEqual((self.last(ana).state, self.messages_sent()), ('enviado', 2))
+
+    def test_a_paused_account_still_writes_down_what_a_dead_job_left(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            row = self.last(ana)
+            old = (t1 - timedelta(minutes=10)).isoformat()
+            BuyerDraft.objects.filter(pk=row.pk).update(delivery=dict(row.delivery, state='sending_first', first={'job': 'x', 'claimed_at': old}))
+            self.account.paused = True
+            self.assertEqual(self.tick(t1), 0)
+            self.account.paused = False
+            self.assertEqual(self.delivery(ana)['state'], 'uncertain')
 
 
 class PreconditionTests(AutoBase):
@@ -546,6 +749,25 @@ class PreconditionTests(AutoBase):
             self.assertEqual(self.tick(t1 + timedelta(minutes=11)), 1)
             self.assertEqual(len(self.sends()), 1)
 
+    def test_he_can_finish_a_pair_whose_question_cannot_go(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+            self.assertEqual(self.tick(t1), 1)
+            ConnectorAccount.objects.filter(pk=self.account.pk).update(paused=True, paused_reason='Prueba')
+            self.account.paused = True
+            self.assertEqual(self.tick(t1 + PAIR), 0)
+            card = self.card_at(ana, t1 + PAIR)
+            self.assertEqual(card['message']['auto']['state'], 'stalled')
+            self.assertIn('el mensaje 2 no puede salir ahora: la cuenta está en pausa o el envío automático está apagado', card['message']['auto']['text'])
+            self.assertEqual(self.close_at(card, 'enviado', t1 + PAIR).status_code, 200)
+            self.assertEqual(self.last(ana).state, 'enviado')
+            ConnectorAccount.objects.filter(pk=self.account.pk).update(paused=False, paused_reason='')
+            self.account.paused = False
+            self.assertEqual(self.tick(t1 + timedelta(minutes=5)), 0)
+            self.assertEqual(len(self.sends()), 1)
+
     def test_the_machine_stopped_sends_nothing(self):
         with self.on():
             (ana,), t0 = self.ready()
@@ -573,6 +795,43 @@ class CapTests(AutoBase):
             self.assertEqual(len(self.sends()), 3)
         with self.on(BUYER_SOFT_AUTO_SEND_DAILY='0'):
             self.assertEqual(self.tick(t1 + timedelta(days=3)), 0)
+
+    def test_the_job_checks_the_caps_again_under_the_account_lock(self):
+        with self.on(BUYER_SOFT_AUTO_SEND_DAILY='2'):
+            (ana, bea, cora), t0 = self.ready(PEOPLE)
+            self.tick(t0)
+            t1 = t0 + AFTER_VETO
+
+            def job(contact, part, at, name):
+                params = {'account': str(self.account.id), 'draft': str(self.last(contact).pk), 'part': part, 'try': 0}
+                with patch('django.utils.timezone.now', return_value=at):
+                    return envio_comprador.send(self.bot, params, job_id=name)
+            self.inbox_read(t1)
+            # Two jobs for two people at once (a step that raced, a replayed job): only one pair starts.
+            self.assertEqual(job(ana, 1, t1, 'a1')['decision'], 'first_sent')
+            second = job(bea, 1, t1, 'b1')
+            self.assertEqual((second['decision'], second['reason']), ('skip', 'Ya hay otro par saliendo en la cuenta.'))
+            self.assertEqual(job(ana, 2, t1 + PAIR, 'a2')['decision'], 'sent')
+            spaced = job(bea, 1, t1 + timedelta(minutes=5), 'b2')
+            self.assertEqual((spaced['decision'], spaced['reason']), ('skip', 'Todavía no pasa el espacio entre un par y el siguiente.'))
+            t3 = t1 + timedelta(minutes=40)
+            self.inbox_read(t3)
+            self.assertEqual(job(bea, 1, t3, 'b3')['decision'], 'first_sent')
+            self.assertEqual(job(bea, 2, t3 + PAIR, 'b4')['decision'], 'sent')
+            capped = job(cora, 1, t3 + timedelta(hours=1), 'c1')
+            self.assertEqual((capped['decision'], capped['reason']), ('skip', 'Se alcanzó el tope diario de pares.'))
+            self.assertEqual((len(self.sends()), self.delivery(cora)['state']), (4, 'pending'))
+
+    def test_a_card_he_closed_and_the_team_finished_is_one_line_in_the_recent_list(self):
+        with self.on():
+            (ana,), t0 = self.ready()
+            self.tick(t0)
+            card = self.card_at(ana, t0)
+            self.close(card, 'enviado')
+            AuditEvent.objects.create(action='buyer.dm_auto_sent', target=str(self.last(ana).pk),
+                                      metadata={'how': 'cerrada_antes', 'contact': str(ana.pk), 'account': str(self.account.id)})
+            lines = [r for r in self.recent_at(timezone.now() + timedelta(minutes=1)) if r['id'] == card['id']]
+            self.assertEqual(len(lines), 1, lines)
 
     def test_pairs_to_different_people_are_spaced(self):
         with self.on():
@@ -629,6 +888,36 @@ class OnlyTheSoftPairIsSentTests(SimpleTestCase):
         for delivery, expected in cases:
             with self.subTest(delivery=delivery):
                 self.assertEqual(envio_comprador.effective(delivery, now), expected)
+
+    def test_she_is_asked_for_by_her_stable_profile_id_when_barrio_has_it(self):
+        self.assertEqual(envio_comprador.identifier(Contact(provider_user_id='ACoAAB12', public_identifier='ana-acme')), 'ACoAAB12')
+        self.assertEqual(envio_comprador.identifier(Contact(provider_user_id='ana-acme', public_identifier='ana-acme')), 'ana-acme')
+        self.assertEqual(envio_comprador.identifier(Contact(provider_user_id='x-123', public_identifier='')), 'x-123')
+
+    def test_the_veto_is_counted_inside_the_hours_a_pair_may_start(self):
+        tz = ZoneInfo('America/Bogota')
+        hour = timedelta(minutes=60)
+        at = lambda day, h, m=0: datetime(2026, 12, day, h, m, tzinfo=tz)  # noqa: E731 - 28/12/2026 is a Monday
+        with patch.dict(os.environ, {'OPERATOR_WINDOW': '07:00-21:00', 'OPERATOR_TIMEZONE': 'America/Bogota', 'BUYER_SOFT_AUTO_SEND_WEEKDAYS_ONLY': 'true'}):
+            self.assertEqual(envio_comprador.deadline(at(28, 10), hour), at(28, 11))
+            self.assertEqual(envio_comprador.deadline(at(28, 20, 30), hour), at(29, 7, 30))  # 30 minutes today, 30 tomorrow
+            self.assertEqual(envio_comprador.deadline(at(28, 23), hour), at(29, 8))
+            self.assertEqual(envio_comprador.deadline(at(28, 5), hour), at(28, 8))
+            self.assertEqual(envio_comprador.deadline(at(28, 20), hour), at(29, 7))          # never at the closing minute
+            friday = datetime(2027, 1, 1, 20, 30, tzinfo=tz)
+            self.assertEqual(envio_comprador.deadline(friday, hour), datetime(2027, 1, 4, 7, 30, tzinfo=tz))
+            saturday = datetime(2027, 1, 2, 10, 0, tzinfo=tz)
+            self.assertEqual(envio_comprador.deadline(saturday, hour), datetime(2027, 1, 4, 8, 0, tzinfo=tz))
+            self.assertEqual(envio_comprador.in_hours(saturday), datetime(2027, 1, 4, 7, 0, tzinfo=tz))
+            self.assertFalse(envio_comprador.sendable(saturday))
+            with patch.dict(os.environ, {'BUYER_SOFT_AUTO_SEND_WEEKDAYS_ONLY': 'false'}):
+                self.assertEqual(envio_comprador.deadline(saturday, hour), datetime(2027, 1, 2, 11, 0, tzinfo=tz))
+            self.assertEqual(envio_comprador.deadline(at(28, 10), timedelta(minutes=1440)), at(29, 20))  # 11 h on Monday and 13 h on Tuesday
+
+    def test_weekdays_only_is_on_by_default(self):
+        with patch.dict(os.environ, {}):
+            os.environ.pop('BUYER_SOFT_AUTO_SEND_WEEKDAYS_ONLY', None)
+            self.assertTrue(envio_comprador.weekdays_only())
 
     def test_the_hour_the_card_says_is_inside_the_working_hours(self):
         tz = ZoneInfo('America/Bogota')

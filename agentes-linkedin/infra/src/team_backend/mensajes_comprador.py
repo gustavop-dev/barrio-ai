@@ -1167,7 +1167,8 @@ def recently_resolved(days=7,member=None):
     since=timezone.now()-timedelta(days=days)
     events=list(AuditEvent.objects.filter(action__in=['buyer.dm_closed','buyer.dm_auto_sent'],created_at__gte=since).order_by('-created_at'))
     hers=alcance.suyos(BuyerDraft,member,[e.target for e in events])
-    events=[e for e in events if e.target in hers][:20]
+    seen=set()  # one line per message: closed by him and sent by the team (he closed it between the two) is one message
+    events=[e for e in events if e.target in hers and not (e.target in seen or seen.add(e.target))][:20]
     rows={str(k):(name,number) for k,name,number in BuyerDraft.objects.filter(id__in=[e.target for e in events])
           .values_list('id','contact__display_name','number')}
     def title(target):

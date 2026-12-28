@@ -737,18 +737,21 @@ def _buyer_drafts(user,account,now):
 
 def _buyer_sends(user,account,now):
     """The automatic send of the soft first contact (envio_comprador, BUYER_SOFT_AUTO_SEND_ENABLED; off by default, and
-    then this returns before reading anything): one job, one message. The step starts the veto of the ready pairs it
+    then this reads one row of its own audit and nothing else): one job, one message. The step starts the veto of the ready pairs it
     sees, and picks the greeting of the pair whose veto ended (inside OPERATOR_WINDOW, within its daily cap and spacing,
     with its preconditions) or the question of the pair in flight once its gap passed. One job of the account at a time;
     the id carries the draft, the message and its wait number, so a tick never queues the same send twice. Nothing else
     is ever sent by this or any other step: replies, follow-ups and notes stay manual."""
     from . import envio_comprador
-    if not envio_comprador.active() or account.provider not in envio_comprador.PROVIDERS:return 0
+    if account.provider not in envio_comprador.PROVIDERS:return 0
+    # One read of its own audit even while off: turning the switch on later starts every waiting card's veto again.
+    if not envio_comprador.switch(account,now):return 0
     item=envio_comprador.step(account,now)
     if item is None:return 0
-    row,part=item
-    _,created=enqueue_operation(user,'send_buyer_message',{'account':str(account.id),'draft':str(row.pk),'part':part},
-                                request_id=_job_id('buyer_send',row.pk,part,int((row.delivery or {}).get('tries',0))))
+    row,part=item;tries=int((row.delivery or {}).get('tries',0))
+    # `try` names the job of this try: one that ends without a trace is seen by the step, which gives the send another.
+    _,created=enqueue_operation(user,'send_buyer_message',{'account':str(account.id),'draft':str(row.pk),'part':part,'try':tries},
+                                request_id=_job_id('buyer_send',row.pk,part,tries))
     return int(created)
 
 def _every(name,default):
