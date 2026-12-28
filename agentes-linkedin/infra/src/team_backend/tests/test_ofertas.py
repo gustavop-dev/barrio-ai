@@ -147,6 +147,8 @@ class ReviewerTests(TestCase):
     def test_a_recheck_gives_the_review_that_failed_and_only_tightens_what_was_reviewed(self):
         from knowledge import providers
         def broken(*a, **k): raise ValueError('Claude agotó max_tokens')
+        FakeConnector.reset(); self.addCleanup(FakeConnector.reset)  # only this test's offers
+        self.connector = FakeConnector('ofertas-revisor')
         self.connector.seed_job('330', 'Engineer', description=ANYWHERE, search='engineer')
         self.round(broken)
         self.connector.seed_job('331', 'Engineer', description=ANYWHERE, search='engineer')
@@ -394,6 +396,18 @@ class RunTests(TestCase):
             self.assertEqual(ofertas.recheck(self.account)['no_aptas'], 1)
         offer = JobOffer.objects.get(external_id='102')
         self.assertEqual((offer.eligibility, offer.reasons), ('no_apta', ['cargo_superior', 'latinoamerica']))
+
+    def test_titles_of_the_members_level_are_read_and_shown_first(self):
+        self.fake.seed_job('109', 'AI Engineer', description=ANYWHERE, search='backend engineer')
+        self.fake.seed_job('110', 'Junior AI Engineer', description=ANYWHERE, search='backend engineer')
+        self.fake.seed_job('111', 'Mid-level Backend Developer', description=ANYWHERE, search='backend engineer')
+        ofertas.run(self.account)
+        calls = self.fake.state['job_calls']
+        self.assertLess(calls.index('110'), calls.index('109'))
+        self.assertLess(calls.index('109'), calls.index('111'))  # about AI still goes first
+        self.assertLess(calls.index('111'), calls.index('101'))
+        self.assertEqual(sorted(o.external_id for o in ofertas.board(self.account, eligibility='apta')[:2]), ['110', '111'])
+        self.assertEqual([ofertas.level(t) for t in ('Semi Senior Developer', 'Engineer II', 'Staff Engineer', 'Engineer')], [0, 0, 2, 1])
 
     def test_the_detail_cap_leaves_the_rest_for_the_next_round(self):
         with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'detail=2'}):
