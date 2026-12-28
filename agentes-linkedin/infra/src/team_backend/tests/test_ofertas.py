@@ -142,6 +142,31 @@ class ReviewerTests(TestCase):
         self.assertEqual((offer.eligibility, offer.reasons, offer.rule), ('apta', ['abierta_a_latinoamerica'], 'ofertas-v1+revisor'))
         sent, kwargs = next(c for c in self.calls if c[0]['oferta']['descripcion'] == PLAIN)
         self.assertEqual((kwargs['purpose'], kwargs['model']), ('job-offer-review', 'claude-haiku-5-5'))
+        self.assertGreaterEqual(kwargs['max_tokens'], 2000)  # thinking counts: 300 cut three answers in ten
+
+    def test_a_recheck_gives_the_review_that_failed_and_only_tightens_what_was_reviewed(self):
+        from knowledge import providers
+        def broken(*a, **k): raise ValueError('Claude agotó max_tokens')
+        FakeConnector.reset(); self.addCleanup(FakeConnector.reset)  # only this test's offers
+        self.connector = FakeConnector('ofertas-revisor')
+        self.connector.seed_job('330', 'Engineer', description=ANYWHERE, search='engineer')
+        self.round(broken)
+        self.connector.seed_job('331', 'Engineer', description=ANYWHERE, search='engineer')
+        self.round(self.answer('apta', ['abierta_a_latinoamerica'], years=2))
+        self.assertEqual([o.rule for o in JobOffer.objects.order_by('external_id')], ['ofertas-v1', 'ofertas-v1+revisor'])
+        env = {'OFERTAS_REVISOR_ENABLED': 'true', 'OFERTAS_ANIOS_MAXIMOS': '4'}
+        read = list(self.connector.state['job_calls'])
+        with patch.dict(os.environ, env), patch.object(providers, 'claude', self.answer('dudosa', ['no_lo_dice'], years=0)):
+            result = ofertas.recheck(self.account)
+        self.assertEqual(result, {'repasadas': 2, 'no_aptas': 0, 'cambiadas': 1})
+        first, second = JobOffer.objects.order_by('external_id')
+        self.assertEqual((first.eligibility, first.rule), ('dudosa', 'ofertas-v1+revisor'))  # the review it never had
+        self.assertEqual(second.eligibility, 'apta')  # already reviewed: a softer second opinion changes nothing
+        with patch.dict(os.environ, env), patch.object(providers, 'claude', self.answer('apta', ['abierta_a_latinoamerica'], years=7)):
+            result = ofertas.recheck(self.account)
+        self.assertEqual(result, {'repasadas': 2, 'no_aptas': 2, 'cambiadas': 2})
+        self.assertEqual({o.reasons[0] for o in JobOffer.objects.all()}, {'pide_mas_anios'})
+        self.assertEqual(self.connector.state['job_calls'], read)  # nothing read again from LinkedIn
 
     def test_the_model_takes_out_an_offer_the_rules_passed(self):
         self.connector.seed_job('302', 'Engineer', description=ANYWHERE, search='engineer')
@@ -349,6 +374,40 @@ class RunTests(TestCase):
         self.assertLess(calls.index('106'), calls.index('105'))
         self.assertLess(calls.index('105'), calls.index('101'))  # still before what is not about AI
         self.assertLess(calls.index('101'), calls.index('102'))  # «Senior Backend Engineer» after its group
+
+    def test_with_the_switch_on_a_title_above_the_members_level_is_ruled_out_without_reading_it(self):
+        self.fake.seed_job('107', 'Staff AI Engineer', description=ANYWHERE, search='backend engineer')
+        self.fake.seed_job('108', 'AI Solutions Architect', description=ANYWHERE, search='backend engineer')
+        with patch.dict(os.environ, {'OFERTAS_SIN_CARGOS_ALTOS': 'true'}):
+            result = ofertas.run(self.account)
+        self.assertEqual(sorted(self.fake.state['job_calls']), ['101', '103', '108'])  # 102 and 107 cost no read
+        self.assertEqual((result['cargos_altos'], result['leidas']), (2, 3))
+        for number in ('102', '107'):
+            offer = JobOffer.objects.get(external_id=number)
+            self.assertEqual((offer.eligibility, offer.reasons), ('no_apta', ['cargo_superior']))
+            self.assertIsNotNone(offer.detail_read_at)
+        self.assertEqual(JobOffer.objects.get(external_id='108').eligibility, 'apta')  # «architect» is not a level
+
+    def test_a_recheck_takes_out_the_saved_titles_above_the_members_level(self):
+        ofertas.run(self.account)
+        JobOffer.objects.filter(external_id='102').update(eligibility='apta', reasons=['latinoamerica'])
+        self.assertEqual(ofertas.recheck(self.account)['no_aptas'], 0)  # off: the title rules nothing out
+        with patch.dict(os.environ, {'OFERTAS_SIN_CARGOS_ALTOS': 'true'}):
+            self.assertEqual(ofertas.recheck(self.account)['no_aptas'], 1)
+        offer = JobOffer.objects.get(external_id='102')
+        self.assertEqual((offer.eligibility, offer.reasons), ('no_apta', ['cargo_superior', 'latinoamerica']))
+
+    def test_titles_of_the_members_level_are_read_and_shown_first(self):
+        self.fake.seed_job('109', 'AI Engineer', description=ANYWHERE, search='backend engineer')
+        self.fake.seed_job('110', 'Junior AI Engineer', description=ANYWHERE, search='backend engineer')
+        self.fake.seed_job('111', 'Mid-level Backend Developer', description=ANYWHERE, search='backend engineer')
+        ofertas.run(self.account)
+        calls = self.fake.state['job_calls']
+        self.assertLess(calls.index('110'), calls.index('109'))
+        self.assertLess(calls.index('109'), calls.index('111'))  # about AI still goes first
+        self.assertLess(calls.index('111'), calls.index('101'))
+        self.assertEqual(sorted(o.external_id for o in ofertas.board(self.account, eligibility='apta')[:2]), ['110', '111'])
+        self.assertEqual([ofertas.level(t) for t in ('Semi Senior Developer', 'Engineer II', 'Staff Engineer', 'Engineer')], [0, 0, 2, 1])
 
     def test_the_detail_cap_leaves_the_rest_for_the_next_round(self):
         with patch.dict(os.environ, {'OFERTAS_READ_CAPS': 'detail=2'}):
