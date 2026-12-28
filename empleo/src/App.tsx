@@ -9,6 +9,7 @@ import { TuTurno } from '../../oficina/src/pages/TuTurno';
 import { RequireAuth, SessionBridge } from './auth/session';
 import { Entrevistas } from './pages/Entrevistas';
 import { Login } from './pages/Login';
+import { PorAplicar } from './pages/PorAplicar';
 import { Seguimiento } from './pages/Seguimiento';
 import { Shell } from './Shell';
 function AppRoutes({ demo }: { demo: boolean }) {
@@ -23,12 +24,14 @@ function AppRoutes({ demo }: { demo: boolean }) {
           </RequireAuth>
         }
       >
+        {/* Desde el 19/12/2026 el equipo solo busca: la entrada de 02 es la hoja de ofertas por aplicar. La bandeja
+            sigue en su dirección para los avisos y las preguntas que aún lleguen, sin entrada en el menú. */}
+        <Route path="por-aplicar" element={<PorAplicar />} />
         <Route path="tu-turno" element={<TuTurno />} />
         <Route path="tu-turno/sabe" element={<TuTurno />} />
         <Route path="entrevistas" element={<Entrevistas />} />
         <Route path="seguimiento" element={<Seguimiento />} />
-        {/* Los avisos de empleo abren /preguntas y /postulaciones/<id>: todo eso vive ahora en la bandeja. */}
-        <Route path="*" element={<Navigate to="/tu-turno" replace />} />
+        <Route path="*" element={<Navigate to="/por-aplicar" replace />} />
       </Route>
     </Routes>
   );

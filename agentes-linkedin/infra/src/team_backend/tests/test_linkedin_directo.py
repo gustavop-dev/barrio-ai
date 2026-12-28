@@ -925,7 +925,7 @@ class DirectoConnectorTests(SimpleTestCase):
         self.assertFalse(hasattr(FakeConnector,'canary'))
         simulated=methods(FakeConnector)
         self.assertEqual(own,{name:simulated.get(name) for name in own})  # the simulated one also has its seeding helpers
-        self.assertEqual(len(own),30)  # 28 until 2026-12-18; plus message_box and message_send (test_mensajes_directo.py)
+        self.assertEqual(len(own),32)  # plus message_box and message_send (test_mensajes_directo.py)
         self.assertEqual(DirectoConnector.provider,'directo')
 
     def test_the_only_way_to_send_a_message_is_the_one_first_message_operation(self):

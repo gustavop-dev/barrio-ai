@@ -551,3 +551,77 @@
 .shell.empleo .turno-body {
   white-space: pre-line;
 }
+/* Por aplicar: una tarjeta por oferta, solo para leer; lo que se hace es abrirla. En el teléfono los dos botones van
+   debajo, a lo ancho; en pantallas anchas, a la derecha. */
+.pa-lista {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: 860px;
+}
+.pa-oferta {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--color-superficie);
+  border: 1px solid var(--color-linea);
+  border-radius: 14px;
+}
+.pa-texto {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.pa-texto p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pa-empresa {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 700;
+}
+.pa-fecha,
+.pa-datos {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-tinta-suave);
+}
+.pa-fecha {
+  flex: none;
+}
+.pa-acciones {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+@media (min-width: 700px) {
+  .pa-oferta {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 20px;
+  }
+  .pa-acciones {
+    grid-template-columns: auto auto;
+  }
+}
+/* Seguimiento: las etapas de arriba y el texto guardado de una oferta. */
+.sg-etapas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+.sg-detalle {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+}
+.sg-sort:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

@@ -1,3 +1,7 @@
+> **En pausa desde el 19/12/2026 (decisión del dueño).** La app nativa no se está usando: el equipo trabaja desde las
+> PWA (`oficina/`, `empleo/`). No se construye ni se arregla nada aquí hasta que él la reabra, y el flujo «QA móvil»
+> solo corre a mano. Los cambios al resto del proyecto se mezclan con el flujo «Barrio AI» en verde.
+
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## 0ff1ce: rules for porting a screen

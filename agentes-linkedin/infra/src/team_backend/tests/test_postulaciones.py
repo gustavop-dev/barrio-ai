@@ -98,7 +98,7 @@ class EmploymentApiTests(EmploymentBase):
         track=lambda data,pk=None:self.post(f'postulaciones/{pk or app.pk}/seguimiento',data)
         response=track({'salario_conversado':' 4.000 USD al mes ','notas':'Piden portafolio.'})
         self.assertEqual(response.status_code,200,response.content)
-        self.assertEqual(response.json()['seguimiento'],{'salario_conversado':'4.000 USD al mes','proximo_paso':'','notas':'Piden portafolio.'})
+        self.assertEqual(response.json()['seguimiento'],{'salario_conversado':'4.000 USD al mes','proximo_paso':'','notas':'Piden portafolio.','etapa':''})
         # The stage is the member's to move only after the application left; the notes are kept either way.
         self.assertEqual(track({'estado':'oferta'}).status_code,400);app.refresh_from_db();self.assertEqual(app.state,'lista')
         self.assertEqual(track({'estado':'preparando'}).status_code,400)

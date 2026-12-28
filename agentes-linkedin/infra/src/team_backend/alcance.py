@@ -54,6 +54,7 @@ RUTAS = {
     'empleo/curriculums/<uuid:rid>/archivo': (MIEMBRO, 'Archivo privado de su cuenta.'),
     'empleo/resumen': (MIEMBRO, 'Conteos de sus ofertas y postulaciones.'),
     'empleo/entrevistas': (MIEMBRO, 'Sus entrevistas.'),
+    'empleo/mcp': (SERVICIO, 'Conector MCP de la búsqueda de empleo: la credencial es un token propio, atado a una sola cuenta.'),
     'referentes/revisiones': (ORGANIZACION, _REF),
     'referentes/analisis': (ORGANIZACION, _REF),
     'referentes/main-inicial': (ORGANIZACION, _REF),

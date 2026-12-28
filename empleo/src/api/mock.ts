@@ -105,7 +105,7 @@ export function createMockTransport({ authenticated = true, now = Date.now() } =
           if (!out.includes(item.estado) || !out.includes(estado)) return json({ estado: ['Esta postulación aún no ha salido.'] }, 400);
           item.estado = estado as typeof item.estado;
         }
-        item.seguimiento = { salario_conversado: '', proximo_paso: '', notas: '', ...item.seguimiento, ...notes };
+        item.seguimiento = { salario_conversado: '', proximo_paso: '', notas: '', etapa: '', ...item.seguimiento, ...notes };
         return json(item);
       }
       const application = route.match(/^\/api\/v1\/empleo\/postulaciones\/([^/]+)(\/decision)?$/);

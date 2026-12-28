@@ -12,6 +12,7 @@ DOM steps too, on one member's profile path: `message_box` reads what her messag
 link, no control characters); the service checks the screen (1st degree, one composer, no InMail wall, the thread as
 expected) and keeps the send off until its own switch says otherwise (navegador/mensajes.py). Nothing here replies to a
 thread the member wrote in, marks, edits, deletes or forwards a message: those are not in the list."""
+import json
 import re
 from datetime import date
 from urllib.parse import parse_qs, urlsplit
@@ -165,12 +166,15 @@ def application(request):
     if request.method!='POST' or not re.fullmatch(r'/jobs/view/\d{1,25}/',request.path) or not isinstance(body,dict):
         refuse('solicitud fuera de la lista')
     action=body.get('action')
-    if action not in ('open','fill','advance','submit','discard') or request.operation!='application_'+action:
+    if action not in ('open','fill','advance','submit','discard','agent','agent_status') or request.operation!='application_'+action:
         refuse('paso de solicitud fuera de la lista')
-    keys={'action'} if action=='open' else {'action','session','values'} if action=='fill' else {'action','session'}
+    keys={'action'} if action=='open' else {'action','session','values'} if action=='fill' else {'action','data'} if action=='agent' else {'action','session'}
+    # The general agent (navegador/agente.py): `data` is what the member confirmed about himself, never a script or a URL.
+    if action=='agent' and set(body)==keys and (not isinstance(body['data'],dict) or len(json.dumps(body['data']))>120_000):
+        refuse('datos de solicitud inválidos')
     if set(body)!=keys or request.write!=(action=='submit'):
         refuse('paso de solicitud mal marcado')
-    if action!='open' and (not isinstance(body['session'],str) or not re.fullmatch(r'[0-9a-f]{32}',body['session'])):
+    if action not in ('open','agent') and (not isinstance(body['session'],str) or not re.fullmatch(r'[0-9a-f]{32}',body['session'])):
         refuse('sesión de solicitud inválida')
     if action=='fill':
         values=body['values']

@@ -11,6 +11,8 @@ dependencies = [
     "httpx>=0.28,<1",
     # The version the spike of 2026-11-13 ran with (its Chromium build made the test account's profile).
     "patchright==1.64.4",
+    # The general agent that fills Easy Apply forms (agente.py): the same pin the `externo` service runs with.
+    "browser-use==1.0.12",
 ]
 
 [tool.uv]

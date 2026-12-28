@@ -104,6 +104,8 @@ class DirectoConnector:
     def application_advance(self,job_id,session):return self._do('application_advance',job_id,session)
     def application_submit(self,job_id,session):return self._do('application_submit',job_id,session)
     def application_discard(self,job_id,session):return self._do('application_discard',job_id,session)
+    def application_agent(self,job_id,data):return self._do('application_agent',job_id,data)
+    def application_agent_status(self,job_id,session):return self._do('application_agent_status',job_id,session)
     def follow_user(self,user_id):return self._do('follow_user',user_id)
     def send_invitation(self,user_id,note=None):return self._do('send_invitation',user_id,note)
     def list_invitations(self,kind,limit=100):return self._do('list_invitations',kind,limit)

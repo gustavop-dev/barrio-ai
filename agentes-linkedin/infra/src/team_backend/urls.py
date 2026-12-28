@@ -1,5 +1,6 @@
 from . import perfil_views as pv
 from django.urls import path
+from . import empleo_mcp
 from . import views
 from . import operador_views as op
 from . import oficina_views as of
@@ -32,6 +33,7 @@ urlpatterns=[
  path('empleo/curriculums/<uuid:rid>/archivo',em.ResumeFile.as_view()),
  path('empleo/resumen',em.Summary.as_view()),
  path('empleo/entrevistas',em.Interviews.as_view()),
+ path('empleo/mcp',empleo_mcp.endpoint),
  path('referentes/revisiones',refs.Reviews.as_view()),
  path('referentes/analisis',refs.Analysis.as_view()),
  path('referentes/main-inicial',refs.InitialMain.as_view()),

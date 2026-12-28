@@ -1,4 +1,4 @@
-// El armazón de 02: el de la oficina (mismas clases y piezas) con tres destinos: Bandeja, Entrevistas y Seguimiento.
+// El armazón de 02: el de la oficina (mismas clases y piezas) con tres destinos: Por aplicar, Entrevistas y Seguimiento.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type CSSProperties } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom';
@@ -20,7 +20,7 @@ import { empleoKeys } from './api/hooks';
 import { keys } from './api/queryClient';
 import { SIGNED_OUT, forgetOpenSession, sessionUnconfirmed, useSession } from './auth/session';
 const NAV = [
-  { to: '/tu-turno', label: 'Bandeja de entrada', short: 'Bandeja', icon: IconTuTurno },
+  { to: '/por-aplicar', label: 'Por aplicar', short: 'Por aplicar', icon: IconTuTurno },
   { to: '/entrevistas', label: 'Entrevistas', short: 'Entrevistas', icon: IconCalendario },
   { to: '/seguimiento', label: 'Seguimiento', short: 'Seguimiento', icon: IconResultados },
 ] as const;
@@ -80,7 +80,7 @@ function Frame({ demo }: { demo: boolean }) {
         Saltar al contenido
       </a>
       <aside className="sidebar">
-        <Link to="/tu-turno" className="sidebar-brand" aria-label="02, ir a la bandeja">
+        <Link to="/por-aplicar" className="sidebar-brand" aria-label="02, ir a Por aplicar">
           <img src="/brand/isotipo.svg" alt="02" width={40} height={40} />
         </Link>
         <nav aria-label="Secciones">
@@ -103,7 +103,7 @@ function Frame({ demo }: { demo: boolean }) {
       <div className="shell-main">
         <div className="shell-head">
           <header className="topbar">
-            <Link to="/tu-turno" className="topbar-brand" aria-label="02, ir a la bandeja">
+            <Link to="/por-aplicar" className="topbar-brand" aria-label="02, ir a Por aplicar">
               <img src="/brand/isotipo.svg" alt="02" width={32} height={32} />
             </Link>
             <nav className="topbar-nav" aria-label="Accesos">

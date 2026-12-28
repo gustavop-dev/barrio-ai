@@ -90,8 +90,9 @@ class RutasTests(SimpleTestCase):
             for one in (set(kind.values()) if isinstance(kind, dict) else {kind}):
                 count[one] = count.get(one, 0) + 1
         # Phase 7 adds five: yo/perfil, yo/voz, yo/voz/proponer and yo/voz/decidir (hers) and organizacion (the admin's).
-        self.assertEqual(len(alcance.RUTAS), 164)  # app/errores is two: POST hers, GET the admin's
-        self.assertEqual(count, {alcance.MIEMBRO: 134, alcance.ORGANIZACION: 18, alcance.ADMINISTRADOR: 6, alcance.SERVICIO: 7})
+        # 2026-12-19 adds one: empleo/mcp (service: the job search's MCP connector, with a token of its own).
+        self.assertEqual(len(alcance.RUTAS), 165)  # app/errores is two: POST hers, GET the admin's
+        self.assertEqual(count, {alcance.MIEMBRO: 134, alcance.ORGANIZACION: 18, alcance.ADMINISTRADOR: 6, alcance.SERVICIO: 8})
 
     def test_every_member_route_with_an_id_says_which_row_it_names(self):
         """Catch a new «del miembro» route with an id that RutaClasificada cannot check: OBJETOS names its row, and each

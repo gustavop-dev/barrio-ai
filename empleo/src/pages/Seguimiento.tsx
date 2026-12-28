@@ -6,7 +6,8 @@ import { useState, type KeyboardEvent } from 'react';
 import { ErrorRetry, ExternalLink, Page, Skeleton, useToast } from '../../../oficina/src/components/ui';
 import { errorMessage } from '../../../oficina/src/components/ui/ErrorRetry';
 import { empleoKeys } from '../api/hooks';
-import { ETAPAS, ETAPA_LABEL, getProcesos, guardarSeguimiento, ordenar, type Cambio, type Etapa, type Nota, type Orden, type Proceso } from '../api/seguimiento';
+import { ETAPAS, ETAPA_LABEL, etapaDe, etapasPropias, getProcesos, guardarSeguimiento, ordenar, type Cambio, type Etapa, type Nota, type Orden, type Proceso } from '../api/seguimiento';
+import { DetalleOferta } from './DetalleOferta';
 import { useNow } from '../logic/useNow';
 const KEY = [...empleoKeys.all, 'seguimiento'] as const;
 const dia = (value: string | null) =>
@@ -48,6 +49,8 @@ function Celda({ value, label, wide, rev, onSave }: { value: string; label: stri
     />
   );
 }
+const NUEVA = '__nueva__';
+const PROPIA = 'propia:';
 const COLUMNAS: { label: string; orden?: Orden }[] = [
   { label: 'Empresa y cargo', orden: 'empresa' },
   { label: 'Etapa', orden: 'etapa' },
@@ -74,7 +77,10 @@ export function Seguimiento() {
       await client.cancelQueries({ queryKey: KEY });
       const before = client.getQueryData<Proceso[]>(KEY);
       const { estado, ...notas } = cambio;
-      client.setQueryData<Proceso[]>(KEY, (rows) => rows?.map((p) => (p.id === id ? { ...p, ...notas, ...(estado ? { etapa: estado } : {}) } : p)));
+      const { etapa: propia, ...texto } = notas;
+      client.setQueryData<Proceso[]>(KEY, (rows) =>
+        rows?.map((p) => (p.id === id ? { ...p, ...texto, ...(estado ? { etapa: estado } : {}), ...(propia !== undefined ? { etapa_propia: propia } : {}) } : p)),
+      );
       return { before };
     },
     onError: (error, _vars, context) => {
@@ -85,13 +91,39 @@ export function Seguimiento() {
     onSuccess: () => toast.show('Guardado'),
     onSettled: () => client.invalidateQueries({ queryKey: empleoKeys.all }),
   });
-  const procesos = ordenar(query.data ?? [], orden);
+  const todos = ordenar(query.data ?? [], orden);
+  // Las etapas de arriba: las que tienen procesos, con su cuenta. Tocar una deja solo sus filas.
+  const [filtro, setFiltro] = useState('');
+  const [abierto, setAbierto] = useState<Proceso | null>(null);
+  const propias = etapasPropias(query.data ?? []);
+  const nombres = [...ETAPAS.map((e) => ETAPA_LABEL[e]), ...propias].filter((nombre) => todos.some((p) => etapaDe(p) === nombre));
+  const procesos = filtro && nombres.includes(filtro) ? todos.filter((p) => etapaDe(p) === filtro) : todos;
+  /** De la lista: una etapa de siempre, una propia, o crear una nueva con el nombre que él le ponga. */
+  const mover = (p: Proceso, value: string) => {
+    if (value === NUEVA) {
+      const nombre = (window.prompt('Nombre de la nueva etapa (por ejemplo «Prueba técnica»)') ?? '').trim().slice(0, 60);
+      if (nombre) save.mutate({ id: p.id, cambio: { etapa: nombre } });
+    } else if (value.startsWith(PROPIA)) save.mutate({ id: p.id, cambio: { etapa: value.slice(PROPIA.length) } });
+    else save.mutate({ id: p.id, cambio: { estado: value as Etapa, etapa: '' } });
+  };
   const nota = (p: Proceso, campo: Nota) => (next: string) => save.mutate({ id: p.id, cambio: { [campo]: next } });
   return (
-    <Page title="Seguimiento" subtitle={resumenProcesos(procesos)} width="full">
+    <Page title="Seguimiento" subtitle={resumenProcesos(todos)} width="full">
+      {nombres.length > 1 ? (
+        <div className="sg-etapas" role="group" aria-label="Etapas">
+          <button type="button" className="sg-sort" aria-pressed={!filtro || !nombres.includes(filtro)} onClick={() => setFiltro('')}>
+            Todas · {todos.length}
+          </button>
+          {nombres.map((nombre) => (
+            <button key={nombre} type="button" className="sg-sort" aria-pressed={filtro === nombre} onClick={() => setFiltro(nombre)}>
+              {nombre} · {todos.filter((p) => etapaDe(p) === nombre).length}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {query.isPending ? <Skeleton variant="row" count={4} label="Cargando seguimiento" /> : null}
       <ErrorRetry error={query.isError && !query.data ? query.error : null} onRetry={() => void query.refetch()} />
-      {query.data && !procesos.length ? (
+      {query.data && !todos.length ? (
         <p className="t-detalle text-suave">Aún no hay procesos. Cuando una postulación salga, aparece aquí como una fila.</p>
       ) : null}
       {procesos.length ? (
@@ -121,6 +153,9 @@ export function Seguimiento() {
                       <ExternalLink href={p.enlace} className="sg-link">
                         Oferta
                       </ExternalLink>
+                      <button type="button" className="sg-sort" aria-label={`Ver el detalle de ${p.empresa}`} onClick={() => setAbierto(p)}>
+                        Detalle
+                      </button>
                     </span>
                     <span className="sg-role" title={[p.cargo, p.lugar].filter(Boolean).join(' · ')}>
                       {p.cargo}
@@ -132,14 +167,20 @@ export function Seguimiento() {
                       className="sg-stage"
                       data-etapa={p.etapa}
                       aria-label={`Etapa de ${p.empresa}`}
-                      value={p.etapa}
-                      onChange={(e) => save.mutate({ id: p.id, cambio: { estado: e.target.value as Etapa } })}
+                      value={p.etapa_propia ? PROPIA + p.etapa_propia : p.etapa}
+                      onChange={(e) => mover(p, e.target.value)}
                     >
                       {ETAPAS.map((etapa) => (
                         <option key={etapa} value={etapa}>
                           {ETAPA_LABEL[etapa]}
                         </option>
                       ))}
+                      {propias.map((nombre) => (
+                        <option key={nombre} value={PROPIA + nombre}>
+                          {nombre}
+                        </option>
+                      ))}
+                      <option value={NUEVA}>Nueva etapa…</option>
                     </select>
                   </td>
                   <td className="sg-read">{p.salario_publicado || '—'}</td>
@@ -165,6 +206,9 @@ export function Seguimiento() {
             </tbody>
           </table>
         </div>
+      ) : null}
+      {abierto ? (
+        <DetalleOferta empresa={abierto.empresa} cargo={abierto.cargo} lugar={abierto.lugar} salario={abierto.salario_publicado} descripcion={abierto.descripcion} enlace={abierto.enlace} onClose={() => setAbierto(null)} />
       ) : null}
     </Page>
   );

@@ -408,6 +408,53 @@ def _enqueue_send(user,app):
     return job
 
 
+def agent_mode():
+    """The member's decision of 2026-12-19: a general agent (navegador/agente.py) fills and sends the Easy Apply form on
+    its own judgement, instead of the fixed steps that broke on every variant of the page. POSTULACIONES_AGENTE=true."""
+    return os.environ.get('POSTULACIONES_AGENTE','false').strip().lower()=='true'
+
+
+AGENT_ASKS=(15,52)  # seconds between asks, and how many: the service gives its agent ten minutes
+
+
+def _send_with_agent(app,user,member,facts,versions,offer,connector,sleep=None):
+    """Only what the page shows counts as sent (the service checks it); a send the agent reports and LinkedIn does not
+    show is kept as uncertain and never repeated. What it answered is stored as it reports it."""
+    import time
+    from . import respuestas_empleo as answers
+    sleep=sleep or time.sleep;job=app.offer.external_id
+    data={'candidato':{k:answers.fact_text(v) for k,v in facts.items()},'oferta':offer,'curriculum':app.resume.name}
+    session=connector.application_agent(job,data)['session'];result={'state':'corriendo'}
+    for _ in range(AGENT_ASKS[1]):
+        sleep(AGENT_ASKS[0])
+        result=connector.application_agent_status(job,session)
+        if result.get('state')!='corriendo':break
+    state=result.get('state');reason=str(result.get('reason') or '')[:800]
+    given=[{'text':str(a.get('question',''))[:500],'answer':str(a.get('answer',''))[:2000],'kind':'text','source':'agente'}
+           for a in result.get('answers') or [] if isinstance(a,dict)]
+    app.form=dict(app.form,browser=True,engine='agente',steps=result.get('steps'))
+    if given:app.answers=given
+    if state=='enviada':
+        now=timezone.now();app.submit_attempted_at=now;app.sent_at=now;app.state='enviada';app.stop_reason='';app.pending_questions=[]
+        app.sent_snapshot={'curriculum':{'id':str(app.resume_id),'nombre':app.resume.name,'archivo':app.resume.file.name},
+                           'respuestas':given,'memory_versions':versions,'confirmacion':'Solicitud enviada','motor':'agente'}
+        app.save();JobOffer.objects.filter(pk=app.offer_id).update(status='postulada')
+        audit(user,'employment.application_sent',app.pk)
+        from .notificaciones import avisar
+        transaction.on_commit(lambda:avisar('job_application_sent','Postulación enviada',
+            f'{app.offer.title} · {app.offer.company}',ref=f'postulacion:{app.pk}',member=member))
+        return app.state
+    if state in ('incierta','corriendo'):
+        app.submit_attempted_at=timezone.now()
+        return _send_stop(app,'El envío pudo haber salido; revisa LinkedIn a mano. No se repetirá automáticamente.')
+    if state=='descartar':
+        JobOffer.objects.filter(pk=app.offer_id).update(status='descartada')
+        return _send_stop(app,'No se envió: '+(reason or 'el formulario exige algo que no tienes.'),'descartada')
+    if state=='miembro':
+        return _send_stop(app,'Este formulario pide textos tuyos, sin IA; lo demás quedó respondido: '+reason)
+    return _send_stop(app,'El agente no completó el formulario: '+(reason or 'sin motivo.'))
+
+
 def _send_stop(app,reason,state=None):
     app.stop_reason=reason
     if state:app.state=state
@@ -592,6 +639,8 @@ def send(application,user=None,connector=None,externo_client=None):
         return postulaciones_externas.send(app,user,member,facts,versions,approved,autonomous,externo_client)
     try:
         connector=connector or get_connector(account)
+        if agent_mode() and autonomous and not approved:
+            return _send_with_agent(app,user,member,facts,versions,offer,connector)
         result=connector.application_open(app.offer.external_id);session=result['session']
         total=None;phone_seen=False;resume_seen=False
         for number in range(1,21):
