@@ -31,14 +31,29 @@ What ties a send to HER and to the thread as the caller described it (each fails
 - every message in it must be positively the account's or hers (`mine`, `theirs`): one that is neither refuses;
 - the keyboard focus must be inside her composer before and after the typing.
 
-WHAT CI DOES NOT EXERCISE: the four in-page scripts below (LOOK, PICK, OPENED, DIGEST) run only in a real browser. The
-tests that run in CI replace the page with a fake that answers as those scripts are meant to; they prove the decisions
-taken on the scripts' answers, not the scripts.
+FIRST PROBE ON THE REAL ACCOUNT, 2026-12-28: `message_screen`, «No se reconoce la cabecera del perfil», every count 0
+and an empty digest. ASSUMED['top'] matches nothing on today's profile page, and everything else hung from it, so the
+answer showed nothing of the real markup. Three things answer that, all below:
+- OUTLINE: what the page is made of, found without any ASSUMED selector. Always in the probe's answer.
+- the second look (BROAD, Conversation.broad): when ASSUMED does not find her message control, the PROBE looks for it by
+  wording alone and clicks it only when there is exactly one, of this very person, read as 1st degree; then it
+  describes what the click brought, a whole page included. Never in a send. Types nothing.
+- selectors(): the operator's corrections of ASSUMED and BROAD from <datos>/mensajes-selectores.json, read at each
+  operation, so a corrected selector needs no build and no restart. For the calibration only.
+If the real control leads to a whole messaging page instead of a bubble over the profile, the send as designed here is
+wrong: the probe says so (`broad.moved`) and the send is redesigned then, not before it is seen.
+
+WHAT CI DOES NOT EXERCISE: the in-page scripts below (LOOK, PICK, OPENED, DIGEST, VALID, OUTLINE, BROAD_LOOK, BROAD_PICK,
+BROAD_OPENED) run only in a real browser. The tests that run in CI replace the page with a fake that answers as those
+scripts are meant to; they prove the decisions taken on the scripts' answers, not the scripts. VALID, OUTLINE and the
+BROAD_* scripts have never run in any browser: only their syntax was checked.
 """
 import hashlib
+import json
 import random
 import re
 import time
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from . import pagina
@@ -91,6 +106,83 @@ ASSUMED = {
     'inmail': r'\binmail\b',
     'premium': r'\bpremium\b',
 }
+
+# --- The probe's second look (BROAD): used ONLY by `probe`, never by a send -----------------------------------------------
+# When ASSUMED does not find her message control, the probe looks for it by wording alone, and clicks it only when the
+# page leaves no doubt (Conversation.broad). ASSUMED too: the wordings LinkedIn shows today have not been observed.
+BROAD = {
+    # The whole accessible name, or the whole text, of the control that writes to her.
+    'broad_message': r'^(message|enviar mensaje|mensaje)$',
+    # Or how its accessible name starts when it names her («Message Ana», «Enviar mensaje a Ana»).
+    'broad_message_label': r'^(message |enviar mensaje a )',
+    # A degree mark, whole («· 1st», «1er», «2º», «· 3», «1st degree connection»): its first group is the digit.
+    'broad_degree': r'^\s*(?:·\s*)?(?:contacto de |conexión de )?([123])(?:st|nd|rd|er|do|\.?[º°])\+?'
+                    r'(?: degree connection| grado)?\s*$|^\s*·\s*([123])\+?\s*$',
+}
+REGEXES = ('message', 'connect', 'close', 'inmail', 'premium', *BROAD)  # the keys that are wordings, not CSS selectors
+
+# --- Corrections without a new image: <datos>/mensajes-selectores.json ----------------------------------------------------
+# For the calibration only: each probe on the real account shows what a key should have been, and a corrected key takes
+# effect at the next operation, with no build and no restart of the service (which holds the LinkedIn session). Once the
+# selectors are proven they are moved into ASSUMED above and the file is deleted. The file is the operator's, in the
+# data volume: no caller of the service can send a selector. Read at each operation; a file that is not exactly a JSON
+# object of known keys and short strings refuses the operation (probe and send alike) before anything opens.
+OVERRIDES = 'mensajes-selectores.json'
+OVERRIDE_BYTES, OVERRIDE_CHARS = 16384, 300
+
+
+class BadOverrides(Exception):
+    """The corrections file exists and cannot be used whole: nothing is opened until someone mends or deletes it."""
+
+
+def selectors(data):
+    """What the steps look for, and which keys the data folder's file corrected: (dict, sorted keys). No file: ASSUMED
+    and BROAD as written here. Raises BadOverrides for a file that cannot be read, is not a JSON object, names a key
+    this code does not have, or gives one something else than a short one-line string (a wording must also compile)."""
+    base = {**ASSUMED, **BROAD}
+    if data is None:
+        return base, []
+    path = Path(data) / OVERRIDES
+    try:
+        with open(path, 'rb') as handle:
+            raw = handle.read(OVERRIDE_BYTES + 1)
+    except FileNotFoundError:
+        return base, []
+    except OSError as exc:
+        raise BadOverrides(f'{OVERRIDES} no se pudo leer ({type(exc).__name__})') from None
+    if len(raw) > OVERRIDE_BYTES:
+        raise BadOverrides(f'{OVERRIDES} pasa de {OVERRIDE_BYTES} bytes')
+    try:
+        given = json.loads(raw.decode('utf-8'))
+    except ValueError:
+        raise BadOverrides(f'{OVERRIDES} no es JSON válido') from None
+    if not isinstance(given, dict):
+        raise BadOverrides(f'{OVERRIDES} debe ser un objeto JSON de clave a texto')
+    for key, value in given.items():
+        if key not in base:
+            raise BadOverrides(f'{OVERRIDES} trae una clave desconocida («{str(key)[:40]}»)')
+        if not isinstance(value, str) or not value.strip() or value != value.strip():
+            raise BadOverrides(f'{OVERRIDES}: «{key}» debe ser un texto no vacío y sin espacios alrededor')
+        if len(value) > OVERRIDE_CHARS:
+            raise BadOverrides(f'{OVERRIDES}: «{key}» pasa de {OVERRIDE_CHARS} caracteres')
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+            raise BadOverrides(f'{OVERRIDES}: «{key}» trae caracteres de control')
+        if key in REGEXES:
+            try:
+                re.compile(value)
+            except re.error:
+                raise BadOverrides(f'{OVERRIDES}: «{key}» no es una expresión regular válida') from None
+    return {**base, **given}, sorted(given)
+
+
+# Runs in the page, only when the file corrected something: the corrected keys the browser itself refuses (a CSS
+# selector it cannot parse, a wording that is not a regular expression in JavaScript). Python cannot check a selector.
+VALID = """(a) => {
+  const bad = [];
+  for (const k of a.css) { try { document.querySelector(a.all[k]); } catch (e) { bad.push(k); } }
+  for (const k of a.regex) { try { new RegExp(a.all[k], 'i'); } catch (e) { bad.push(k); } }
+  return bad;
+}"""
 
 # Runs in the page. Counts, states and directions only: the texts compared (`text`) never come back. Texts are compared
 # line by line (spaces inside a line collapsed, blank lines dropped: the editor's own paragraphs add them).
@@ -258,7 +350,15 @@ DIGEST = """(a) => {
     }
     return out;
   };
-  const all = sel => [...document.querySelectorAll(sel)];
+  // Through open shadow roots too: the page may keep the conversation in one, where document.querySelectorAll is blind.
+  const all = sel => {
+    const found = [], roots = [document];
+    for (let i = 0; i < roots.length && i < 50; i++) {
+      try { found.push(...roots[i].querySelectorAll(sel)); } catch (x) {}
+      try { for (const e of roots[i].querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot); } catch (x) {}
+    }
+    return found;
+  };
   // The top card as ASSUMED finds it; when it does not, whatever is around the page's first heading.
   const h1 = document.querySelector('main h1') || document.querySelector('h1');
   const top = all(a.top).find(s => s.querySelector('h1')) ||
@@ -279,6 +379,397 @@ DIGEST = """(a) => {
     dialogs: all(a.dialog).filter(shown).slice(0, 2).map(r => digest(r, true)),
   };
 }"""
+
+# --- The outline: what the page is made of, WITHOUT any ASSUMED selector ------------------------------------------------
+# The first probe on the real account (2026-12-28) found no top card with ASSUMED['top'], and since every other reading
+# hangs from it, the answer said nothing about the real markup. The outline below hangs from nothing: it walks the whole
+# page (open shadow roots and same-origin frames included) and describes what a person would look for. The only keys it
+# takes from the selectors are wordings (BROAD and `close`), and a wording that is not a regular expression only shows
+# in `errors`.
+#
+# LIB is the part the four scripts share (OUTLINE, BROAD_LOOK, BROAD_PICK, BROAD_OPENED), so the control the probe
+# describes, the one it decides on and the one it clicks are found by the same code.
+#
+# What may come back, and what never does:
+# - Never a message. Inside anything that may hold a conversation (`talk`: an ancestor whose class, id or data
+#   attributes say messaging, anything fixed or sticky over the page, anything in a shadow root or a frame, and the
+#   whole /messaging pages), an element gives tags, roles, classes, test ids and boxes; an accessible name only when
+#   it is a button, an input or a text box; a text only when it is a <button> outside a list item and at most 40
+#   characters long. A link's address is cut to its first segment there. A text box never gives its text: only
+#   whether it has any.
+# - Outside `talk` (her profile's own page): the text of controls (40 characters), of headings (60), accessible names
+#   (80), a link's path and the NAMES of its parameters, never their values.
+# - `message_like`, `close_like`, `is_name`: whether a wording matched, said even where the text itself is withheld.
+LIB = r"""
+  const errors = [];
+  const norm = s => (s || '').replace(/\s+/g, ' ').trim();
+  const cut = (s, n) => norm(s).slice(0, n);
+  const rx = k => { try { return new RegExp(a[k], 'i'); } catch (x) { errors.push('regex:' + k); return /(?!)/; } };
+  const MESSAGE = rx('broad_message'), LABEL = rx('broad_message_label'), DEGREE = rx('broad_degree'), CLOSE = rx('close');
+  const TALK = /(^|[^a-z])msg|messag|mensaj|conversa[ct]i|inbox/i;
+  const IDS = ['data-testid', 'data-test-id', 'data-view-name', 'data-control-name', 'componentkey'];
+  const PAGE_TALK = /^\/messaging/.test(location.pathname);
+  const style = e => { try { return ((e.ownerDocument && e.ownerDocument.defaultView) || window).getComputedStyle(e); } catch (x) { return null; } };
+  const shown = e => { try { const s = style(e); return !!e.getClientRects().length && !!s && s.visibility !== 'hidden'; } catch (x) { return false; } };
+  // The parent, out of a shadow root to its host and out of a frame to its element.
+  const up = e => {
+    if (e.parentElement) return e.parentElement;
+    const r = e.getRootNode ? e.getRootNode() : null;
+    if (r && r.host) return r.host;
+    try { return (e.ownerDocument && e.ownerDocument.defaultView && e.ownerDocument.defaultView.frameElement) || null; } catch (x) { return null; }
+  };
+  // Every element of the page, open shadow roots and same-origin frames included (a closed shadow root cannot be seen).
+  const every = [], hosts = [], frames = [];
+  const sweep = (root, depth) => {
+    let list;
+    try { list = root.querySelectorAll('*'); } catch (x) { return; }
+    for (const e of list) {
+      if (every.length >= 60000) return;
+      every.push(e);
+      if (e.shadowRoot) { hosts.push(e); if (depth < 4) sweep(e.shadowRoot, depth + 1); }
+      if (e.tagName === 'IFRAME' || e.tagName === 'FRAME') {
+        frames.push(e);
+        let doc = null;
+        try { doc = e.contentDocument; } catch (x) {}
+        if (doc && depth < 4) sweep(doc, depth + 1);
+      }
+    }
+  };
+  sweep(document, 0);
+  const inside = e => {
+    const r = e.getRootNode ? e.getRootNode() : null;
+    return [r && r.host ? 'shadow' : '', e.ownerDocument !== document ? 'frame' : ''].filter(x => x).join('+');
+  };
+  const ident = e => (typeof e.id === 'string' && e.id && !/^ember\d+$/.test(e.id)) ? e.id.slice(0, 40) : '';
+  const seg = e => {
+    let s = e.tagName.toLowerCase();
+    if (ident(e)) s += '#' + ident(e).slice(0, 30);
+    const role = e.getAttribute('role'), view = e.getAttribute('data-view-name'), key = e.getAttribute('componentkey');
+    if (role) s += '[role=' + role.slice(0, 20) + ']';
+    if (view) s += '[view=' + view.slice(0, 40) + ']';
+    if (key) s += '[key=' + key.slice(0, 40) + ']';
+    return s;
+  };
+  // Six ancestors, nearest first, as tag#id[role][view][key]; «(shadow)» or «(frame)» where the chain leaves one.
+  const chain = e => {
+    const parts = [];
+    for (let c = e, p = up(e), i = 0; p && i < 6; c = p, p = up(p), i++)
+      parts.push(seg(p) + (c.parentElement ? '' : c.ownerDocument !== p.ownerDocument ? '(frame)' : '(shadow)'));
+    return parts.join(' < ').slice(0, 400);
+  };
+  const fixedSeen = new Map();
+  const fixed = e => {  // 'fixed' or 'sticky' when it, or something above it, is laid over the page
+    const path = [];
+    let found = '';
+    for (let p = e; p; p = up(p)) {
+      if (fixedSeen.has(p)) { found = fixedSeen.get(p); break; }
+      path.push(p);
+      const s = style(p), pos = s ? s.position : '';
+      if (pos === 'fixed' || pos === 'sticky') { found = pos; break; }
+    }
+    for (const q of path) fixedSeen.set(q, found);
+    return found;
+  };
+  const own = e => {
+    let s = (typeof e.className === 'string' ? e.className : '') + ' ' + (typeof e.id === 'string' ? e.id : '');
+    for (const k of IDS) s += ' ' + (e.getAttribute(k) || '');
+    return s;
+  };
+  const talkish = e => TALK.test(own(e));
+  const talkSeen = new Map();
+  const above = e => {  // something above it says messaging
+    const path = [];
+    let found = false;
+    for (let p = up(e); p; p = up(p)) {
+      if (talkSeen.has(p)) { found = talkSeen.get(p); break; }
+      path.push(p);
+      if (talkish(p)) { found = true; break; }
+    }
+    for (const q of path) talkSeen.set(q, found);
+    return found;
+  };
+  const talk = e => PAGE_TALK || above(e) || !!fixed(e) || !!inside(e);
+  const rect = e => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top + window.scrollY), Math.round(r.width), Math.round(r.height)]; };
+  // A person could click it now: it has a size, its middle is in the window and nothing else is on top of it there.
+  const hit = e => {
+    try {
+      if (e.checkVisibility && !e.checkVisibility({checkOpacity: true, checkVisibilityCSS: true, opacityProperty: true, visibilityProperty: true})) return false;
+      const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (!(r.width > 1 && r.height > 1) || x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return false;
+      const root = e.getRootNode && e.getRootNode().elementFromPoint ? e.getRootNode() : document;
+      const h = root.elementFromPoint(x, y);
+      return !!h && (h === e || e.contains(h));
+    } catch (x) { return false; }
+  };
+  const address = e => {
+    try { return new URL(e.getAttribute('href') || '', location.href); } catch (x) { return null; }
+  };
+  const member = u => {  // whose profile a link goes to: the identifier after /in/, or ''
+    const m = u && u.origin === location.origin ? /^\/in\/([^\/]+)/.exec(u.pathname) : null;
+    if (!m) return '';
+    try { return decodeURIComponent(m[1]).toLowerCase(); } catch (x) { return m[1].toLowerCase(); }
+  };
+  const isControl = e => e.tagName === 'BUTTON' || (e.tagName === 'A' && e.hasAttribute('href')) ||
+    ['button', 'link'].includes(e.getAttribute('role'));
+  const innermost = list => list.filter(e => !list.some(o => o !== e && e.contains(o)));
+  const named = e => { const l = norm(e.getAttribute('aria-label')), t = norm(e.innerText); return MESSAGE.test(l) || MESSAGE.test(t) || LABEL.test(l); };
+  const closing = e => CLOSE.test(norm(e.getAttribute('aria-label'))) || CLOSE.test(norm(e.innerText));
+  // What every described element gives. `t`: it is inside something that may hold a conversation.
+  const base = (e, t) => {
+    const o = {tag: e.tagName.toLowerCase()};
+    const put = (k, v) => { if (v) o[k] = v; };
+    const role = e.getAttribute('role') || '';
+    const field = ['BUTTON', 'INPUT', 'TEXTAREA'].includes(e.tagName) || role === 'textbox' || e.hasAttribute('contenteditable');
+    put('role', cut(role, 30));
+    if (field || !t) put('label', cut(e.getAttribute('aria-label'), 80));
+    for (const k of IDS) put(k, cut(e.getAttribute(k), 80));
+    put('id', ident(e));
+    put('class', cut(typeof e.className === 'string' ? e.className : '', 80));
+    put('type', cut(e.getAttribute('type'), 20));
+    if (e.disabled || e.getAttribute('aria-disabled') === 'true') o.disabled = true;
+    if (!shown(e)) o.hidden = true;
+    put('fixed', fixed(e));
+    put('in', inside(e));
+    if (t) o.talk = true;
+    o.box = rect(e);
+    o.chain = chain(e);
+    return o;
+  };
+  // A button or a link. `open`: its wording already matched the message control's own, so its name is not withheld.
+  const control = (e, open) => {
+    const t = !open && talk(e), o = base(e, t);
+    const label = norm(e.getAttribute('aria-label')), text = norm(e.innerText);
+    const item = !!e.closest('li, [role="listitem"], [role="option"], [role="row"]');
+    if (open) { if (label) o.label = label.slice(0, 80); if (text) o.text = text.slice(0, 40); }
+    else if (!t) { if (text) o.text = text.slice(0, 40); }
+    else if (e.tagName === 'BUTTON' && !item && text && text.length <= 40) o.text = text;
+    if (e.hasAttribute('href')) {
+      const u = address(e);
+      if (u) {
+        const here = u.origin === location.origin;
+        o.href = t ? '/' + (u.pathname.split('/')[1] || '').slice(0, 30) : ((here ? '' : u.host.slice(0, 40)) + u.pathname).slice(0, 80);
+        if (!here) o.outside = true;
+        if (!t) { const names = [...new Set([...u.searchParams.keys()])].slice(0, 8).map(k => k.slice(0, 24)); if (names.length) o.params = names; }
+      }
+    }
+    if (MESSAGE.test(label) || MESSAGE.test(text) || LABEL.test(label)) o.message_like = true;
+    if (CLOSE.test(label) || CLOSE.test(text)) o.close_like = true;
+    o.hit = hit(e);
+    return o;
+  };
+  // Elements one of whose own pieces of text is, whole, a degree mark («· 1st», «2º»).
+  const marks = () => {
+    const found = [];
+    for (const e of every) {
+      for (const n of e.childNodes) {
+        if (n.nodeType !== 3 || !n.nodeValue || n.nodeValue.length > 60) continue;
+        const text = norm(n.nodeValue), m = text ? DEGREE.exec(text) : null;
+        if (!m || !shown(e)) continue;
+        found.push({e, text: text.slice(0, 20), digit: m[1] || m[2] || (/[123]/.exec(m[0]) || [''])[0]});
+        break;
+      }
+    }
+    return found;
+  };
+  const closers = () => innermost(every.filter(e => e.tagName === 'BUTTON' && shown(e) && closing(e) && hit(e)));
+  // What tells that something opened: text boxes and dialogs on screen, and controls that close a conversation.
+  const opened = () => ({
+    fields: every.filter(e => ((e.hasAttribute('contenteditable') && e.getAttribute('contenteditable') !== 'false') || e.tagName === 'TEXTAREA' || e.getAttribute('role') === 'textbox') && shown(e)).length,
+    dialogs: every.filter(e => (e.getAttribute('role') === 'dialog' || (e.tagName === 'DIALOG' && e.hasAttribute('open'))) && shown(e)).length,
+    closers: closers().length,
+  });
+  // Her name as the page itself gives it: the tab's title without LinkedIn's own words, and the first heading.
+  const whose = () => {
+    const found = [];
+    const title = norm(document.title).replace(/^\(\d+\+?\)\s*/, '').replace(/\s*[|\-–—]\s*LinkedIn.*$/i, '').trim();
+    if (title.length >= 2 && !/^linkedin$/i.test(title)) found.push({from: 'title', name: title.toLowerCase()});
+    const h1 = every.find(e => e.tagName === 'H1' && shown(e) && norm(e.innerText).length >= 2);
+    if (h1) found.push({from: 'h1', name: norm(h1.innerText).toLowerCase()});
+    return found;
+  };
+  // Where that name is written in the first 900 px: an element one of whose own pieces of text is exactly the name,
+  // or a heading that reads exactly so.
+  const holds = (e, name) => { for (const n of e.childNodes) if (n.nodeType === 3 && norm(n.nodeValue).toLowerCase() === name) return true; return false; };
+  const written = name => every.filter(e => (holds(e, name) || ((e.tagName === 'H1' || e.tagName === 'H2') && norm(e.innerText).toLowerCase() === name)) &&
+    shown(e) && !inside(e).includes('frame') && rect(e)[1] < 900);
+  // The probe's second look: the ONE control that writes to the person of this profile, by wording alone, and only
+  // when the page leaves no doubt. Every count is in the report, so a «no» explains itself.
+  // - the page is a profile (/in/<id>/) and says whose (`whose`), and that name is written on the page (`names`);
+  // - candidates: visible buttons and links in the first 900 px that a person could click now, outside frames, whose
+  //   name is the message wording; one whose name starts like «Message …» and names somebody else is left out;
+  // - scope: the nearest thing above her name (12 levels at most) that holds a candidate. It must hold exactly one,
+  //   no link to anybody else's profile, and from one to four degree marks that all say 1.
+  const broad = () => {
+    const report = {decision: '', profile: false, name_from: '', names: 0, candidates: 0, other_person: 0, in_scope: 0,
+                    levels: 0, others: 0, marks: 0, near: [], found: [], open: opened()};
+    const landed = (/^\/in\/([^\/]+)\/?$/.exec(location.pathname) || [])[1] || '';
+    report.profile = !!landed;
+    let who = {from: '', name: ''}, names = [];
+    for (const w of whose()) { const n = written(w.name); if (n.length) { who = w; names = n; break; } }
+    report.name_from = who.from;
+    report.names = names.length;
+    const all = marks();
+    report.marks = all.length;
+    let cands = innermost(every.filter(e => isControl(e) && shown(e) && named(e) && !inside(e).includes('frame') && rect(e)[1] < 900 && hit(e)));
+    const other = cands.filter(e => { const l = norm(e.getAttribute('aria-label')).toLowerCase(); return LABEL.test(l) && who.name && !l.includes(who.name); });
+    report.other_person = other.length;
+    cands = cands.filter(e => !other.includes(e));
+    report.candidates = cands.length;
+    const done = why => { report.decision = why; return {report, pick: null}; };
+    if (!landed || PAGE_TALK) return done('not_profile');
+    if (!who.name) return done('no_name');
+    if (!cands.length) return done('none');
+    let scope = null, levels = 0, apart = false;
+    for (const n of names) {
+      let p = n;
+      for (let i = 1; i <= 12 && (p = up(p)); i++) {
+        if (cands.some(c => p.contains(c))) {
+          if (!scope || scope.contains(p)) { scope = p; levels = i; }
+          else if (!p.contains(scope)) apart = true;  // her name is written in two places that each hold a candidate
+          break;
+        }
+      }
+    }
+    if (!scope) return done('none_near_name');
+    if (apart) return done('ambiguous_name');
+    report.levels = levels;
+    const mine = cands.filter(c => scope.contains(c));
+    report.in_scope = mine.length;
+    report.found = mine.slice(0, 3).map(e => control(e, true));
+    let own_id = landed;
+    try { own_id = decodeURIComponent(landed); } catch (x) {}
+    own_id = own_id.toLowerCase();
+    report.others = [...scope.querySelectorAll('a[href]')].filter(l => { const m = member(address(l)); return m && m !== own_id; }).length;
+    const near = all.filter(m => scope.contains(m.e));
+    report.near = near.slice(0, 6).map(m => ({tag: m.e.tagName.toLowerCase(), text: m.text, digit: m.digit, chain: chain(m.e)}));
+    if (mine.length !== 1) return done('ambiguous');
+    if (report.others) return done('other_profiles_in_scope');
+    if (!near.length) return done('no_degree');
+    if (near.length > 4) return done('degree_unclear');
+    if (near.some(m => m.digit !== '1')) return done('not_first');
+    report.decision = 'click';
+    return {report, pick: mine[0]};
+  };
+"""
+
+# Runs in the page, for the probe only. Capped at about 250 elements (20 headings, 150 controls, 10 degree marks, 30
+# text boxes and forms, 40 kinds of messaging-looking elements) and 80 characters per string (a chain of ancestors: 400).
+OUTLINE = '(a) => {' + LIB + r"""
+  const out = {};
+  const safe = (k, f, empty) => { try { out[k] = f(); } catch (x) { out[k] = empty; errors.push(k + ':' + String((x && x.name) || 'error')); } };
+  const count = f => every.filter(f).length;
+  safe('page', () => ({
+    path: location.pathname.slice(0, 120), title: cut(document.title, 40), title_len: (document.title || '').length,
+    view: [window.innerWidth, window.innerHeight], scroll: Math.round(window.scrollY), elements: every.length,
+    main: count(e => e.tagName === 'MAIN' || e.getAttribute('role') === 'main'), h1: count(e => e.tagName === 'H1'),
+    h2: count(e => e.tagName === 'H2'), dialogs: count(e => e.getAttribute('role') === 'dialog' || e.tagName === 'DIALOG'),
+    iframes: frames.length, shadow_hosts: hosts.length, lists: count(e => e.tagName === 'UL' || e.tagName === 'OL' || e.getAttribute('role') === 'list'),
+    items: count(e => e.tagName === 'LI' || e.getAttribute('role') === 'listitem'), times: count(e => e.tagName === 'TIME'),
+    times_dated: count(e => e.tagName === 'TIME' && e.hasAttribute('datetime')), open: opened(),
+  }), {});
+  safe('hosts', () => hosts.slice(0, 6).map(e => ({node: seg(e), class: cut(typeof e.className === 'string' ? e.className : '', 80),
+    elements: (() => { try { return e.shadowRoot.querySelectorAll('*').length; } catch (x) { return null; } })(), fixed: fixed(e), box: rect(e), chain: chain(e)})), []);
+  safe('frames', () => frames.slice(0, 6).map(e => {
+    const u = (() => { try { return new URL(e.getAttribute('src') || '', location.href); } catch (x) { return null; } })();
+    let readable = false;
+    try { readable = !!e.contentDocument; } catch (x) {}
+    return {node: seg(e), src: u ? ((u.origin === location.origin ? '' : u.host.slice(0, 40)) + u.pathname).slice(0, 80) : '',
+            readable, hidden: !shown(e), box: rect(e), chain: chain(e)};
+  }), []);
+  safe('headings', () => {
+    const who = whose().map(w => w.name);
+    return every.filter(e => e.tagName === 'H1' || e.tagName === 'H2').slice(0, 20).map(e => {
+      const t = talk(e), text = norm(e.innerText || e.textContent), o = {tag: e.tagName.toLowerCase()};
+      if (!t) o.text = text.slice(0, 60); else { o.talk = true; o.len = text.length; }
+      if (who.includes(text.toLowerCase())) o.is_name = true;
+      if (!shown(e)) o.hidden = true;
+      if (fixed(e)) o.fixed = fixed(e);
+      if (inside(e)) o.in = inside(e);
+      o.box = rect(e); o.chain = chain(e);
+      return o;
+    });
+  }, []);
+  safe('controls', () => {
+    const seen = every.filter(e => isControl(e) && shown(e)).map(e => ({e, r: rect(e), f: fixed(e)})).filter(c => c.r[1] < 1500 || c.f);
+    out.controls_total = seen.length;
+    const rank = c => (named(c.e) || closing(c.e)) ? 0 : c.f ? 2 : 1;
+    seen.forEach(c => { c.k = rank(c); });
+    seen.sort((x, y) => x.k - y.k || x.r[1] - y.r[1] || x.r[0] - y.r[0]);
+    return seen.slice(0, 150).map(c => control(c.e, false));
+  }, []);
+  safe('degrees', () => {
+    const all = marks();
+    out.degrees_total = all.length;
+    return all.slice(0, 10).map(m => { const o = {tag: m.e.tagName.toLowerCase(), text: m.text, digit: m.digit, box: rect(m.e), chain: chain(m.e)};
+      if (fixed(m.e)) o.fixed = fixed(m.e); if (inside(m.e)) o.in = inside(m.e); return o; });
+  }, []);
+  safe('fields', () => {
+    const all = every.filter(e => e.hasAttribute('contenteditable') || e.tagName === 'TEXTAREA' || e.getAttribute('role') === 'textbox' || e.tagName === 'FORM');
+    out.fields_total = all.length;
+    return all.slice(0, 30).map(e => {
+      const o = base(e, true);
+      if (e.hasAttribute('contenteditable')) o.editable = cut(e.getAttribute('contenteditable'), 20) || 'true';
+      const hint = cut(e.getAttribute('aria-placeholder') || e.getAttribute('placeholder') || e.getAttribute('data-placeholder'), 80);
+      if (hint) o.placeholder = hint;
+      if (e.tagName === 'FORM') o.buttons = e.querySelectorAll('button').length;
+      else o.has_text = norm(e.tagName === 'TEXTAREA' ? e.value : e.textContent).length > 0;
+      return o;
+    });
+  }, []);
+  safe('messaging', () => {
+    const kinds = new Map();
+    let total = 0;
+    for (const e of every) {
+      if (!talkish(e)) continue;
+      total++;
+      const cls = cut(typeof e.className === 'string' ? e.className : '', 80);
+      const sig = [e.tagName, cls, e.getAttribute('role') || '', ident(e), ...IDS.map(k => e.getAttribute(k) || '')].join('|');
+      const had = kinds.get(sig);
+      if (had) { had.n++; continue; }
+      if (kinds.size >= 40) continue;
+      const o = {tag: e.tagName.toLowerCase(), n: 1};
+      const put = (k, v) => { if (v) o[k] = v; };
+      put('role', cut(e.getAttribute('role'), 30));
+      for (const k of IDS) put(k, cut(e.getAttribute(k), 80));
+      put('id', ident(e));
+      put('class', cls);
+      if (!shown(e)) o.hidden = true;
+      put('fixed', fixed(e));
+      put('in', inside(e));
+      o.box = rect(e); o.chain = chain(e);
+      kinds.set(sig, o);
+    }
+    out.messaging_total = total;
+    return [...kinds.values()];
+  }, []);
+  out.errors = errors.slice(0, 20);
+  return out;
+}"""
+
+# Runs in the page, for the probe only: the second look's report (LIB's `broad`), the control it decided on, and
+# whether something answered the click. `which`: message, or close (the ONE visible control that closes a conversation).
+BROAD_LOOK = '(a) => {' + LIB + r"""
+  const report = broad().report;
+  report.errors = errors.slice(0, 20);
+  return report;
+}"""
+BROAD_PICK = '([a, which]) => {' + LIB + r"""
+  if (which === 'close') { const c = closers(); return c.length === 1 ? c[0] : null; }
+  const b = broad();
+  return b.report.decision === 'click' ? b.pick : null;
+}"""
+BROAD_OPENED = '([a, before]) => {' + LIB + r"""
+  const o = opened();
+  return !/^\/in\//.test(location.pathname) || o.fields !== before.fields || o.dialogs !== before.dialogs || o.closers !== before.closers;
+}"""
+BROAD_NEEDS = 45.0  # seconds the second look may still need (click, wait, describe, come back): not started with less left
+
+
+# What `probe` answers with when the screen could not be read at all (LOOK itself failed): nothing was seen.
+BLANK = {'where': '', 'top': 0, 'badges': 0, 'degree': '', 'buttons': 0, 'connect': 0, 'boxes': 0, 'headers': 0,
+         'owner': 'unknown', 'composers': 0, 'in_box': 0, 'dialogs': 0, 'wall': '', 'lists': 0, 'loading': 0, 'fresh': 0,
+         'sends': 0, 'enabled': None, 'focused': None, 'empty': None, 'typed': None, 'messages': 0, 'from_me': 0,
+         'from_member': 0, 'unknown': 0, 'last': None, 'last_mine': None, 'events': [], 'hints': 0}
 
 
 class Changed(Exception):
@@ -331,9 +822,13 @@ def typing_seconds(length):
 
 
 class Conversation:
-    def __init__(self, page, path, rand=random.uniform, budget=BUDGET, clock=time.monotonic):
+    def __init__(self, page, path, rand=random.uniform, budget=BUDGET, clock=time.monotonic, selectors=None,
+                 overrides=()):
         self.page, self.tab, self.path, self.rand = page, page.tab, path, rand
         self.budget, self.clock, self.started = budget, clock, clock()
+        # What the steps look for: ASSUMED and BROAD, with the data folder's corrections on top (selectors()).
+        self.sel, self.overrides = dict(selectors or {**ASSUMED, **BROAD}), sorted(overrides)
+        self.invalid = False  # a corrected selector the browser itself refused: nothing is looked for with it
         self.state = None  # the last look at the screen
         self.landed = ''  # where her profile's address ended: /in/<public id>/
         self.clicked = False  # the top card's control was clicked: the page may hold her box now
@@ -362,11 +857,11 @@ class Conversation:
         return sorted({member_key(self.path), *([member_key(self.landed)] if self.landed else [])})
 
     async def look(self, text=None):
-        self.state = await self.tab.evaluate(LOOK, {**ASSUMED, 'text': text})
+        self.state = await self.tab.evaluate(LOOK, {**self.sel, 'text': text})
         return self.state
 
     async def pick(self, which, n=0):
-        return (await self.tab.evaluate_handle(PICK, [ASSUMED, which, n])).as_element()
+        return (await self.tab.evaluate_handle(PICK, [self.sel, which, n])).as_element()
 
     # --- opening ---------------------------------------------------------------------------------------------------------
     async def open(self, lenient=False, force=False):
@@ -385,8 +880,18 @@ class Conversation:
 
         await self.tab.goto(pagina.ORIGIN + self.path, wait_until='domcontentloaded', timeout=30000)
         await self.guard()
+        if self.overrides:
+            # Fail closed, probe and send alike: a corrected key the browser cannot use is never looked for with.
+            keys = {'all': self.sel, 'css': [k for k in self.overrides if k not in REGEXES],
+                    'regex': [k for k in self.overrides if k in REGEXES]}
+            self.invalid = True
+            bad = await self.tab.evaluate(VALID, keys)
+            if bad:
+                raise Changed(f'{OVERRIDES}: el navegador no acepta {", ".join(sorted(bad))}; no se buscó nada con esos '
+                              'selectores.')
+            self.invalid = False
         try:
-            await self.tab.locator(f'{ASSUMED["top"]} h1').first.wait_for(state='visible', timeout=SLOW)
+            await self.tab.locator(f'{self.sel["top"]} h1').first.wait_for(state='visible', timeout=SLOW)
         except Exception:
             pass  # judged below: no top card is a changed screen
         await self.guard()
@@ -418,7 +923,7 @@ class Conversation:
         await button.click(timeout=TIMEOUT)
         try:
             # The probe waits less: with a wrong selector nothing ever «opens», and it must still have time to describe.
-            await self.tab.wait_for_function(OPENED, arg=ASSUMED, timeout=TIMEOUT + 3000 if lenient else SLOW)
+            await self.tab.wait_for_function(OPENED, arg=self.sel, timeout=TIMEOUT + 3000 if lenient else SLOW)
         except Exception:
             if not lenient:
                 raise
@@ -442,7 +947,7 @@ class Conversation:
         """Wait until the thread says it finished loading, then until two looks agree. A thread still loading reads as
         an empty one, so without the positive sign nothing is believed."""
         try:
-            await self.tab.wait_for_function(LOADED, arg={**ASSUMED, 'text': None}, timeout=timeout)
+            await self.tab.wait_for_function(LOADED, arg={**self.sel, 'text': None}, timeout=timeout)
         except Exception:
             state = await self.look()
             raise Changed(f'La conversación no dio señal de haber terminado de cargar ({state["loading"]} cargando, '
@@ -501,8 +1006,12 @@ class Conversation:
     # --- the probe ---------------------------------------------------------------------------------------------------------
     async def probe(self, sending, force=False):
         """What is on screen, for whoever corrects the selectors. Never raises for a screen it does not know: that is
-        the answer (`refusal`, `reason`). Types nothing; clicks only what opens and closes the box, and what opens it
-        only when she reads as 1st degree or `force` says so."""
+        the answer (`refusal`, `reason`). Only LinkedIn pushing back raises (pagina.Stop). Types nothing; clicks only
+        what opens and closes the box, and what opens it only when she reads as 1st degree or `force` says so.
+
+        Besides what ASSUMED reads, the answer always carries `outline` (OUTLINE: what the page is made of, found
+        without any ASSUMED selector) and, when ASSUMED did not find her message control on her own profile, `broad`:
+        the second look (see `broad`)."""
         code = reason = ''
         try:
             await self.open(lenient=True, force=force)
@@ -510,9 +1019,31 @@ class Conversation:
             code, reason = exc.code, str(exc)
         except Changed as exc:
             code, reason = 'message_screen', str(exc)
-        state = await self.look() if self.clicked or self.state is None else self.state
-        digest = await self.tab.evaluate(DIGEST, ASSUMED)
-        closed = await self.close()
+        except pagina.Stop:
+            raise
+        except Exception as exc:
+            # Never the page's own words (a driver's error may quote the markup): what kind of failure, no more.
+            code, reason = 'message_screen', f'El sondeo no pudo terminar de leer la pantalla ({type(exc).__name__}).'
+        await self.guard(moved=True)  # LinkedIn pushing back is not something to describe: the account stops
+        read = True
+        try:
+            state = await self.look() if self.clicked or self.state is None else self.state
+        except Exception:
+            state, read = dict(BLANK), False
+        outline = await self.describe(OUTLINE)
+        digest = await self.describe(DIGEST) or {'top': [], 'boxes': [], 'headers': [], 'editables': [], 'dialogs': []}
+        second = None
+        if code == 'message_screen' and not self.clicked and self.landed and not self.invalid:
+            second = await self.broad()
+        try:
+            closed = await self.close()
+        except Exception:
+            closed = False
+        if self.clicked and not state['boxes'] and state['where'] == '/in' and not self.invalid:
+            # ASSUMED's control was clicked and what it opened is not a box ASSUMED knows: close it by wording.
+            closed = await self.shut(0) is not False and closed
+        if second and second.get('clicked'):
+            closed = closed and (second.get('returned') if second.get('moved') else second.get('closed')) is True
         return {'degree': degree(state['degree']), 'button': state['buttons'], 'clicked': self.clicked,
                 'opened': state['boxes'] == 1, 'owner': state['owner'],
                 'wall': state['wall'] or ('connect' if not state['buttons'] and state['connect'] else ''),
@@ -521,7 +1052,134 @@ class Conversation:
                 'counts': {k: state[k] for k in ('top', 'badges', 'connect', 'boxes', 'headers', 'composers', 'dialogs',
                                                  'lists', 'loading', 'fresh', 'hints')},
                 'where': state['where'], 'refusal': code, 'reason': reason, 'sending': bool(sending), 'closed': closed,
-                'digest': digest}
+                'read': read, 'overrides': list(self.overrides), 'digest': digest, 'outline': outline, 'broad': second}
+
+    async def describe(self, script):
+        """One of the probe's describing scripts (OUTLINE, DIGEST, BROAD_LOOK), or None when it could not run: a
+        description that fails never takes the rest of the answer with it."""
+        try:
+            return await self.tab.evaluate(script, self.sel)
+        except Exception:
+            return None
+
+    def tabs(self):
+        try:
+            return list(self.page.ctx.pages)
+        except Exception:
+            return []
+
+    def on_profile(self):
+        try:
+            return bool(self.landed) and unquote(urlsplit(self.tab.url).path).casefold().strip('/') == self.landed.strip('/')
+        except Exception:
+            return False
+
+    async def broad(self):
+        """The probe's second look, for when ASSUMED did not find her message control. NEVER part of a send: `ready`
+        does not call it, and a send that does not recognize the screen refuses.
+
+        BROAD_LOOK decides in the page, by wording alone, whether there is exactly ONE control that writes to the
+        person of this profile and she reads as 1st degree (LIB's `broad`: every count is in the answer). Anything else
+        (none, two, another person's, no degree mark, a mark that is not 1) clicks nothing and says which. On «click»:
+        that one control is clicked once, the page gets a moment, and it is described again (`outline`, `digest`),
+        wherever it went: an overlay on the profile, a dialog, or a whole page such as /messaging/… (`moved`), which
+        is described like any other and then left for her profile again. Nothing is typed. A conversation it opened is
+        closed only by the ONE control worded as closing a conversation that was not there before.
+
+        Returns the report. Raises only pagina.Stop (LinkedIn pushed back)."""
+        out = {'decision': '', 'clicked': None, 'moved': '', 'opened': None, 'closed': None, 'returned': None, 'tabs': [],
+               'failed': ''}
+        stage = 'look'
+        try:
+            seen = await self.tab.evaluate(BROAD_LOOK, self.sel)
+            out.update({k: seen.get(k) for k in ('decision', 'profile', 'name_from', 'names', 'candidates', 'other_person',
+                                                 'in_scope', 'levels', 'others', 'marks', 'near', 'found', 'open',
+                                                 'errors')})
+            if seen.get('decision') != 'click':
+                return out
+            if self.clock() - self.started > self.budget - BROAD_NEEDS:
+                out['decision'] = 'late'  # not enough of the operation's time left to click, describe and come back
+                return out
+            stage = 'pick'
+            button = (await self.tab.evaluate_handle(BROAD_PICK, [self.sel, 'message'])).as_element()
+            if button is None:
+                out['decision'] = 'changed'  # the page changed between the look and the click: nothing was clicked
+                return out
+            before = self.tabs()
+            stage = 'click'
+            out['clicked'] = (seen.get('found') or [None])[0]
+            await button.click(timeout=TIMEOUT)
+            stage = 'wait'
+            try:
+                await self.tab.wait_for_function(BROAD_OPENED, arg=[self.sel, seen.get('open') or {}],
+                                                 timeout=TIMEOUT + 3000, polling=500)
+            except Exception:
+                pass  # a whole-page navigation ends the wait too; what happened is read below
+            await self.tab.wait_for_timeout(2000)
+            try:
+                await self.tab.wait_for_load_state('domcontentloaded', timeout=TIMEOUT)
+            except Exception:
+                pass
+            await self.guard(moved=True)
+            stage = 'describe'
+            path = urlsplit(self.tab.url).path
+            out['moved'] = '' if path.startswith('/in/') else path[:120]
+            out['outline'] = await self.describe(OUTLINE)
+            out['digest'] = await self.describe(DIGEST)
+            after = await self.describe(BROAD_LOOK) or {}
+            out['after'] = after.get('open')
+            out['opened'] = bool(out['moved']) or (after.get('open') is not None and after.get('open') != seen.get('open'))
+            stage = 'tabs'
+            for extra in [tab for tab in self.tabs() if tab is not self.tab and tab not in before]:
+                out['tabs'].append(urlsplit(extra.url).path[:120])  # the click opened another tab: said, and closed
+                await extra.close()
+            stage = 'leave'
+            if out['moved']:
+                out['returned'] = await self.back()
+                await self.guard(moved=True)
+            else:
+                out['closed'] = await self.shut((seen.get('open') or {}).get('closers'))
+                if out['closed'] is None:  # nothing to close by wording: closed only if nothing opened
+                    out['closed'] = not out['opened']
+        except pagina.Stop:
+            raise
+        except Exception as exc:
+            out['failed'] = f'{stage}: {type(exc).__name__}'
+        return out
+
+    async def shut(self, before):
+        """Close the conversation the probe's own click opened, by wording alone: the ONE visible control worded as
+        closing a conversation (`close`), and only when there were `before` (0) of them before the click. True: it was
+        clicked and none is left. False: clicked and still there. None: no such single control, nothing clicked."""
+        try:
+            if before != 0:
+                return None
+            button = (await self.tab.evaluate_handle(BROAD_PICK, [self.sel, 'close'])).as_element()
+            if button is None:
+                return None
+            await button.click(timeout=TIMEOUT)
+            await self.tab.wait_for_timeout(600)
+            left = await self.describe(BROAD_LOOK) or {}
+            return (left.get('open') or {}).get('closers') == 0
+        except Exception:
+            return False
+
+    async def back(self):
+        """From the page the second look's click led to, to her profile again: back as a person would, and when that
+        does not land on it, her profile's address, if the operation's time allows. Whether it is on her profile."""
+        try:
+            await self.tab.go_back(wait_until='domcontentloaded', timeout=10000)
+        except Exception:
+            pass
+        if self.on_profile():
+            return True
+        if self.clock() - self.started > self.budget - 20:
+            return False
+        try:
+            await self.tab.goto(pagina.ORIGIN + self.path, wait_until='domcontentloaded', timeout=15000)
+        except Exception:
+            return False
+        return self.on_profile()
 
     # --- the send ----------------------------------------------------------------------------------------------------------
     async def ready(self, text, expect, count, known=None):
@@ -573,7 +1231,7 @@ class Conversation:
         """ONE click, then the proof: in her bubble, the text is the thread's last outgoing message, one more than
         before, and the composer is empty again. Anything else raises, and the caller reports an uncertain write."""
         await button.click(timeout=TIMEOUT)
-        await self.tab.wait_for_function(SENT, arg={**ASSUMED, 'text': text, 'count': count}, timeout=SLOW)
+        await self.tab.wait_for_function(SENT, arg={**self.sel, 'text': text, 'count': count}, timeout=SLOW)
         await self.guard(moved=True)
         state = await self.look(text)
         if state['owner'] not in OWNERS or state['last_mine'] is not True or state['from_me'] != count + 1:
@@ -592,7 +1250,7 @@ class Conversation:
                     break
                 await button.click(timeout=TIMEOUT)
                 await self.tab.wait_for_timeout(400)
-            return not (await self.tab.evaluate(LOOK, {**ASSUMED, 'text': None}))['boxes']
+            return not (await self.tab.evaluate(LOOK, {**self.sel, 'text': None}))['boxes']
         except Exception:
             return False
 

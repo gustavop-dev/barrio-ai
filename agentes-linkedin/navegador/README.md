@@ -90,6 +90,8 @@ cuentas/<cuenta>/mensajes/        fichas permanentes de cada mensaje privado int
                                   escrito); cuándo salió el último (ultimo.json) y cuántos envíos seguidos quedaron
                                   sin comprobarse (fallos.json, el seguro del envío); no se borra
 sondeos/                          las respuestas de `python -m navegador mensaje` (ver «Mensajes privados»)
+mensajes-selectores.json          opcional, solo durante la calibración: correcciones a los selectores de mensajes sin
+                                  reconstruir la imagen (ver «Corregir selectores sin reconstruir»)
 cuentas/<cuenta>/rodaje/          el rodaje de la fase 4: un resumen por día y lo ya hecho (solo resúmenes con sal)
 canario/                          los informes del canario
 ```
@@ -277,14 +279,25 @@ todavía, y **el envío está apagado** (`NAVEGADOR_MENSAJES_ENVIO=false`).
 mensajes en la cuenta real. Todos los selectores y textos que busca `navegador/mensajes.py` (el diccionario `ASSUMED`,
 en un solo sitio) son **supuestos**, sacados del cuadro de mensajes de siempre de LinkedIn; pueden estar todos mal en
 las páginas que hoy recibe la cuenta. Lo que no reconoce lo rechaza: nunca adivina. Antes de encender el envío hay que
-correr el sondeo una vez en la cuenta real, corregir `ASSUMED` con lo que devuelva y volver a sondear hasta que diga
+correr el sondeo en la cuenta real, corregir los selectores con lo que devuelva y volver a sondear hasta que diga
 que la pantalla es la que el envío conoce.
+
+**Primer sondeo real, 28/12/2026:** sobre una conexión de primer grado contestó `message_screen`, «No se reconoce la
+cabecera del perfil», con todos los conteos en 0 y el resumen del HTML vacío. El selector supuesto de la cabecera
+(`main section` con un `h1`) no encuentra nada en el perfil de hoy, y como todo lo demás colgaba de él, la respuesta
+no enseñó nada del marcado real. De ahí salen tres cosas, las tres de este apartado: el **esquema** (`outline`), que no
+depende de ningún selector supuesto; la **segunda mirada** (`broad`), que busca el control por su texto y solo en el
+sondeo; y las **correcciones sin reconstruir** (`mensajes-selectores.json`). Sigue sin haberse visto el cuadro de
+mensajes real: lo que estas piezas buscan también es supuesto hasta que un sondeo lo enseñe.
 
 **El sondeo sí queda vivo al desplegar,** esté como esté el interruptor del envío: `message_box` abre el perfil de la
 persona y pulsa «Enviar mensaje» en cuanto alguien lo llame (hoy, solo la orden a mano de abajo). No escribe ni envía.
 
-**Lo que CI no prueba.** Los cuatro guiones que leen la página (`LOOK`, `PICK`, `OPENED`, `DIGEST` en
-`navegador/mensajes.py`) **no corren en CI**: allí no hay navegador. Las pruebas de CI usan una página falsa que
+**Lo que CI no prueba.** Los guiones que leen la página (`LOOK`, `PICK`, `OPENED`, `DIGEST` y, desde el 28/12/2026,
+`VALID`, `OUTLINE`, `BROAD_LOOK`, `BROAD_PICK` y `BROAD_OPENED` en `navegador/mensajes.py`) **no corren en CI**: allí
+no hay navegador. Los nuevos no han corrido **nunca** en un navegador: solo se les revisó la sintaxis. En particular,
+la decisión de la segunda mirada (¿hay un solo control de mensaje de esta persona y es de primer grado?) se toma
+dentro de la página; CI solo prueba que no se pulsa nada si esa respuesta no es «click». Las pruebas de CI usan una página falsa que
 contesta lo que esos guiones *deberían* contestar; demuestran qué decide el código con cada respuesta, no que los
 guiones lean bien una página. Los guiones solo corren en `LocalMessageTests`, que necesita Chromium y en CI se salta, y
 aun ahí sobre un HTML escrito a mano con el marcado supuesto. La primera prueba de verdad es el sondeo en la cuenta
@@ -326,7 +339,7 @@ id de perfil `ACo…`). No aceptan selectores, direcciones ni código de quien l
 
 | Operación | Cuerpo | Qué hace |
 |---|---|---|
-| `message_box` (lectura) | `{"action": "box"}` o `{"action": "box", "force": true}` | Abre el cuadro, lo describe y lo cierra. **No escribe ni envía nada.** Solo pulsa «Enviar mensaje» si la persona se lee como de primer grado; con `force` lo pulsa igual |
+| `message_box` (lectura) | `{"action": "box"}` o `{"action": "box", "force": true}` | Abre el cuadro, lo describe y lo cierra. **No escribe ni envía nada.** Solo pulsa «Enviar mensaje» si la persona se lee como de primer grado; con `force` lo pulsa igual. Si lo supuesto no encuentra el control, la segunda mirada (abajo) puede pulsarlo por su texto, solo ante un primer grado sin ambigüedad |
 | `message_send` (escritura) | `{"action": "send", "text": "…", "expect": "empty" \| "last_from_me", "count": n}` | Escribe **un** mensaje, pulsa enviar **una** vez y comprueba que quedó en el hilo. |
 
 `expect` dice cómo tiene que estar el hilo antes de escribir: `empty` con `count: 0` (no hay nada), o `last_from_me`
@@ -345,6 +358,59 @@ la cabecera del perfil (pueden llevar el nombre de la persona); dentro de la con
 un cuadro de texto, **solo los de botones, campos y cuadros de texto**, porque cualquier otro podría llevar un mensaje
 o la línea de quien lo mandó. Topes: 150 elementos por zona, 3 zonas de cada clase, 80 caracteres por etiqueta y 40 por
 texto.
+
+Desde el 28/12/2026 devuelve además `read` (si la pantalla se pudo leer), `overrides` (las claves corregidas por el
+archivo), `outline` y `broad`:
+
+**`outline`, el esquema.** No usa ningún selector supuesto: recorre la página entera (también las raíces sombra
+abiertas y los marcos del mismo origen) y está aunque nada de lo supuesto haya coincidido. Trae:
+
+- `page`: ruta, los primeros 40 caracteres del título y su largo, y cuántos `main`, `h1`, `h2`, diálogos, marcos,
+  raíces sombra, listas, elementos de lista y horas hay; `hosts` y `frames` describen las primeras raíces sombra y
+  marcos (si la conversación vive dentro de uno, ahí se ve).
+- `headings`: cada `h1` y `h2` (texto hasta 60 caracteres, `is_name` si es el nombre de la persona).
+- `controls`: cada botón y enlace visible (`button`, `a[href]`, `role=button`, `role=link`) de los primeros 1500 px
+  y de todo lo que esté fijo sobre la página, hasta 150 (`controls_total` dice cuántos había): etiqueta, `role`,
+  `aria-label`, texto hasta 40 caracteres, la **ruta** del enlace y los **nombres** de sus parámetros (nunca sus
+  valores), `data-testid` y parecidos, `componentkey`, si está deshabilitado, su caja, `hit` (si una persona podría
+  pulsarlo ahora) y `message_like`/`close_like` (si su nombre es el de «Mensaje» o el de cerrar una conversación).
+  Primero salen los que tienen esos nombres.
+- `degrees`: los textos cortos que son una marca de grado («· 1st», «1er», «2º»).
+- `fields`: cada cuadro de texto, `textarea` y formulario; de un cuadro de texto solo si tiene algo escrito, nunca qué.
+- `messaging`: las clases de elementos cuyo `class`, `id` o atributos `data-*` dicen mensajería (hasta 40 distintas,
+  con cuántas veces aparece cada una).
+
+Cada elemento lleva `chain`: sus seis antecesores, del más cercano al más lejano, como
+`etiqueta#id[role=…][view=…][key=…]`, con «(shadow)» o «(frame)» donde la cadena sale de uno. **Nunca el texto de un
+mensaje:** dentro de lo que pueda ser una conversación (algo cuya clase dice mensajería, todo lo que esté fijo sobre
+la página, todo lo que esté en una raíz sombra o un marco, y las páginas `/messaging` enteras) solo salen estructura y
+los nombres de botones y campos; el texto, solo de un `<button>` fuera de una lista y de 40 caracteres como mucho; la
+dirección de un enlace, solo su primer tramo. Esa regla es prudente a propósito: si LinkedIn pone toda la página en un
+contenedor fijo, los enlaces saldrán sin nombre, pero `message_like` seguirá diciendo cuál es.
+
+**`broad`, la segunda mirada. Solo en el sondeo, nunca en un envío.** Corre cuando lo supuesto no reconoció la
+pantalla (`message_screen`) sin haber pulsado nada y la página sí es el perfil pedido; si no, vale `null`. Busca, solo
+por su texto, el control que le escribe a esa persona, y lo pulsa **únicamente** si no queda duda:
+
+- la página es un perfil y dice de quién (el título de la pestaña, o el primer `h1`), y ese nombre está escrito en ella;
+- hay controles visibles en los primeros 900 px, que una persona podría pulsar ahora, cuyo nombre o texto es
+  exactamente «Message», «Enviar mensaje» o «Mensaje», o cuyo `aria-label` empieza por «Message » o «Enviar mensaje a».
+  Uno cuyo `aria-label` nombra a otra persona se descarta;
+- en el contenedor más cercano por encima del nombre que tenga alguno de esos controles hay **exactamente uno**, ningún
+  enlace al perfil de otra persona, y de una a cuatro marcas de grado que dicen todas **1**.
+
+Con cualquier otra cosa no pulsa nada y `decision` dice cuál: `none`, `ambiguous`, `ambiguous_name`, `none_near_name`,
+`no_name`, `not_profile`, `other_profiles_in_scope`, `no_degree`, `degree_unclear`, `not_first`, `late` (no quedaba
+tiempo) o `changed`. Junto a ella van los conteos (`candidates`, `other_person`, `in_scope`, `levels`, `others`,
+`marks`, `near`, `found`). Si pulsa (`decision: click`), `clicked` es exactamente el control pulsado; espera, y vuelve
+a describir la pantalla esté donde esté (`outline` y `digest` dentro de `broad`): un globo sobre el perfil, un diálogo,
+o **una página entera** como `/messaging/…` (`moved`), que no se rechaza: se describe y después se vuelve al perfil
+(`returned`). **No escribe nada.** Un globo que haya abierto lo cierra solo con el único control cuyo nombre es el de
+cerrar una conversación y que antes no estaba (`closed`); si no lo encuentra, lo dice y lo deja. Si el clic abre otra
+pestaña, la cierra y lo anota (`tabs`).
+
+Si el control de verdad lleva a una página entera de mensajería en vez de abrir un globo, el envío tal como está
+diseñado (un globo sobre el perfil) no sirve: el sondeo lo enseña y el envío se rediseña después, no antes de verlo.
 
 El envío devuelve `{"sent": true, "ordinal": n, "thread": {…}, "closed": true|false}`.
 
@@ -392,6 +458,43 @@ dc exec navegador python -m navegador mensajes <cuenta> --reanudar   # destrabar
 
 Antes de destrabar: mirar a mano en LinkedIn si esos dos mensajes salieron y volver a sondear el cuadro.
 
+### Corregir selectores sin reconstruir
+
+Solo para la calibración. Cada corrección de un selector costaba un cambio de código, CI, una imagen nueva y reiniciar
+el servicio, que es quien tiene abierta la sesión de LinkedIn. Mientras se calibra, las correcciones van en un archivo
+del volumen de datos, `<datos>/mensajes-selectores.json` (en el servidor, `/datos/mensajes-selectores.json` dentro del
+contenedor), que el servicio lee **en cada operación**: no hay que reconstruir ni reiniciar nada.
+
+```json
+{
+  "top": "main [data-view-name=\"profile-top-card\"]",
+  "degree": "span.distancia",
+  "message": "^(enviar mensaje|mensaje|message)\\b"
+}
+```
+
+Los valores de este ejemplo son **inventados**, solo enseñan la forma: los de verdad salen del esquema de un sondeo.
+
+- Las claves son las de `ASSUMED` y `BROAD` en `navegador/mensajes.py`, y solo esas. Las que el archivo no nombra
+  siguen como están en el código.
+- Cada valor es un texto de una línea, de 300 caracteres como mucho, sin espacios alrededor. `message`, `connect`,
+  `close`, `inmail`, `premium` y las tres `broad_*` son expresiones regulares (se prueban sin distinguir mayúsculas);
+  el resto son selectores CSS.
+- **Falla cerrado.** Un archivo que no sea exactamente eso (JSON roto, una clave desconocida, un valor que no es
+  texto, más de 16 KB) rechaza el sondeo y el envío con `422 message_screen` antes de abrir nada, y el motivo dice
+  qué está mal. Un selector que el navegador no entiende se detecta al cargar el perfil: no se busca ni se pulsa nada
+  con él (el esquema sí sale).
+- Vale igual para el sondeo y para el envío. El envío sigue apagado por su interruptor, diga lo que diga el archivo.
+- El sondeo dice qué claves vinieron del archivo (`overrides`), y también `python -m navegador mensajes <cuenta>`.
+- No es una puerta para quien llama al servicio: ninguna operación acepta selectores. El archivo lo escribe quien
+  tiene acceso al servidor.
+- **Cuando los selectores estén probados se pasan a `ASSUMED` en el código y el archivo se borra.** No es la forma de
+  configurar el servicio.
+
+```bash
+dc exec navegador python -m navegador mensajes <cuenta>   # qué claves corrige el archivo, o por qué es inválido
+```
+
 ### El sondeo a mano, una vez, en el servidor
 
 ```bash
@@ -402,8 +505,13 @@ dc exec navegador python -m navegador mensaje <cuenta> <persona> [--completo] [-
 queda solo en `<datos>/sondeos/` (con `--completo` también se imprime: sin él no pasa por la terminal ni por lo que la
 registre). Si la persona no se lee como conexión de primer grado, **no pulsa «Enviar mensaje»**: en una cuenta Premium
 ese control abre un InMail. `--aunque-no-sea-contacto` lo pulsa igual; sirve cuando lo que está mal es el selector del
-grado y se sabe que la persona sí es contacto. Sale con 0 si la pantalla es la que el envío conoce, 2 si no (lo normal la primera vez: con esa
-respuesta se corrige `ASSUMED`), 3 si la cuenta está detenida o sin sesión y 4 si no llegó a correr. Elegir a alguien
+grado y se sabe que la persona sí es contacto (la segunda mirada no lo necesita ni lo usa: ella exige leer el primer
+grado por su cuenta). Sale con 0 si la pantalla es la que el envío conoce, 2 si no (lo normal al calibrar: con el
+esquema y el resumen de esa respuesta se corrigen los selectores, primero en `mensajes-selectores.json`), 3 si la
+cuenta está detenida o sin sesión y 4 si no llegó a correr (también si el archivo de correcciones es inválido). El
+resumen que imprime añade una línea del esquema (cuántos títulos, controles, marcas de grado y cuadros de texto), otra
+de la segunda mirada cuando corrió (qué decidió, si pulsó, adónde llevó) y las claves corregidas; los nombres y las
+rutas completas quedan en el archivo. Cada sondeo cuenta en el tope diario (`NAVEGADOR_SONDEOS_MENSAJE_DIA`). Elegir a alguien
 de confianza: **puede ver la visita a su perfil**, y si tenía mensajes sin leer en ese hilo, pueden quedar leídos, como
 cuando lo abre una persona.
 
@@ -632,7 +740,10 @@ quita y que la clave no va al registro);
 el rodaje con un reloj falso (el plan del día, los topes, nada dos veces, las paradas y el resumen sin datos);
 y los mensajes privados (`tests/test_mensajes.py`): el interruptor, los topes y el espacio, que nada se repite, lo
 incierto, el seguro, que una pantalla desconocida no detiene la cuenta, y las decisiones de los pasos sobre una página
-falsa. **CI no ejercita los guiones que leen la página** (`LOOK`, `PICK`, `OPENED`, `DIGEST`): solo corren en
+falsa; que el esquema sale aunque no se reconozca la cabecera, que la segunda mirada solo pulsa con un «click» sin
+ambigüedad y nunca escribe, que un envío nunca la usa, y el archivo de correcciones (válido, inválido, clave
+desconocida). **CI no ejercita los guiones que leen la página** (`LOOK`, `PICK`, `OPENED`, `DIGEST`; y `VALID`,
+`OUTLINE`, `BROAD_*`, que no han corrido en ningún navegador): los cuatro primeros solo corren en
 `LocalMessageTests`, con un Chromium real sobre `tests/fixtures/mensaje.html` (HTML escrito a mano con el marcado
 **supuesto**); en CI no hay Chromium y esas pruebas se saltan, igual que las de las postulaciones. Corren en CI (job
 `navegador` de `.github/workflows/barrio-ai.yml`):

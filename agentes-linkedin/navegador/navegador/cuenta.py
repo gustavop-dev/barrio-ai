@@ -569,6 +569,12 @@ class Account:
                 self._message_new(members, ordinal, said)
                 self._budget(('write', 'message'))
                 self._message_gap(members)
+            try:
+                # The operator's corrections of the selectors (<datos>/mensajes-selectores.json), read at each operation:
+                # a file that cannot be used whole refuses the probe and the send alike, before her profile loads.
+                chosen, corrected = mensajes.selectors(self.settings.data)
+            except mensajes.BadOverrides as exc:
+                raise Refused(422, f'{exc}; no se abrió nada. Corrige o borra el archivo', code='message_screen') from None
             self._budget(('read', 'probe'))  # either one loads her profile
             page = await self._open(arrived)
             await self.sleep(self.rand(*self.settings.pause))
@@ -579,7 +585,7 @@ class Account:
             # outwaits (servicio.MESSAGE_TIMEOUT); ready() refuses before typing when what is left would not do. The
             # probe gets as long: on a screen it does not know, every wait runs out before it can describe it.
             async with asyncio.timeout(mensajes.BUDGET):
-                talk = mensajes.Conversation(page, request.path, self.rand)
+                talk = mensajes.Conversation(page, request.path, self.rand, selectors=chosen, overrides=corrected)
                 self.store.count(('read', 'probe'), self.clock())
                 if not send:
                     result = await talk.probe(self.settings.messages, body.get('force') is True)
