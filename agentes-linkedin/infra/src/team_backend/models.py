@@ -2050,7 +2050,8 @@ class BuyerTouch(models.Model):
 
 class BuyerDraft(models.Model):
     """A text the team prepared for a buyer (phase 3, mensajes_comprador.py): the first message after the acceptance, which
-    Gustavo sends himself from LinkedIn (INB-08: the app never sends one), or the note of an invitation. One decision per
+    Gustavo sends himself from LinkedIn (INB-08; since 28/12/2026 the team may send the soft pair itself: `delivery`), or
+    the note of an invitation. One decision per
     person, kind, number and attempt, including the decision not to write (sin_borrador) and the reason. Phase 4
     (secuencia_comprador.py) adds messages 2–4 with `number`, cancelled when she replies. It hangs from the Contact, so it
     outlives a rebuilt journey."""
@@ -2102,6 +2103,11 @@ class BuyerDraft(models.Model):
     decided_at=models.DateTimeField(null=True,blank=True)  # ready, discarded or not written
     closed_at=models.DateTimeField(null=True,blank=True)  # sent, not sent, expired or replaced
     closed_note=models.TextField(blank=True)
+    # The automatic send of a soft first contact (envio_comprador.py, BUYER_SOFT_AUTO_SEND_ENABLED): {} until the step
+    # sees the ready pair; then {state: pending|sending_first|first_sent|sending_second|sent|first_only|uncertain|manual,
+    # auto_at, to, first: {job, claimed_at, at}, second: {…}, tries, retry_at, kind, reason}. A send is claimed here
+    # before the service is called, so one that may have left is never repeated.
+    delivery=models.JSONField(default=dict,blank=True)
     class Meta:
         ordering=['-created_at']
         constraints=[models.UniqueConstraint(fields=['contact','kind','number','attempt'],name='one_buyer_draft_per_step')]

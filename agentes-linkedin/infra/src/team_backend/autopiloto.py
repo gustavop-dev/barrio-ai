@@ -432,6 +432,10 @@ def tick(user,now=None):
         except Exception as exc:report['inbox_error']=type(exc).__name__  # the inbox never stops the rest of the tick
         try:report['replies']=report.get('replies',0)+_replies(user,account,now)
         except Exception as exc:report['replies_error']=type(exc).__name__  # replies never stop the rest of the tick
+        try:  # after the inbox was queued: a pair is only sent with a recent read of it
+            sends=_buyer_sends(user,account,now)
+            if sends:report['buyer_sends']=report.get('buyer_sends',0)+sends
+        except Exception as exc:report['buyer_sends_error']=type(exc).__name__  # a send never stops the rest of the tick
         report['execute']+=_execute(user,account,now)
     report['reconcile']+=_reconcile(user,now)
     try:
@@ -730,6 +734,25 @@ def _buyer_drafts(user,account,now):
     else:request_id=_job_id('buyer_draft',contact.pk,kind,attempt,tries)
     _,created=enqueue_operation(user,'prepare_buyer_draft',params,request_id=request_id)
     return decided+int(created)
+
+def _buyer_sends(user,account,now):
+    """The automatic send of the soft first contact (envio_comprador, BUYER_SOFT_AUTO_SEND_ENABLED; off by default, and
+    then this reads one row of its own audit and nothing else): one job, one message. The step starts the veto of the ready pairs it
+    sees, and picks the greeting of the pair whose veto ended (inside OPERATOR_WINDOW, within its daily cap and spacing,
+    with its preconditions) or the question of the pair in flight once its gap passed. One job of the account at a time;
+    the id carries the draft, the message and its wait number, so a tick never queues the same send twice. Nothing else
+    is ever sent by this or any other step: replies, follow-ups and notes stay manual."""
+    from . import envio_comprador
+    if account.provider not in envio_comprador.PROVIDERS:return 0
+    # One read of its own audit even while off: turning the switch on later starts every waiting card's veto again.
+    if not envio_comprador.switch(account,now):return 0
+    item=envio_comprador.step(account,now)
+    if item is None:return 0
+    row,part=item;tries=int((row.delivery or {}).get('tries',0))
+    # `try` names the job of this try: one that ends without a trace is seen by the step, which gives the send another.
+    _,created=enqueue_operation(user,'send_buyer_message',{'account':str(account.id),'draft':str(row.pk),'part':part,'try':tries},
+                                request_id=_job_id('buyer_send',row.pk,part,tries))
+    return int(created)
 
 def _every(name,default):
     return timedelta(minutes=int(setting(name,default)))

@@ -137,7 +137,9 @@ class ReadTests(InboxBase):
     def test_the_inbox_reads_never_send_and_the_connectors_have_one_way_to_send_a_first_message(self):
         # Until 2026-12-18 the connectors had no way to send (INB-08 as it was). Since then they have the probe and the
         # one send of a first message (message_box, message_send: test_mensajes_directo.py), which nothing in the inbox
-        # uses. Still no method replies, forwards, marks as read, edits or deletes a message.
+        # uses: since 2026-12-28 the only caller is envio_comprador, for the soft pair of a first contact
+        # (test_envio_primer_contacto.OnlyTheSoftPairIsSentTests). Still no method replies, forwards, marks as read,
+        # edits or deletes a message.
         for cls in (DirectoConnector,FakeConnector):
             public=[n for n in dir(cls) if not n.startswith('_')]
             self.assertEqual(sorted(n for n in public if 'message' in n),sorted(['list_chat_messages','message_box','message_send']+
