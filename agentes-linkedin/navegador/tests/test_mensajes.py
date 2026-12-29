@@ -1099,6 +1099,24 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(screen.clicks, [])
         self.assertFalse(steps.clicked)
 
+    async def test_a_look_after_a_click_or_a_key_waits_for_the_page_and_changes_no_check(self):
+        steps, screen = talk()
+        states = [{'focused': False}, {'focused': False}, {'focused': True}]
+        looks = []
+
+        async def look(text=None):
+            looks.append(text)
+            return states[min(len(looks), len(states)) - 1]
+
+        steps.look, steps.check = look, lambda state: state
+        self.assertEqual(await steps.patient(lambda s: s['focused'] is True), {'focused': True})
+        self.assertEqual((len(looks), screen.waits[-2:]), (3, [500, 500]))  # two waits, then it settled
+        looks.clear()
+        states[:] = [{'focused': False}]
+        self.assertEqual(await steps.patient(lambda s: s['focused'] is True, 'texto'), {'focused': False})
+        self.assertEqual((len(looks), set(looks)), (11, {'texto'}))  # 5 s at most, and the caller still refuses
+        self.assertEqual(screen.clicks, [])  # it only waits: nothing is clicked or typed
+
     async def test_every_waited_script_is_polled_slowly_because_each_walks_the_whole_page(self):
         steps, screen = talk()
         await steps.send(await steps.ready(TEXT, 'empty', 0), TEXT, 0)
