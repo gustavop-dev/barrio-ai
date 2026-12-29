@@ -751,6 +751,14 @@ WHOSE = '(a) => {' + LIB + SEE + r"""
 
 PICK = '([a, which, n]) => {' + LIB + SEE + ' return pickOf(which, n); }'
 
+# Runs in the page BEFORE the click: LinkedIn's messaging layer is loaded. Observed on the real account, 29/12/2026: the
+# layer (aside#msg-overlay inside the open shadow root of #interop-outlet) arrives seconds after the profile; the host
+# held 6 elements without it and 66 with it. A click before it is there either does nothing or follows the control's
+# own link to the full-page /messaging/compose/, so no click is made until the layer is in the page.
+OVERLAY = """() => { const host = document.querySelector('#interop-outlet');
+  const root = host && host.shadowRoot; return !!(root && root.querySelector('#msg-overlay')); }"""
+LAYER = 25000  # ms the messaging layer is waited for before the click
+
 # Runs in the page after the click on the top card's control: something answered it.
 OPENED = '(a) => {' + LIB + SEE + r""" return boxes.length > 0 || dialogs.length > 0 || !/^\/in\//.test(location.pathname); }"""
 
@@ -1047,12 +1055,19 @@ class Conversation:
         if button is None:
             raise problem or Changed('El control «Enviar mensaje» cambió mientras se leía.')
         self.ids = await self.whose()
+        try:
+            await self.tab.wait_for_function(OVERLAY, timeout=LAYER, polling=POLL)
+        except Exception:
+            # Nothing was clicked: without the layer the control navigates to the full-page composer.
+            raise problem or Changed('La capa de mensajes de LinkedIn no terminó de cargar en la página; no se pulsó nada.')
+        await self.guard()
+        button = await self.pick('message_forced' if force else 'message')  # the page may have re-rendered while waiting
+        if button is None:
+            raise problem or Changed('El control «Enviar mensaje» cambió mientras cargaba la capa de mensajes.')
         self.clicked = True
         await button.click(timeout=TIMEOUT)
         try:
-            # The probe waits less: with a wrong selector nothing ever «opens», and it must still have time to describe.
-            await self.tab.wait_for_function(OPENED, arg=self.args(), timeout=TIMEOUT + 3000 if lenient else SLOW,
-                                             polling=POLL)
+            await self.tab.wait_for_function(OPENED, arg=self.args(), timeout=SLOW, polling=POLL)
         except Exception:
             if not lenient:
                 raise
