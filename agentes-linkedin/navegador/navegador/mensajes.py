@@ -8,45 +8,64 @@ that writes to her, and it is the same kind of navigation the service already do
 messaging URLs were not used: an existing thread's needs its thread id (and there is none before a first message), and
 the compose URL's parameters are something this code would have to invent.
 
-NOTHING BELOW HAS BEEN OBSERVED ON A REAL ACCOUNT. Every selector and wording is ASSUMED, NOT a claim about real markup:
-they come from LinkedIn's long-standing messaging overlay and may all be wrong on the server-driven pages the account
-gets today. They live in one place (ASSUMED, below) so they are corrected from what `probe` returns on the real account.
-Until then the send stays off (ajustes.Settings.messages). Wrong selectors fail closed: a control that is missing or
-repeated refuses, and a thread that cannot be read is never taken for an empty one (`hints`).
+WHAT WAS OBSERVED ON THE REAL ACCOUNT, 2026-12-28 (one probe, on one 1st-degree connection whose thread was empty;
+nothing was typed). Everything else below is INFERRED and says so where it is written (MARKUP, OBSERVED, INFERRED):
+- The profile is server-driven: no <h1> at all. Her name is an <h2> that reads exactly as the tab's title without
+  « | LinkedIn». The top card has no stable class or id: it is found from that name (LIB's `card`): the nearest thing
+  above the name that holds a control worded «Enviar mensaje». That control is an <a href="/messaging/compose/?…">
+  with no accessible name of its own; the same control of OTHER people's cards on the page is labelled «Enviar mensaje
+  a <otra persona>», and a second copy of hers sits in a sticky bar that cannot be clicked while the page is at its top.
+- Her degree is a <p> whose own text is «· 1er», right after the name (other people's cards carry «· 3er»).
+- The click does not navigate. The conversation opens in the OPEN shadow root of <div id="interop-outlet">, where
+  document.querySelector is blind: every script here walks the page through LIB's `every`, which goes into open
+  shadow roots. It is LinkedIn's long-standing overlay: div.msg-overlay-conversation-bubble[role=dialog], here with
+  --is-compose (a draft: the thread had no message). In that state its header's title is NOT her name (a fixed
+  «new message» title): she is named by the ONE recipient pill (a button whose text is her name, labelled «Eliminar a
+  <nombre>») and by her card (.msg-s-profile-card, with links to /in/…). There is no message list, no <li> and no
+  <time> in it: that, with her card, is what an empty thread looks like.
+- The text box is div.msg-form__contenteditable[contenteditable=true][role=textbox] («Escribe un mensaje…»), the send
+  control button.msg-form__send-button[type=submit], «Enviar», DISABLED while the box is empty.
+- The bubble's close control reads «Cierra el borrador de la conversación» (the old wording here did not match it, so
+  that probe left the draft open).
+NOT OBSERVED, and so still a guess that fails closed: a thread WITH messages (its list, its items, whose each one is,
+its header, how its close control reads), the send control once there is text, what the bubble shows while it loads,
+a wall, and everything after a click on send. The probe's `digest.events` and `digest.lists` describe exactly those
+elements, so ONE probe on a contact with history (ideally with messages of both) settles them.
 
 Two operations (cuenta.Account._send_message runs them under the account's lock, stop flag, pacing and budgets):
 - probe: opens the box and describes it. Types nothing, sends nothing. Opening a thread may mark her unread messages as
   read, as it does for a person; the caller should know from the inbox reads that there are none.
 - ready + send: checks the screen and the thread against the caller's expectation, types the text, clicks send ONCE and
-  then looks for the text as the thread's last outgoing message. Not seen = the caller is told it is uncertain: never a
-  success, never a second click.
+  then looks for the text in the thread. Not seen = the caller is told it is uncertain: never a success, never a second
+  click.
 
 Message contents never leave the page: the text typed and the thread's last message are compared inside it, and the
 digest carries tags, roles, labels and classes, with text only for buttons and times.
 
 What ties a send to HER and to the thread as the caller described it (each fails closed):
-- the open bubble's header must name her: a link to the profile the page landed on, or the profile's own heading
-  (`owner`); a bubble of someone else that pops up meanwhile is never typed into;
+- the open bubble must name her (`owner`). A draft: exactly one recipient pill, reading as her name. A thread: its
+  header naming her. A link to a profile in the header or in her card must be hers (the address the page landed on,
+  or the profile id the clicked control itself carried: WHOSE); one that is known to be someone else's refuses. A
+  bubble of someone else that pops up meanwhile is never typed into;
 - the thread must say it finished loading (`loading`, `fresh`, two equal looks) before it is believed;
 - every message in it must be positively the account's or hers (`mine`, `theirs`): one that is neither refuses;
-- the keyboard focus must be inside her composer before and after the typing.
+- the keyboard focus must be inside her composer before and after the typing (read through the shadow root).
 
-FIRST PROBE ON THE REAL ACCOUNT, 2026-12-28: `message_screen`, «No se reconoce la cabecera del perfil», every count 0
-and an empty digest. ASSUMED['top'] matches nothing on today's profile page, and everything else hung from it, so the
-answer showed nothing of the real markup. Three things answer that, all below:
-- OUTLINE: what the page is made of, found without any ASSUMED selector. Always in the probe's answer.
-- the second look (BROAD, Conversation.broad): when ASSUMED does not find her message control, the PROBE looks for it by
-  wording alone and clicks it only when there is exactly one, of this very person, read as 1st degree; then it
-  describes what the click brought, a whole page included. Never in a send. Types nothing.
-- selectors(): the operator's corrections of ASSUMED and BROAD from <datos>/mensajes-selectores.json, read at each
-  operation, so a corrected selector needs no build and no restart. For the calibration only.
-If the real control leads to a whole messaging page instead of a bubble over the profile, the send as designed here is
-wrong: the probe says so (`broad.moved`) and the send is redesigned then, not before it is seen.
+The proof after the click, two ways (the answer says which, `proof`):
+- direction: the text is the thread's last message marked as the account's, one more than before;
+- sole: ONLY for a thread proven empty before the click (expect 'empty'): the thread now holds exactly ONE message,
+  it is not marked as hers, and it reads exactly as the text typed. It exists because how the overlay marks the
+  account's own messages has never been seen (`mine` is a placeholder), and without it a first message could go out
+  and never be proven. The second of a pair still needs `mine`: until a probe shows it, it refuses before typing.
 
-WHAT CI DOES NOT EXERCISE: the in-page scripts below (LOOK, PICK, OPENED, DIGEST, VALID, OUTLINE, BROAD_LOOK, BROAD_PICK,
-BROAD_OPENED) run only in a real browser. The tests that run in CI replace the page with a fake that answers as those
-scripts are meant to; they prove the decisions taken on the scripts' answers, not the scripts. VALID, OUTLINE and the
-BROAD_* scripts have never run in any browser: only their syntax was checked.
+selectors(): the operator's corrections of MARKUP from <datos>/mensajes-selectores.json, read at each operation, so a
+corrected selector needs no build and no restart. For the calibration only.
+
+WHAT CI DOES NOT EXERCISE: the in-page scripts below (VALID, READY, LOOK, WHOSE, PICK, OPENED, LOADED, SENT, DIGEST,
+OUTLINE, CARD) run only in a real browser. The tests that run in CI replace the page with a fake that answers as those
+scripts are meant to; they prove the decisions taken on the scripts' answers, not the scripts. Of this file, only LIB's
+walk of the page, its `card` rule (then called the probe's «second look») and OUTLINE ran on the real account, once;
+the conversation's reading (SEE) is written from what that run showed and has not run in any browser.
 """
 import hashlib
 import json
@@ -59,6 +78,7 @@ from urllib.parse import unquote, urlsplit
 from . import pagina
 
 TIMEOUT = 5000
+POLL = 400  # ms between two runs of a waited in-page script: each walks the whole page, so never every frame
 SLOW = 15000  # the profile hydrates and the box opens slower on the production server (solicitudes.SLOW)
 BUDGET = 90.0  # seconds one operation may take in the page (cuenta.Account's own timeout; the backend waits 110 s)
 TYPING_MS = 12000  # a whole text is typed within about this long when its length allows
@@ -68,63 +88,72 @@ JITTER = (0.8, 1.2)
 PROFILE_ID = re.compile(r'ACo[A-Za-z0-9_\-]{10,100}')
 OWNERS = ('link', 'name')  # how a bubble's header may name her
 
-# --- ASSUMED, NOT a claim about real markup: correct these from the probe's digest, nothing else needs to change ---------
-ASSUMED = {
-    # The profile's top card: the first section of the main column that holds her name.
-    'top': 'main section',
-    # Her degree next to the name («· 1er», «1st»): only its first digit is read.
-    'degree': '.dist-value',
-    # The control that opens her message box, by its accessible name or its text.
-    'message': r'^(enviar mensaje|mensaje|message)\b',
-    # What a profile that cannot be written to shows instead.
+# --- What the steps look for. One place: correct these from a probe, nothing else needs to change ------------------------
+# OBSERVED: seen in the probe of 2026-12-28 on the real account (a 1st-degree connection, an empty thread, nothing
+# typed). INFERRED: NOT a claim about real markup; LinkedIn's long-standing overlay (the one that probe found) is
+# believed to write it so, and nothing has shown it. A wrong key fails closed: a control that is missing or repeated
+# refuses, and a thread that cannot be read is never taken for an empty one (`hints`).
+MARKUP = {
+    # --- her profile (wordings: the top card has no class or id to hang from, LIB's `card` finds it from her name) ------
+    # The whole accessible name, or the whole text, of the control that writes to her. Observed: «Enviar mensaje».
+    'message': r'^(message|enviar mensaje|mensaje)$',
+    # How that control's accessible name starts when it names somebody («Enviar mensaje a Bea», on other people's cards).
+    'message_label': r'^(message |enviar mensaje a )',
+    # A degree mark, whole («· 1er», «· 1st», «2º», «· 3», «Contacto de 1er grado»): its first group is the digit.
+    'degree': r'^\s*(?:·\s*)?(?:contacto de |conexión de )?([123])(?:st|nd|rd|er|do|\.?[º°])\+?'
+              r'(?: degree connection| grado)?\s*$|^\s*·\s*([123])\+?\s*$',
+    # What a profile that cannot be written to shows instead. Inferred.
     'connect': r'^(conectar|connect|invita a .{1,80} a conectar|invite .{1,80} to connect)\b',
-    # The open conversation: a bubble over the page.
+    # --- the conversation: a bubble over the page, inside the open shadow root of #interop-outlet -----------------------
     'box': '.msg-overlay-conversation-bubble',
-    # Its header: it must carry a link to her profile or her name as the profile's heading writes it.
-    'header': '.msg-overlay-bubble-header',
-    # The text box inside it.
-    'composer': '[contenteditable="true"][role="textbox"]',
-    # Its send control.
-    'send': 'button[type="submit"]',
-    # The thread: its list, one item per message, and where an item keeps its text.
+    # The bubble is a draft: no thread with her yet, she is a recipient pill and the header does not name her.
+    'compose': '.msg-overlay-conversation-bubble--is-compose',
+    # Its header. In a thread (inferred) it must carry her name or a link to her profile.
+    'header': '.msg-overlay-conversation-bubble-header',
+    # A draft's recipients: one pill each. Exactly one, reading as her name.
+    'recipient': '.msg-connections-typeahead__top-fixed-section .artdeco-pill',
+    # The text box inside the bubble, and its send control.
+    'composer': '.msg-form__contenteditable[contenteditable="true"][role="textbox"]',
+    'send': '.msg-form__send-button',
+    # The thread: its list, one item per message, and where an item keeps its text. Inferred: the observed thread had
+    # no message and no list at all.
     'list': '.msg-s-message-list',
     'event': '.msg-s-event-listitem',
     'body': '.msg-s-event-listitem__body',
-    # Whose a message is, each said positively: an item that matches neither (or both) refuses. `mine` is a placeholder:
-    # the old overlay marked only the other person's items, so until the probe shows how the account's own are marked,
-    # a thread that already holds a message of the account is refused.
+    # Whose a message is, each said positively: an item that matches neither (or both) refuses. Both inferred. `mine`
+    # is a placeholder: the old overlay is only known to mark the other person's items, so until a probe shows how the
+    # account's own are marked, a thread that already holds a message of the account is refused (the proof of a FIRST
+    # message does not need it: see `sole` in the module's docstring).
     'theirs': '.msg-s-event-listitem--other',
     'mine': '.msg-s-event-listitem--self',
-    # What a thread with no message yet shows in the list's place (her card): the positive sign of an empty thread.
+    # Her card, which an empty thread shows where the messages would be: with no list item and no time in the bubble,
+    # the positive sign of an empty thread.
     'fresh': '.msg-s-profile-card',
-    # What the bubble shows while its thread is still loading.
+    # What the bubble shows while its thread is still loading. Inferred.
     'loading': '.artdeco-loader, [role="progressbar"]',
-    # What closes the bubble.
-    'close': r'^(cerrar (tu|la) conversaci[oó]n|close your conversation)\b',
-    # A wall instead of a box: a dialog that sells InMail or Premium.
+    # What closes the bubble, by its name. Observed on a draft: «Cierra el borrador de la conversación». A thread's
+    # («Cierra tu conversación con …») is inferred.
+    'close': r'^(cierra|cerrar) (el borrador de (la|tu) conversaci[oó]n|(tu|la) conversaci[oó]n|tu borrador)'
+             r'|^close (your )?(draft )?conversation|^close your draft',
+    # The same control by its place, for a wording `close` does not know: the header's one control that is not the
+    # one that minimizes. Used only when exactly one matches.
+    'closer': '.msg-overlay-conversation-bubble-header .msg-overlay-bubble-header__control'
+              ':not(.msg-overlay-conversation-bubble__expand-btn)',
+    # A wall instead of a box: a dialog that sells InMail or Premium. Inferred. (The bubble itself is a role=dialog:
+    # it and what it holds never count as one.)
     'dialog': '[role="dialog"], dialog[open], .artdeco-modal',
     'inmail': r'\binmail\b',
     'premium': r'\bpremium\b',
 }
-
-# --- The probe's second look (BROAD): used ONLY by `probe`, never by a send -----------------------------------------------
-# When ASSUMED does not find her message control, the probe looks for it by wording alone, and clicks it only when the
-# page leaves no doubt (Conversation.broad). ASSUMED too: the wordings LinkedIn shows today have not been observed.
-BROAD = {
-    # The whole accessible name, or the whole text, of the control that writes to her.
-    'broad_message': r'^(message|enviar mensaje|mensaje)$',
-    # Or how its accessible name starts when it names her («Message Ana», «Enviar mensaje a Ana»).
-    'broad_message_label': r'^(message |enviar mensaje a )',
-    # A degree mark, whole («· 1st», «1er», «2º», «· 3», «1st degree connection»): its first group is the digit.
-    'broad_degree': r'^\s*(?:·\s*)?(?:contacto de |conexión de )?([123])(?:st|nd|rd|er|do|\.?[º°])\+?'
-                    r'(?: degree connection| grado)?\s*$|^\s*·\s*([123])\+?\s*$',
-}
-REGEXES = ('message', 'connect', 'close', 'inmail', 'premium', *BROAD)  # the keys that are wordings, not CSS selectors
+OBSERVED = ('message', 'message_label', 'degree', 'box', 'compose', 'header', 'recipient', 'composer', 'send', 'fresh',
+            'close', 'closer')
+INFERRED = ('connect', 'list', 'event', 'body', 'theirs', 'mine', 'loading', 'dialog', 'inmail', 'premium')
+REGEXES = ('message', 'message_label', 'degree', 'connect', 'close', 'inmail', 'premium')  # wordings, not CSS selectors
 
 # --- Corrections without a new image: <datos>/mensajes-selectores.json ----------------------------------------------------
 # For the calibration only: each probe on the real account shows what a key should have been, and a corrected key takes
 # effect at the next operation, with no build and no restart of the service (which holds the LinkedIn session). Once the
-# selectors are proven they are moved into ASSUMED above and the file is deleted. The file is the operator's, in the
+# selectors are proven they are moved into MARKUP above and the file is deleted. The file is the operator's, in the
 # data volume: no caller of the service can send a selector. Read at each operation; a file that is not exactly a JSON
 # object of known keys and short strings refuses the operation (probe and send alike) before anything opens.
 OVERRIDES = 'mensajes-selectores.json'
@@ -136,10 +165,10 @@ class BadOverrides(Exception):
 
 
 def selectors(data):
-    """What the steps look for, and which keys the data folder's file corrected: (dict, sorted keys). No file: ASSUMED
-    and BROAD as written here. Raises BadOverrides for a file that cannot be read, is not a JSON object, names a key
+    """What the steps look for, and which keys the data folder's file corrected: (dict, sorted keys). No file: MARKUP
+    as written here. Raises BadOverrides for a file that cannot be read, is not a JSON object, names a key
     this code does not have, or gives one something else than a short one-line string (a wording must also compile)."""
-    base = {**ASSUMED, **BROAD}
+    base = dict(MARKUP)
     if data is None:
         return base, []
     path = Path(data) / OVERRIDES
@@ -184,211 +213,16 @@ VALID = """(a) => {
   return bad;
 }"""
 
-# Runs in the page. Counts, states and directions only: the texts compared (`text`) never come back. Texts are compared
-# line by line (spaces inside a line collapsed, blank lines dropped: the editor's own paragraphs add them).
-LOOK = """(a) => {
-  const shown = e => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
-  const norm = s => (s || '').replace(/\\s+/g, ' ').trim();
-  const lines = s => (s || '').replace(/\\r/g, '').split('\\n').map(l => l.replace(/[ \\t\\u00a0]+/g, ' ').trim())
-    .filter(l => l).join('\\n');
-  const name = e => norm(e.getAttribute('aria-label')) || norm(e.innerText);
-  const all = (root, sel) => root ? [...root.querySelectorAll(sel)] : [];
-  const member = p => {
-    const m = /^\\/in\\/([^\\/]+)/.exec(p || '');
-    if (!m) return '';
-    try { return decodeURIComponent(m[1]).toLowerCase(); } catch (e) { return m[1].toLowerCase(); }
-  };
-  const top = all(document, a.top).find(s => s.querySelector('h1')) || null;
-  const who = top ? norm(top.querySelector('h1').innerText).toLowerCase() : '';
-  const landed = member(location.pathname);
-  const badges = all(top, a.degree).filter(shown);
-  const controls = all(top, 'button, a').filter(shown);
-  const message = controls.filter(e => new RegExp(a.message, 'i').test(name(e)));
-  const connect = controls.filter(e => new RegExp(a.connect, 'i').test(name(e)));
-  const boxes = all(document, a.box).filter(shown);
-  const composers = all(document, a.composer).filter(shown);
-  const dialogs = all(document, a.dialog).filter(shown);
-  const selling = norm(dialogs.map(d => d.innerText).join(' ')).slice(0, 4000);
-  const box = boxes.length === 1 ? boxes[0] : null;
-  const headers = all(box, a.header).filter(shown);
-  const header = headers.length === 1 ? headers[0] : null;
-  const links = all(header, 'a[href]').map(l => {
-    try { return member(new URL(l.getAttribute('href'), location.href).pathname); } catch (e) { return ''; }
-  }).filter(x => x);
-  const names = all(header, 'h1, h2, h3, h4, a, span').map(e => norm(e.innerText).toLowerCase()).filter(x => x);
-  let owner = 'unknown';
-  if (header && links.length) owner = landed && links.every(x => x === landed) ? 'link' : 'other';
-  else if (header && names.length) owner = who && names.includes(who) ? 'name' : 'other';
-  const inside = all(box, a.composer).filter(shown);
-  const composer = inside.length === 1 ? inside[0] : null;
-  const sends = all(box, a.send).filter(shown);
-  const events = all(box, a.event);
-  const kinds = events.map(e => {
-    const theirs = e.matches(a.theirs), mine = e.matches(a.mine);
-    return theirs && !mine ? 'member' : mine && !theirs ? 'me' : 'unknown';
-  });
-  const mine = events.filter((e, i) => kinds[i] === 'me');
-  const text = a.text == null ? null : lines(a.text);
-  const said = e => lines((e.querySelector(a.body) || e).innerText);
-  const rows = events.map((e, i) => {
-    const t = e.querySelector('time');
-    return {from: kinds[i], at: t ? (t.getAttribute('datetime') || norm(t.innerText)).slice(0, 40) : ''};
-  });
-  const hints = all(box, 'li, time, [role="listitem"]').filter(
-    e => !e.closest(a.event) && !e.closest('form') && !e.closest(a.fresh) && !e.closest(a.header));
-  const active = document.activeElement;
-  return {
-    where: location.pathname.split('/').slice(0, 2).join('/'),
-    top: top ? 1 : 0,
-    badges: badges.length,
-    degree: badges.length === 1 ? norm(badges[0].innerText).slice(0, 12) : '',
-    buttons: message.length,
-    connect: connect.length,
-    boxes: boxes.length,
-    headers: headers.length,
-    owner: owner,
-    composers: composers.length,
-    in_box: inside.length,
-    dialogs: dialogs.length,
-    wall: new RegExp(a.inmail, 'i').test(selling) ? 'inmail' : new RegExp(a.premium, 'i').test(selling) ? 'premium' : '',
-    lists: all(box, a.list).length,
-    loading: all(box, a.loading).filter(shown).length,
-    fresh: all(box, a.fresh).filter(shown).length,
-    sends: sends.length,
-    enabled: sends.length === 1 ? !(sends[0].disabled || sends[0].getAttribute('aria-disabled') === 'true') : null,
-    focused: composer ? !!active && (active === composer || composer.contains(active)) : null,
-    empty: composer ? lines(composer.innerText) === '' : null,
-    typed: composer && text !== null ? lines(composer.innerText) === text : null,
-    messages: rows.length,
-    from_me: mine.length,
-    from_member: kinds.filter(k => k === 'member').length,
-    unknown: kinds.filter(k => k === 'unknown').length,
-    last: rows.length ? rows[rows.length - 1].from : null,
-    last_mine: mine.length && text !== null ? said(mine[mine.length - 1]) === text : null,
-    events: rows.slice(-20),
-    hints: hints.length,
-  };
-}"""
-
-# Runs in the page: the thread said it finished loading (nothing spinning, and either messages or the empty thread's own
-# sign), and the proof after a send. Both are LOOK's answer, judged where it is read.
-LOADED = f'(a) => {{ const s = ({LOOK})(a); return s.boxes === 1 && s.in_box === 1 && !s.loading && (s.messages > 0 || s.fresh > 0); }}'
-SENT = (f'(a) => {{ const s = ({LOOK})(a); return (s.owner === "link" || s.owner === "name") && s.unknown === 0 && '
-        's.last_mine === true && s.from_me === a.count + 1 && s.empty === true; }')
-
-# Runs in the page: the ONE visible control of a kind, or null (none, or more than one). `which`: message (the top
-# card's control), composer, send, or close (the first open bubble's own).
-PICK = """([a, which, n]) => {
-  const shown = e => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
-  const norm = s => (s || '').replace(/\\s+/g, ' ').trim();
-  const name = e => norm(e.getAttribute('aria-label')) || norm(e.innerText);
-  const all = (root, sel) => root ? [...root.querySelectorAll(sel)] : [];
-  const boxes = all(document, a.box).filter(shown);
-  let found = [];
-  if (which === 'message') {
-    const top = all(document, a.top).find(s => s.querySelector('h1')) || null;
-    found = all(top, 'button, a').filter(shown).filter(e => new RegExp(a.message, 'i').test(name(e)));
-  } else if (which === 'close') {
-    found = all(boxes[n || 0] || null, 'button').filter(shown).filter(e => new RegExp(a.close, 'i').test(name(e)));
-  } else if (boxes.length === 1) {
-    found = all(boxes[0], which === 'composer' ? a.composer : a.send).filter(shown);
-  }
-  return found.length === 1 ? found[0] : null;
-}"""
-
-# Runs in the page after the click on the top card's control: something answered it.
-OPENED = """(a) => {
-  const shown = e => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
-  return [a.box, a.dialog].some(sel => [...document.querySelectorAll(sel)].some(shown)) || !location.pathname.startsWith('/in/');
-}"""
-
-# Runs in the page, for the probe only: what the markup looks like, so the ASSUMED selectors can be corrected. Per
-# element: depth, tag, role, test ids, classes, type, state; `link: in` on a link to a profile (never its address).
-# Capped: 150 elements per area, 3 areas of each kind, 80 characters per label, 40 per text.
-# - Accessible names (aria-label): in the profile's top card, of every element (they may carry her name). In the
-#   conversation, around a text box and in a dialog, ONLY of buttons, inputs and text boxes: a message, or its sender's
-#   line, could sit in any other label.
-# - Text: only of buttons and button-like links outside list items, of times, and of a short «1er»-like mark. Never of
-#   a paragraph, a heading or a list item (a message is one).
-DIGEST = """(a) => {
-  const shown = e => !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
-  const norm = s => (s || '').replace(/\\s+/g, ' ').trim();
-  const cut = (s, n) => norm(s).slice(0, n);
-  const TAGS = ['BUTTON', 'A', 'FORM', 'TEXTAREA', 'INPUT', 'TIME', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'SECTION',
-                'HEADER', 'FOOTER', 'ASIDE', 'DIALOG'];
-  const IDS = ['data-testid', 'data-test-id', 'data-view-name', 'data-control-name', 'componentkey'];
-  const degree = /^\\s*·?\\s*[123]\\s*(er|st|nd|rd|º|\\.º|°)?\\+?\\s*$/;
-  const node = (e, root, talk) => {
-    let depth = 0;
-    for (let p = e; p && p !== root; p = p.parentElement) depth++;
-    const out = {d: depth, tag: e.tagName.toLowerCase()};
-    const item = !!e.closest('li, [role="listitem"]');
-    const field = ['BUTTON', 'INPUT', 'TEXTAREA'].includes(e.tagName) || e.getAttribute('role') === 'textbox';
-    const put = (k, v) => { if (v) out[k] = v; };
-    put('role', cut(e.getAttribute('role'), 40));
-    if (field || (!talk && !item)) put('label', cut(e.getAttribute('aria-label'), 80));
-    for (const k of IDS) put(k, cut(e.getAttribute(k), 80));
-    put('class', cut(typeof e.className === 'string' ? e.className : '', 160));
-    put('type', cut(e.getAttribute('type'), 20));
-    if (e.tagName === 'A' && /^\\/in\\//.test((() => { try { return new URL(e.getAttribute('href') || '', location.href).pathname; } catch (x) { return ''; } })())) out.link = 'in';
-    if (e.getAttribute('contenteditable')) out.editable = e.getAttribute('contenteditable');
-    if (e.disabled || e.getAttribute('aria-disabled') === 'true') out.disabled = true;
-    if (!shown(e)) out.hidden = true;
-    const buttonish = e.tagName === 'BUTTON' || e.getAttribute('role') === 'button';
-    if (e.tagName === 'TIME') { put('text', cut(e.innerText, 40)); put('datetime', cut(e.getAttribute('datetime'), 40)); }
-    else if (buttonish && !item) put('text', cut(e.innerText, 40));
-    else if (!talk && !e.children.length && degree.test(e.innerText || '')) { out.degree_like = true; put('text', cut(e.innerText, 12)); }
-    return out;
-  };
-  const digest = (root, talk) => {
-    const out = [];
-    for (const e of [root, ...root.querySelectorAll('*')]) {
-      const marked = e.hasAttribute('role') || e.hasAttribute('aria-label') || e.hasAttribute('contenteditable') ||
-        IDS.some(k => e.hasAttribute(k)) || (!talk && !e.children.length && degree.test(e.innerText || ''));
-      if (e === root || TAGS.includes(e.tagName) || marked) out.push(node(e, root, talk));
-      if (out.length >= 150) break;
-    }
-    return out;
-  };
-  // Through open shadow roots too: the page may keep the conversation in one, where document.querySelectorAll is blind.
-  const all = sel => {
-    const found = [], roots = [document];
-    for (let i = 0; i < roots.length && i < 50; i++) {
-      try { found.push(...roots[i].querySelectorAll(sel)); } catch (x) {}
-      try { for (const e of roots[i].querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot); } catch (x) {}
-    }
-    return found;
-  };
-  // The top card as ASSUMED finds it; when it does not, whatever is around the page's first heading.
-  const h1 = document.querySelector('main h1') || document.querySelector('h1');
-  const top = all(a.top).find(s => s.querySelector('h1')) ||
-    (h1 ? h1.closest('section') || (h1.parentElement && h1.parentElement.parentElement) || h1.parentElement : null);
-  // Wherever a text box is, whatever the ASSUMED selectors say: its nearest ancestor that also holds a button.
-  const around = [];
-  for (const e of all('[contenteditable="true"], [role="textbox"], textarea').filter(shown)) {
-    let p = e.parentElement;
-    for (let i = 0; i < 10 && p && !(p.querySelector('button') && p.querySelectorAll('*').length > 12); i++) p = p.parentElement;
-    for (let i = 0; i < 4 && p && p.parentElement && p.parentElement.querySelectorAll('*').length <= 400; i++) p = p.parentElement;
-    if (p && !around.includes(p) && !around.some(r => r.contains(p))) around.push(p);
-  }
-  return {
-    top: top ? digest(top, false) : [],
-    boxes: all(a.box).filter(shown).slice(0, 3).map(r => digest(r, true)),
-    headers: all(a.box).filter(shown).slice(0, 3).flatMap(b => [...b.querySelectorAll(a.header)]).slice(0, 3).map(r => digest(r, true)),
-    editables: around.slice(0, 3).map(r => digest(r, true)),
-    dialogs: all(a.dialog).filter(shown).slice(0, 2).map(r => digest(r, true)),
-  };
-}"""
-
-# --- The outline: what the page is made of, WITHOUT any ASSUMED selector ------------------------------------------------
-# The first probe on the real account (2026-12-28) found no top card with ASSUMED['top'], and since every other reading
-# hangs from it, the answer said nothing about the real markup. The outline below hangs from nothing: it walks the whole
-# page (open shadow roots and same-origin frames included) and describes what a person would look for. The only keys it
-# takes from the selectors are wordings (BROAD and `close`), and a wording that is not a regular expression only shows
-# in `errors`.
+# --- LIB: the walk of the page, and her top card, WITHOUT any CSS selector of MARKUP ---------------------------------
+# The first probe on the real account (2026-12-28) found no top card with a selector, and since every other reading
+# hung from it, the answer said nothing about the real markup. LIB hangs from nothing: it walks the whole page (open
+# shadow roots and same-origin frames included) and finds what a person would look for. The only keys it takes from
+# the selectors are wordings (`message`, `message_label`, `degree`, `connect`, `close`), and a wording that is not a
+# regular expression only shows in `errors`.
 #
-# LIB is the part the four scripts share (OUTLINE, BROAD_LOOK, BROAD_PICK, BROAD_OPENED), so the control the probe
-# describes, the one it decides on and the one it clicks are found by the same code.
+# Every in-page script starts with LIB, so the control that is described, the one that is decided on and the one that
+# is clicked are found by the same code, by the probe and by a send alike. Its `card` rule is the one that ran on the
+# real account on 2026-12-28 (then the probe's «second look») and clicked her control, and no other.
 #
 # What may come back, and what never does:
 # - Never a message. Inside anything that may hold a conversation (`talk`: an ancestor whose class, id or data
@@ -405,7 +239,7 @@ LIB = r"""
   const norm = s => (s || '').replace(/\s+/g, ' ').trim();
   const cut = (s, n) => norm(s).slice(0, n);
   const rx = k => { try { return new RegExp(a[k], 'i'); } catch (x) { errors.push('regex:' + k); return /(?!)/; } };
-  const MESSAGE = rx('broad_message'), LABEL = rx('broad_message_label'), DEGREE = rx('broad_degree'), CLOSE = rx('close');
+  const MESSAGE = rx('message'), LABEL = rx('message_label'), DEGREE = rx('degree'), CONNECT = rx('connect'), CLOSE = rx('close');
   const TALK = /(^|[^a-z])msg|messag|mensaj|conversa[ct]i|inbox/i;
   const IDS = ['data-testid', 'data-test-id', 'data-view-name', 'data-control-name', 'componentkey'];
   const PAGE_TALK = /^\/messaging/.test(location.pathname);
@@ -592,67 +426,79 @@ LIB = r"""
   const holds = (e, name) => { for (const n of e.childNodes) if (n.nodeType === 3 && norm(n.nodeValue).toLowerCase() === name) return true; return false; };
   const written = name => every.filter(e => (holds(e, name) || ((e.tagName === 'H1' || e.tagName === 'H2') && norm(e.innerText).toLowerCase() === name)) &&
     shown(e) && !inside(e).includes('frame') && rect(e)[1] < 900);
-  // The probe's second look: the ONE control that writes to the person of this profile, by wording alone, and only
-  // when the page leaves no doubt. Every count is in the report, so a «no» explains itself.
+  // Her top card: the ONE control that writes to the person of this profile, by wording alone, and only when the
+  // page leaves no doubt. Every count is in the report, so a «no» explains itself.
   // - the page is a profile (/in/<id>/) and says whose (`whose`), and that name is written on the page (`names`);
   // - candidates: visible buttons and links in the first 900 px that a person could click now, outside frames, whose
   //   name is the message wording; one whose name starts like «Message …» and names somebody else is left out;
-  // - scope: the nearest thing above her name (12 levels at most) that holds a candidate. It must hold exactly one,
-  //   no link to anybody else's profile, and from one to four degree marks that all say 1.
-  const broad = () => {
+  // - the card (`scope`): the nearest thing above her name (12 levels at most) that holds a candidate, or a control
+  //   worded as connecting (so a profile that only offers to connect is still read). «click» only when it holds
+  //   exactly one candidate, no link to anybody else's profile, and from one to four degree marks that all say 1.
+  // `pick`: the card's one candidate, whatever her degree reads (who clicks it decides on the report).
+  const card = () => {
     const report = {decision: '', profile: false, name_from: '', names: 0, candidates: 0, other_person: 0, in_scope: 0,
-                    levels: 0, others: 0, marks: 0, near: [], found: [], open: opened()};
+                    connect: 0, levels: 0, others: 0, marks: 0, badges: 0, near: [], found: [], open: opened()};
+    const out = {report, pick: null, scope: null, who: ''};
     const landed = (/^\/in\/([^\/]+)\/?$/.exec(location.pathname) || [])[1] || '';
     report.profile = !!landed;
     let who = {from: '', name: ''}, names = [];
     for (const w of whose()) { const n = written(w.name); if (n.length) { who = w; names = n; break; } }
+    out.who = who.name;
     report.name_from = who.from;
     report.names = names.length;
     const all = marks();
     report.marks = all.length;
-    let cands = innermost(every.filter(e => isControl(e) && shown(e) && named(e) && !inside(e).includes('frame') && rect(e)[1] < 900 && hit(e)));
+    const reach = e => isControl(e) && shown(e) && !inside(e).includes('frame') && rect(e)[1] < 900 && hit(e);
+    let cands = innermost(every.filter(e => isControl(e) && named(e) && reach(e)));
     const other = cands.filter(e => { const l = norm(e.getAttribute('aria-label')).toLowerCase(); return LABEL.test(l) && who.name && !l.includes(who.name); });
     report.other_person = other.length;
     cands = cands.filter(e => !other.includes(e));
     report.candidates = cands.length;
-    const done = why => { report.decision = why; return {report, pick: null}; };
+    const joins = innermost(every.filter(e => isControl(e) && CONNECT.test(norm(e.getAttribute('aria-label')) || norm(e.innerText)) && reach(e)));
+    const anchors = [...cands, ...joins];
+    const done = why => { report.decision = why; return out; };
     if (!landed || PAGE_TALK) return done('not_profile');
     if (!who.name) return done('no_name');
-    if (!cands.length) return done('none');
+    if (!anchors.length) return done('none');
     let scope = null, levels = 0, apart = false;
     for (const n of names) {
       let p = n;
       for (let i = 1; i <= 12 && (p = up(p)); i++) {
-        if (cands.some(c => p.contains(c))) {
+        if (anchors.some(c => p.contains(c))) {
           if (!scope || scope.contains(p)) { scope = p; levels = i; }
-          else if (!p.contains(scope)) apart = true;  // her name is written in two places that each hold a candidate
+          else if (!p.contains(scope)) apart = true;  // her name is written in two places that each hold a control
           break;
         }
       }
     }
     if (!scope) return done('none_near_name');
     if (apart) return done('ambiguous_name');
+    out.scope = scope;
     report.levels = levels;
     const mine = cands.filter(c => scope.contains(c));
     report.in_scope = mine.length;
+    report.connect = joins.filter(c => scope.contains(c)).length;
     report.found = mine.slice(0, 3).map(e => control(e, true));
     let own_id = landed;
     try { own_id = decodeURIComponent(landed); } catch (x) {}
     own_id = own_id.toLowerCase();
     report.others = [...scope.querySelectorAll('a[href]')].filter(l => { const m = member(address(l)); return m && m !== own_id; }).length;
     const near = all.filter(m => scope.contains(m.e));
+    report.badges = near.length;
     report.near = near.slice(0, 6).map(m => ({tag: m.e.tagName.toLowerCase(), text: m.text, digit: m.digit, chain: chain(m.e)}));
+    if (mine.length === 1) out.pick = mine[0];
+    if (!mine.length) return done('none_in_card');
     if (mine.length !== 1) return done('ambiguous');
     if (report.others) return done('other_profiles_in_scope');
     if (!near.length) return done('no_degree');
     if (near.length > 4) return done('degree_unclear');
     if (near.some(m => m.digit !== '1')) return done('not_first');
     report.decision = 'click';
-    return {report, pick: mine[0]};
+    return out;
   };
 """
 
-# Runs in the page, for the probe only. Capped at about 250 elements (20 headings, 150 controls, 10 degree marks, 30
+# Runs in the page, for the probe only: what the page is made of. Capped at about 250 elements (20 headings, 150 controls, 10 degree marks, 30
 # text boxes and forms, 40 kinds of messaging-looking elements) and 80 characters per string (a chain of ancestors: 400).
 OUTLINE = '(a) => {' + LIB + r"""
   const out = {};
@@ -746,30 +592,291 @@ OUTLINE = '(a) => {' + LIB + r"""
   return out;
 }"""
 
-# Runs in the page, for the probe only: the second look's report (LIB's `broad`), the control it decided on, and
-# whether something answered the click. `which`: message, or close (the ONE visible control that closes a conversation).
-BROAD_LOOK = '(a) => {' + LIB + r"""
-  const report = broad().report;
+# --- The conversation, read through LIB's walk of the page (open shadow roots included) -----------------------------------
+# SEE is the part LOOK, PICK, OPENED, LOADED, SENT, READY, WHOSE and DIGEST share after LIB, so the bubble that is read,
+# the one whose controls are picked and the one described are found by the same code. Counts, states and directions
+# only: the texts compared (`text`) never come back. Texts are compared line by line (spaces inside a line collapsed,
+# blank lines dropped: the editor's own paragraphs add them).
+#
+# `a.ids` (WHOSE): the profile ids the clicked «Enviar mensaje» control itself carried for her, lower case. With the
+# address the page landed on, they are what a link to «her» profile may point to.
+SEE = r"""
+  const lines = s => (s || '').replace(/\r/g, '').split('\n').map(l => l.replace(/[ \t\u00a0]+/g, ' ').trim())
+    .filter(l => l).join('\n');
+  const q = sel => every.filter(e => !inside(e).includes('frame') && e.matches(sel));
+  const within = (root, sel) => root ? [...root.querySelectorAll(sel)] : [];
+  const label = e => norm(e.getAttribute('aria-label')) || norm(e.innerText);
+  const seen = card(), who = seen.who;
+  const ACO = /^aco[a-z0-9_\-]{10,100}$/;
+  const here = (() => { try { return member(new URL(location.href)); } catch (x) { return ''; } })();
+  const known = [here, ...(Array.isArray(a.ids) ? a.ids : [])].filter(x => x);
+  const acoKnown = known.some(x => ACO.test(x));
+  const hers = id => known.includes(id);
+  const boxes = q(a.box).filter(shown);
+  // The bubble is itself a role=dialog: it, and anything inside it, is never a wall.
+  const dialogs = q(a.dialog).filter(shown).filter(d => !boxes.some(b => b === d || b.contains(d)));
+  // Whom a bubble names. link: every profile link of its header and of her card is hers. name: her name, as the
+  // profile's own title writes it, is the draft's ONE recipient pill or is written in the thread's header. other: it
+  // names somebody else, or a link in it is known to be somebody else's. unknown: it names nobody that can be read.
+  // A link to a profile id (ACo…) when none of hers is known says nothing either way: her name must then do.
+  const owner = box => {
+    const headers = within(box, a.header).filter(shown);
+    const header = headers.length === 1 ? headers[0] : null;
+    const compose = box.matches(a.compose);
+    const pills = within(box, a.recipient).filter(shown);
+    const cards = within(box, a.fresh).filter(shown);
+    const links = [header, ...cards].flatMap(r => within(r, 'a[href]')).map(l => member(address(l))).filter(x => x);
+    const names = within(header, 'h1, h2, h3, h4, a, span').map(e => norm(e.innerText).toLowerCase()).filter(x => x);
+    const named = !!who && (compose ? pills.length === 1 && norm(pills[0].innerText).toLowerCase() === who : names.includes(who));
+    const against = links.some(id => !hers(id) && (!ACO.test(id) || acoKnown));
+    let is = 'unknown';
+    if (!header) is = 'unknown';
+    else if (compose && pills.length !== 1) is = pills.length ? 'other' : 'unknown';
+    else if (against) is = 'other';
+    else if (compose && !named) is = 'other';
+    else if (links.length && links.every(hers)) is = 'link';
+    else if (named) is = 'name';
+    else if (links.length || names.length) is = 'other';
+    return {is, headers: headers.length, compose, pills: pills.length, links: links.length};
+  };
+  const HERS = ['link', 'name'];
+  const look = () => {
+    const r = seen.report;
+    const digits = [...new Set(r.near.map(m => m.digit))];
+    const owners = boxes.map(owner);
+    const box = boxes.length === 1 ? boxes[0] : null;
+    const own_ = box ? owners[0] : {is: 'unknown', headers: 0, compose: false, pills: 0, links: 0};
+    const composers = q(a.composer).filter(shown);
+    const selling = norm(dialogs.map(d => d.innerText).join(' ')).slice(0, 4000);
+    const fields = within(box, a.composer).filter(shown);
+    const composer = fields.length === 1 ? fields[0] : null;
+    const sends = within(box, a.send).filter(shown);
+    const events = within(box, a.event);
+    const kinds = events.map(e => {
+      const theirs = e.matches(a.theirs), mine = e.matches(a.mine);
+      return theirs && !mine ? 'member' : mine && !theirs ? 'me' : 'unknown';
+    });
+    const mine = events.filter((e, i) => kinds[i] === 'me');
+    const text = a.text == null ? null : lines(a.text);
+    const said = e => lines((e.querySelector(a.body) || e).innerText);
+    const rows = events.map((e, i) => {
+      const t = e.querySelector('time');
+      return {from: kinds[i], at: t ? (t.getAttribute('datetime') || norm(t.innerText)).slice(0, 40) : ''};
+    });
+    // Whatever looks like thread content and is not a recognized message: a list item or a time outside the form,
+    // her card and the header. An empty thread has none (observed).
+    const hints = within(box, 'li, time, [role="listitem"]').filter(
+      e => !e.closest(a.event) && !e.querySelector(a.event) && !e.closest('form') && !e.closest(a.fresh) && !e.closest(a.header));
+    // The focus, through the shadow root: document.activeElement stops at its host.
+    let active = document.activeElement;
+    for (let i = 0; i < 10 && active && active.shadowRoot && active.shadowRoot.activeElement; i++) active = active.shadowRoot.activeElement;
+    return {
+      where: location.pathname.split('/').slice(0, 2).join('/'),
+      card: r.decision,
+      top: seen.scope ? 1 : 0,
+      badges: r.badges,
+      degree: r.badges >= 1 && r.badges <= 4 && digits.length === 1 ? digits[0] : '',
+      buttons: r.in_scope,
+      connect: r.connect,
+      others: r.others,
+      boxes: boxes.length,
+      hers: owners.filter(o => HERS.includes(o.is)).length,
+      headers: own_.headers,
+      owner: own_.is,
+      compose: own_.compose,
+      pills: own_.pills,
+      links: own_.links,
+      composers: composers.length,
+      in_box: fields.length,
+      dialogs: dialogs.length,
+      wall: new RegExp(a.inmail, 'i').test(selling) ? 'inmail' : new RegExp(a.premium, 'i').test(selling) ? 'premium' : '',
+      lists: within(box, a.list).length,
+      loading: within(box, a.loading).filter(shown).length,
+      fresh: within(box, a.fresh).filter(shown).length,
+      sends: sends.length,
+      enabled: sends.length === 1 ? !(sends[0].disabled || sends[0].getAttribute('aria-disabled') === 'true') : null,
+      focused: composer ? !!active && (active === composer || composer.contains(active)) : null,
+      empty: composer ? lines(composer.innerText) === '' : null,
+      typed: composer && text !== null ? lines(composer.innerText) === text : null,
+      messages: rows.length,
+      from_me: mine.length,
+      from_member: kinds.filter(k => k === 'member').length,
+      unknown: kinds.filter(k => k === 'unknown').length,
+      last: rows.length ? rows[rows.length - 1].from : null,
+      last_mine: mine.length && text !== null ? said(mine[mine.length - 1]) === text : null,
+      last_same: events.length && text !== null ? said(events[events.length - 1]) === text : null,
+      events: rows.slice(-20),
+      hints: hints.length,
+      errors: errors.length,
+    };
+  };
+  // The ONE visible control of a kind, or null (none, or more than one). message: the top card's, and only when
+  // `card` said «click» (message_forced: whatever her degree reads, for the probe's --aunque-no-sea-contacto; even
+  // then never with two controls or with other people's profiles beside it). composer, send: of the one open bubble.
+  // close: of the n-th open bubble; close_other: of the first open bubble that does not name her.
+  const pickOf = (which, n) => {
+    let found = [];
+    if (which === 'message' || which === 'message_forced') {
+      const r = seen.report;
+      const sure = r.in_scope === 1 && !r.others && (which === 'message_forced' || r.decision === 'click');
+      return sure ? seen.pick : null;
+    }
+    if (which === 'close' || which === 'close_other') {
+      const pool = which === 'close' ? boxes : boxes.filter(b => !HERS.includes(owner(b).is));
+      const box = pool[n || 0] || null;
+      found = within(box, 'button').filter(shown).filter(e => CLOSE.test(label(e)));
+      if (!found.length) found = within(box, a.closer).filter(shown);
+    } else if (boxes.length === 1) {
+      found = within(boxes[0], which === 'composer' ? a.composer : a.send).filter(shown);
+    }
+    return found.length === 1 ? found[0] : null;
+  };
+"""
+
+LOOK = '(a) => {' + LIB + SEE + ' return look(); }'
+
+# Runs in the page before anything is read: her top card is there, with a degree mark.
+READY = '(a) => {' + LIB + SEE + ' const s = look(); return s.top === 1 && s.badges > 0; }'
+
+# Runs in the page right before the click: the profile ids the one control about to be clicked carries for her (its
+# address's `recipient` and `profileUrn`), lower case. They stay in this process's memory for the operation (never
+# stored, logged or answered) and go back to the page as `a.ids`.
+WHOSE = '(a) => {' + LIB + SEE + r"""
+  const out = new Set();
+  const u = seen.pick && seen.pick.hasAttribute('href') ? address(seen.pick) : null;
+  if (u) for (const k of ['recipient', 'profileUrn']) for (const v of u.searchParams.getAll(k))
+    for (const m of (v.match(/ACo[A-Za-z0-9_\-]{10,100}/g) || [])) out.add(m.toLowerCase());
+  return [...out].slice(0, 4);
+}"""
+
+PICK = '([a, which, n]) => {' + LIB + SEE + ' return pickOf(which, n); }'
+
+# Runs in the page after the click on the top card's control: something answered it.
+OPENED = '(a) => {' + LIB + SEE + r""" return boxes.length > 0 || dialogs.length > 0 || !/^\/in\//.test(location.pathname); }"""
+
+# Runs in the page: the thread said it finished loading (nothing spinning, and either messages or the empty thread's own
+# sign), and the proof after a send (`a.count`: the account's messages before; `a.blank`: the thread was proven empty
+# before the click, so ONE message that reads as the text and is not hers is the proof too).
+LOADED = '(a) => {' + LIB + SEE + ' const s = look(); return s.boxes === 1 && s.in_box === 1 && !s.loading && (s.messages > 0 || s.fresh > 0); }'
+SENT = '(a) => {' + LIB + SEE + r"""
+  const s = look();
+  if (!HERS.includes(s.owner) || s.empty !== true) return false;
+  if (s.unknown === 0 && s.last_mine === true && s.from_me === a.count + 1) return true;
+  return a.blank === true && a.count === 0 && s.messages === 1 && s.from_member === 0 && s.last_same === true;
+}"""
+
+# Runs in the page, for the probe only: what the markup looks like, so MARKUP can be corrected. Per element: depth,
+# tag, role, test ids, classes, type, state; `link: in` on a link to a profile (never its address).
+# Capped: 150 elements per area, 3 areas of each kind, 80 characters per label, 40 per text.
+# - Accessible names (aria-label): in the profile's top card, of every element (they may carry her name). In the
+#   conversation, around a text box and in a dialog, ONLY of buttons, inputs and text boxes: a message, or its sender's
+#   line, could sit in any other label.
+# - Text: only of buttons and button-like links outside list items, of times, and of a short «1er»-like mark. Never of
+#   a paragraph, a heading or a list item (a message is one).
+# - `events` and `lists`: what MARKUP has never been checked against. `lists`: every list in the bubble (tag, role,
+#   classes, how many children). `events`: the first 2 and last 4 of the thread's items (what `event` matches, or else
+#   the bubble's list items), each with its parent's classes, whether it matches `theirs`, `mine` and holds a `body`,
+#   and up to 30 elements inside it as tag, role, test ids and classes ALONE: no name, no text, of anything.
+DIGEST = '(a) => {' + LIB + SEE + r"""
+  const TAGS = ['BUTTON', 'A', 'FORM', 'TEXTAREA', 'INPUT', 'TIME', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'SECTION',
+                'HEADER', 'FOOTER', 'ASIDE', 'DIALOG'];
+  const MARK = /^\s*·?\s*[123]\s*(er|st|nd|rd|º|\.º|°)?\+?\s*$/;
+  const klass = (e, n) => cut(typeof e.className === 'string' ? e.className : '', n);
+  const node = (e, root, talk) => {
+    let depth = 0;
+    for (let p = e; p && p !== root; p = p.parentElement) depth++;
+    const out = {d: depth, tag: e.tagName.toLowerCase()};
+    const item = !!e.closest('li, [role="listitem"]');
+    const field = ['BUTTON', 'INPUT', 'TEXTAREA'].includes(e.tagName) || e.getAttribute('role') === 'textbox';
+    const put = (k, v) => { if (v) out[k] = v; };
+    put('role', cut(e.getAttribute('role'), 40));
+    if (field || (!talk && !item)) put('label', cut(e.getAttribute('aria-label'), 80));
+    for (const k of IDS) put(k, cut(e.getAttribute(k), 80));
+    put('class', klass(e, 160));
+    put('type', cut(e.getAttribute('type'), 20));
+    if (e.tagName === 'A' && member(address(e))) out.link = 'in';
+    if (e.getAttribute('contenteditable')) out.editable = e.getAttribute('contenteditable');
+    if (e.disabled || e.getAttribute('aria-disabled') === 'true') out.disabled = true;
+    if (!shown(e)) out.hidden = true;
+    const buttonish = e.tagName === 'BUTTON' || e.getAttribute('role') === 'button';
+    if (e.tagName === 'TIME') { put('text', cut(e.innerText, 40)); put('datetime', cut(e.getAttribute('datetime'), 40)); }
+    else if (buttonish && !item) put('text', cut(e.innerText, 40));
+    else if (!talk && !e.children.length && MARK.test(e.innerText || '')) { out.degree_like = true; put('text', cut(e.innerText, 12)); }
+    return out;
+  };
+  const digest = (root, talk) => {
+    const out = [];
+    for (const e of [root, ...root.querySelectorAll('*')]) {
+      const marked = e.hasAttribute('role') || e.hasAttribute('aria-label') || e.hasAttribute('contenteditable') ||
+        IDS.some(k => e.hasAttribute(k)) || (!talk && !e.children.length && MARK.test(e.innerText || ''));
+      if (e === root || TAGS.includes(e.tagName) || marked) out.push(node(e, root, talk));
+      if (out.length >= 150) break;
+    }
+    return out;
+  };
+  // Wherever a text box is, whatever MARKUP says: its nearest ancestor that also holds a button.
+  const around = [];
+  for (const e of q('[contenteditable="true"], [role="textbox"], textarea').filter(shown)) {
+    let p = e.parentElement;
+    for (let i = 0; i < 10 && p && !(p.querySelector('button') && p.querySelectorAll('*').length > 12); i++) p = p.parentElement;
+    for (let i = 0; i < 4 && p && p.parentElement && p.parentElement.querySelectorAll('*').length <= 400; i++) p = p.parentElement;
+    if (p && !around.includes(p) && !around.some(r => r.contains(p))) around.push(p);
+  }
+  // A thread's item, with nothing a person wrote: structure alone.
+  const bare = (e, root) => {
+    let depth = 0;
+    for (let p = e; p && p !== root; p = p.parentElement) depth++;
+    const out = {d: depth, tag: e.tagName.toLowerCase()};
+    const put = (k, v) => { if (v) out[k] = v; };
+    put('role', cut(e.getAttribute('role'), 40));
+    for (const k of IDS) put(k, cut(e.getAttribute(k), 80));
+    put('class', klass(e, 160));
+    if (e.tagName === 'TIME' && e.hasAttribute('datetime')) out.dated = true;
+    if (e.tagName === 'A' && member(address(e))) out.link = 'in';
+    return out;
+  };
+  const item = e => {
+    const o = {tag: e.tagName.toLowerCase(), class: klass(e, 200), parent: e.parentElement ? e.parentElement.tagName.toLowerCase() + ' ' + klass(e.parentElement, 160) : '',
+               chain: chain(e), theirs: false, mine: false, body: false};
+    try { o.theirs = e.matches(a.theirs); o.mine = e.matches(a.mine); o.body = !!e.querySelector(a.body); } catch (x) {}
+    o.inside = [...e.querySelectorAll('*')].slice(0, 30).map(c => bare(c, e));
+    return o;
+  };
+  const events = boxes.slice(0, 2).map(b => {
+    let found = within(b, a.event), by = 'event';
+    if (!found.length) { by = 'li'; found = within(b, 'li, [role="listitem"]').filter(e => !e.closest('form') && !e.closest(a.header)); }
+    const some = found.length > 6 ? [...found.slice(0, 2), ...found.slice(-4)] : found;
+    return {by, total: found.length, items: some.map(item)};
+  });
+  const lists = boxes.slice(0, 2).map(b => within(b, 'ul, ol, [role="list"]').slice(0, 10).map(l => (
+    {tag: l.tagName.toLowerCase(), role: cut(l.getAttribute('role'), 40), class: klass(l, 160), children: l.children.length,
+     in_form: !!l.closest('form'), list: (() => { try { return l.matches(a.list); } catch (x) { return false; } })()})));
+  return {
+    top: seen.scope ? digest(seen.scope, false) : [],
+    boxes: boxes.slice(0, 3).map(r => digest(r, true)),
+    headers: boxes.slice(0, 3).flatMap(b => within(b, a.header)).slice(0, 3).map(r => digest(r, true)),
+    editables: around.slice(0, 3).map(r => digest(r, true)),
+    dialogs: dialogs.slice(0, 2).map(r => digest(r, true)),
+    events: events,
+    lists: lists,
+  };
+}"""
+NO_DIGEST = {'top': [], 'boxes': [], 'headers': [], 'editables': [], 'dialogs': [], 'events': [], 'lists': []}
+
+# Runs in the page, for the probe only: how `card` decided about her top card (every count, so a «no» explains itself).
+CARD = '(a) => {' + LIB + r"""
+  const report = card().report;
   report.errors = errors.slice(0, 20);
   return report;
 }"""
-BROAD_PICK = '([a, which]) => {' + LIB + r"""
-  if (which === 'close') { const c = closers(); return c.length === 1 ? c[0] : null; }
-  const b = broad();
-  return b.report.decision === 'click' ? b.pick : null;
-}"""
-BROAD_OPENED = '([a, before]) => {' + LIB + r"""
-  const o = opened();
-  return !/^\/in\//.test(location.pathname) || o.fields !== before.fields || o.dialogs !== before.dialogs || o.closers !== before.closers;
-}"""
-BROAD_NEEDS = 45.0  # seconds the second look may still need (click, wait, describe, come back): not started with less left
 
 
 # What `probe` answers with when the screen could not be read at all (LOOK itself failed): nothing was seen.
-BLANK = {'where': '', 'top': 0, 'badges': 0, 'degree': '', 'buttons': 0, 'connect': 0, 'boxes': 0, 'headers': 0,
-         'owner': 'unknown', 'composers': 0, 'in_box': 0, 'dialogs': 0, 'wall': '', 'lists': 0, 'loading': 0, 'fresh': 0,
-         'sends': 0, 'enabled': None, 'focused': None, 'empty': None, 'typed': None, 'messages': 0, 'from_me': 0,
-         'from_member': 0, 'unknown': 0, 'last': None, 'last_mine': None, 'events': [], 'hints': 0}
+BLANK = {'where': '', 'card': '', 'top': 0, 'badges': 0, 'degree': '', 'buttons': 0, 'connect': 0, 'others': 0, 'boxes': 0,
+         'hers': 0, 'headers': 0, 'owner': 'unknown', 'compose': False, 'pills': 0, 'links': 0, 'composers': 0, 'in_box': 0,
+         'dialogs': 0, 'wall': '', 'lists': 0, 'loading': 0, 'fresh': 0, 'sends': 0, 'enabled': None, 'focused': None,
+         'empty': None, 'typed': None, 'messages': 0, 'from_me': 0, 'from_member': 0, 'unknown': 0, 'last': None,
+         'last_mine': None, 'last_same': None, 'events': [], 'hints': 0, 'errors': 0}
 
 
 class Changed(Exception):
@@ -826,12 +933,14 @@ class Conversation:
                  overrides=()):
         self.page, self.tab, self.path, self.rand = page, page.tab, path, rand
         self.budget, self.clock, self.started = budget, clock, clock()
-        # What the steps look for: ASSUMED and BROAD, with the data folder's corrections on top (selectors()).
-        self.sel, self.overrides = dict(selectors or {**ASSUMED, **BROAD}), sorted(overrides)
+        # What the steps look for: MARKUP, with the data folder's corrections on top (selectors()).
+        self.sel, self.overrides = dict(selectors or MARKUP), sorted(overrides)
         self.invalid = False  # a corrected selector the browser itself refused: nothing is looked for with it
         self.state = None  # the last look at the screen
         self.landed = ''  # where her profile's address ended: /in/<public id>/
+        self.ids = []  # her profile ids as the clicked control carried them (WHOSE), lower case; never stored or answered
         self.clicked = False  # the top card's control was clicked: the page may hold her box now
+        self.blank = False  # the thread was proven empty before typing: what the `sole` proof needs
         self.typed = False  # something was typed in the composer
 
     # --- looking ---------------------------------------------------------------------------------------------------------
@@ -856,12 +965,28 @@ class Conversation:
         person asked for by her profile id and by her public id is one person)."""
         return sorted({member_key(self.path), *([member_key(self.landed)] if self.landed else [])})
 
+    def args(self, text=None, **more):
+        """What every in-page script is given: the selectors, her profile ids, and the text to compare (never returned)."""
+        return {**self.sel, 'text': text, 'ids': list(self.ids), **more}
+
     async def look(self, text=None):
-        self.state = await self.tab.evaluate(LOOK, {**self.sel, 'text': text})
+        self.state = await self.tab.evaluate(LOOK, self.args(text))
         return self.state
 
     async def pick(self, which, n=0):
-        return (await self.tab.evaluate_handle(PICK, [self.sel, which, n])).as_element()
+        return (await self.tab.evaluate_handle(PICK, [self.args(), which, n])).as_element()
+
+    async def whose(self):
+        """Her profile ids as the control about to be clicked carries them, with the one asked for when it is one. An
+        empty list when they cannot be read: her name alone must then tie the bubble to her."""
+        asked = self.path.strip('/').split('/')[-1]
+        found = [asked.lower()] if PROFILE_ID.fullmatch(asked) else []
+        try:
+            read = await self.tab.evaluate(WHOSE, self.args())
+            found += [i.lower() for i in read if isinstance(i, str) and PROFILE_ID.fullmatch(i)]
+        except Exception:
+            pass
+        return sorted(set(found))[:5]
 
     # --- opening ---------------------------------------------------------------------------------------------------------
     async def open(self, lenient=False, force=False):
@@ -869,7 +994,7 @@ class Conversation:
         the last look either way. `lenient` (the probe): a failed check does not end the visit while the box can still
         be opened, so one probe shows the whole screen; the first failure is raised at the end. Even so, «Enviar
         mensaje» is only clicked on someone read as 1st degree (elsewhere it may open an InMail composer), unless
-        `force`."""
+        `force`; and never when the top card holds two such controls or other people's profiles."""
         problem = None
 
         def fail(exc):
@@ -891,20 +1016,22 @@ class Conversation:
                               'selectores.')
             self.invalid = False
         try:
-            await self.tab.locator(f'{self.sel["top"]} h1').first.wait_for(state='visible', timeout=SLOW)
+            await self.tab.wait_for_function(READY, arg=self.args(), timeout=SLOW, polling=POLL)
         except Exception:
             pass  # judged below: no top card is a changed screen
         await self.guard()
         state = await self.look()
         if state['boxes']:
-            # LinkedIn reopens the bubbles left open on the last page: hers must be the only one.
+            # A conversation left open by an earlier operation (or by a person): hers must be the only one.
             closed = await self.close()
             if not closed or (await self.look())['boxes']:
                 fail(Changed(f'Ya había {state["boxes"]} conversaciones abiertas en la página y no se pudieron cerrar.'))
             state = self.state
         first = degree(state['degree'])
         if not state['top']:
-            fail(Changed('No se reconoce la cabecera del perfil.'))
+            fail(Changed(f'No se reconoce la cabecera del perfil ({state["card"] or "sin leer"}).'))
+        elif state['others']:
+            fail(Changed(f'Junto al control de mensaje hay enlaces a perfiles de otras personas ({state["others"]}).'))
         elif first is None:
             fail(Changed(f'No se reconoce el grado de conexión ({state["badges"]} marcas).'))
         elif first != 1:
@@ -916,20 +1043,24 @@ class Conversation:
                 raise problem or Refusal('message_wall', 'El perfil ofrece conectar y no un mensaje; no se envió nada.')
             raise problem or Changed('No hay exactamente un control «Enviar mensaje» en la cabecera del perfil '
                                      f'({state["buttons"]}).')
-        button = await self.pick('message')
+        button = await self.pick('message_forced' if force else 'message')
         if button is None:
             raise problem or Changed('El control «Enviar mensaje» cambió mientras se leía.')
+        self.ids = await self.whose()
         self.clicked = True
         await button.click(timeout=TIMEOUT)
         try:
             # The probe waits less: with a wrong selector nothing ever «opens», and it must still have time to describe.
-            await self.tab.wait_for_function(OPENED, arg=self.sel, timeout=TIMEOUT + 3000 if lenient else SLOW)
+            await self.tab.wait_for_function(OPENED, arg=self.args(), timeout=TIMEOUT + 3000 if lenient else SLOW,
+                                             polling=POLL)
         except Exception:
             if not lenient:
                 raise
             problem = problem or Changed('Nada se abrió tras pulsar «Enviar mensaje».')
         await self.guard(moved=True)
         state = await self.look()
+        if state['boxes'] > 1:
+            state = await self.alone()
         if state['wall'] or state['where'] != '/in' or state['boxes'] != 1:
             if problem:
                 raise problem
@@ -943,11 +1074,28 @@ class Conversation:
             raise problem
         return self.check(state)
 
+    async def alone(self):
+        """More than one bubble after the click: the overlay only wakes up with it (observed: hidden until then), so a
+        conversation left open before may show up now. When exactly one bubble names her, the others are closed by
+        their own close control. Anything else is left as it is, and the caller refuses."""
+        await self.tab.wait_for_timeout(int(self.rand(900, 1500)))
+        state = await self.look()
+        for _ in range(3):
+            if state['boxes'] <= 1 or state['hers'] != 1:
+                break
+            button = await self.pick('close_other')
+            if button is None:
+                break
+            await button.click(timeout=TIMEOUT)
+            await self.tab.wait_for_timeout(500)
+            state = await self.look()
+        return state
+
     async def settle(self, timeout):
         """Wait until the thread says it finished loading, then until two looks agree. A thread still loading reads as
         an empty one, so without the positive sign nothing is believed."""
         try:
-            await self.tab.wait_for_function(LOADED, arg={**self.sel, 'text': None}, timeout=timeout)
+            await self.tab.wait_for_function(LOADED, arg=self.args(), timeout=timeout, polling=POLL)
         except Exception:
             state = await self.look()
             raise Changed(f'La conversación no dio señal de haber terminado de cargar ({state["loading"]} cargando, '
@@ -955,14 +1103,14 @@ class Conversation:
         before = await self.look()
         await self.tab.wait_for_timeout(int(self.rand(600, 1400)))
         state = await self.look()
-        same = ('messages', 'from_me', 'from_member', 'unknown', 'hints', 'fresh', 'loading', 'owner')
+        same = ('messages', 'from_me', 'from_member', 'unknown', 'hints', 'fresh', 'loading', 'owner', 'lists')
         if any(before[k] != state[k] for k in same):
             raise Changed('La conversación seguía cambiando mientras se leía.')
         return state
 
     def check(self, state):
-        """The box as a send needs it: no wall, one bubble that names her, one composer, one list whose every message
-        has a known direction, one send control."""
+        """The box as a send needs it: no wall, one bubble that names her, one composer, at most one list (an empty
+        thread has none) whose every message has a known direction, one send control."""
         if state['wall']:
             raise Refusal('message_wall', f'LinkedIn muestra un muro de {"InMail" if state["wall"] == "inmail" else "Premium"} '
                                           'en vez del cuadro de mensaje; no se envió nada.')
@@ -973,11 +1121,11 @@ class Conversation:
         if state['headers'] != 1 or state['owner'] not in OWNERS:
             # Fail closed: a bubble that does not say it is hers is not typed into, whoever it belongs to.
             raise Changed(f'La conversación abierta no se reconoce como la de esta persona ({state["headers"]} cabeceras, '
-                          f'dueño «{state["owner"]}»).')
+                          f'dueño «{state["owner"]}», {state["pills"]} destinatarios).')
         if state['in_box'] != 1 or state['composers'] != 1:
             raise Changed(f'No hay exactamente un cuadro de texto ({state["in_box"]} en la conversación, '
                           f'{state["composers"]} en la página).')
-        if state['lists'] != 1:
+        if state['lists'] > 1 or (state['messages'] and state['lists'] != 1):
             raise Changed(f'No se reconoce la lista de mensajes de la conversación ({state["lists"]}).')
         if state['unknown']:
             raise Changed(f'Hay {state["unknown"]} mensajes cuya dirección no se reconoce (ni de la cuenta ni de ella).')
@@ -1005,13 +1153,13 @@ class Conversation:
 
     # --- the probe ---------------------------------------------------------------------------------------------------------
     async def probe(self, sending, force=False):
-        """What is on screen, for whoever corrects the selectors. Never raises for a screen it does not know: that is
-        the answer (`refusal`, `reason`). Only LinkedIn pushing back raises (pagina.Stop). Types nothing; clicks only
-        what opens and closes the box, and what opens it only when she reads as 1st degree or `force` says so.
+        """What is on screen, for whoever corrects MARKUP. Never raises for a screen it does not know: that is the
+        answer (`refusal`, `reason`). Only LinkedIn pushing back raises (pagina.Stop). Types nothing; clicks only what
+        opens and closes the box, and what opens it only when she reads as 1st degree or `force` says so.
 
-        Besides what ASSUMED reads, the answer always carries `outline` (OUTLINE: what the page is made of, found
-        without any ASSUMED selector) and, when ASSUMED did not find her message control on her own profile, `broad`:
-        the second look (see `broad`)."""
+        Besides what was read, the answer always carries `outline` (OUTLINE: what the page is made of, found without
+        any selector of MARKUP), `card` (how her top card was decided on, count by count) and `digest`, whose `events`
+        and `lists` describe the thread's items: what a probe on a contact WITH history is for."""
         code = reason = ''
         try:
             await self.open(lenient=True, force=force)
@@ -1031,155 +1179,26 @@ class Conversation:
         except Exception:
             state, read = dict(BLANK), False
         outline = await self.describe(OUTLINE)
-        digest = await self.describe(DIGEST) or {'top': [], 'boxes': [], 'headers': [], 'editables': [], 'dialogs': []}
-        second = None
-        if code == 'message_screen' and not self.clicked and self.landed and not self.invalid:
-            second = await self.broad()
-        try:
-            closed = await self.close()
-        except Exception:
-            closed = False
-        if self.clicked and not state['boxes'] and state['where'] == '/in' and not self.invalid:
-            # ASSUMED's control was clicked and what it opened is not a box ASSUMED knows: close it by wording.
-            closed = await self.shut(0) is not False and closed
-        if second and second.get('clicked'):
-            closed = closed and (second.get('returned') if second.get('moved') else second.get('closed')) is True
+        digest = await self.describe(DIGEST) or dict(NO_DIGEST)
+        card = await self.describe(CARD)
+        closed = await self.close()
         return {'degree': degree(state['degree']), 'button': state['buttons'], 'clicked': self.clicked,
-                'opened': state['boxes'] == 1, 'owner': state['owner'],
+                'opened': state['boxes'] == 1, 'owner': state['owner'], 'compose': state['compose'],
                 'wall': state['wall'] or ('connect' if not state['buttons'] and state['connect'] else ''),
                 'thread': thread(state), 'composer': {'count': state['in_box'], 'empty': state['empty']},
                 'send': {'count': state['sends'], 'enabled': state['enabled']},
-                'counts': {k: state[k] for k in ('top', 'badges', 'connect', 'boxes', 'headers', 'composers', 'dialogs',
-                                                 'lists', 'loading', 'fresh', 'hints')},
+                'counts': {k: state[k] for k in ('top', 'badges', 'connect', 'others', 'boxes', 'hers', 'headers', 'pills',
+                                                 'links', 'composers', 'dialogs', 'lists', 'loading', 'fresh', 'hints')},
                 'where': state['where'], 'refusal': code, 'reason': reason, 'sending': bool(sending), 'closed': closed,
-                'read': read, 'overrides': list(self.overrides), 'digest': digest, 'outline': outline, 'broad': second}
+                'read': read, 'overrides': list(self.overrides), 'digest': digest, 'outline': outline, 'card': card}
 
     async def describe(self, script):
-        """One of the probe's describing scripts (OUTLINE, DIGEST, BROAD_LOOK), or None when it could not run: a
-        description that fails never takes the rest of the answer with it."""
+        """One of the probe's describing scripts (OUTLINE, DIGEST, CARD), or None when it could not run: a description
+        that fails never takes the rest of the answer with it."""
         try:
-            return await self.tab.evaluate(script, self.sel)
+            return await self.tab.evaluate(script, self.args())
         except Exception:
             return None
-
-    def tabs(self):
-        try:
-            return list(self.page.ctx.pages)
-        except Exception:
-            return []
-
-    def on_profile(self):
-        try:
-            return bool(self.landed) and unquote(urlsplit(self.tab.url).path).casefold().strip('/') == self.landed.strip('/')
-        except Exception:
-            return False
-
-    async def broad(self):
-        """The probe's second look, for when ASSUMED did not find her message control. NEVER part of a send: `ready`
-        does not call it, and a send that does not recognize the screen refuses.
-
-        BROAD_LOOK decides in the page, by wording alone, whether there is exactly ONE control that writes to the
-        person of this profile and she reads as 1st degree (LIB's `broad`: every count is in the answer). Anything else
-        (none, two, another person's, no degree mark, a mark that is not 1) clicks nothing and says which. On «click»:
-        that one control is clicked once, the page gets a moment, and it is described again (`outline`, `digest`),
-        wherever it went: an overlay on the profile, a dialog, or a whole page such as /messaging/… (`moved`), which
-        is described like any other and then left for her profile again. Nothing is typed. A conversation it opened is
-        closed only by the ONE control worded as closing a conversation that was not there before.
-
-        Returns the report. Raises only pagina.Stop (LinkedIn pushed back)."""
-        out = {'decision': '', 'clicked': None, 'moved': '', 'opened': None, 'closed': None, 'returned': None, 'tabs': [],
-               'failed': ''}
-        stage = 'look'
-        try:
-            seen = await self.tab.evaluate(BROAD_LOOK, self.sel)
-            out.update({k: seen.get(k) for k in ('decision', 'profile', 'name_from', 'names', 'candidates', 'other_person',
-                                                 'in_scope', 'levels', 'others', 'marks', 'near', 'found', 'open',
-                                                 'errors')})
-            if seen.get('decision') != 'click':
-                return out
-            if self.clock() - self.started > self.budget - BROAD_NEEDS:
-                out['decision'] = 'late'  # not enough of the operation's time left to click, describe and come back
-                return out
-            stage = 'pick'
-            button = (await self.tab.evaluate_handle(BROAD_PICK, [self.sel, 'message'])).as_element()
-            if button is None:
-                out['decision'] = 'changed'  # the page changed between the look and the click: nothing was clicked
-                return out
-            before = self.tabs()
-            stage = 'click'
-            out['clicked'] = (seen.get('found') or [None])[0]
-            await button.click(timeout=TIMEOUT)
-            stage = 'wait'
-            try:
-                await self.tab.wait_for_function(BROAD_OPENED, arg=[self.sel, seen.get('open') or {}],
-                                                 timeout=TIMEOUT + 3000, polling=500)
-            except Exception:
-                pass  # a whole-page navigation ends the wait too; what happened is read below
-            await self.tab.wait_for_timeout(2000)
-            try:
-                await self.tab.wait_for_load_state('domcontentloaded', timeout=TIMEOUT)
-            except Exception:
-                pass
-            await self.guard(moved=True)
-            stage = 'describe'
-            path = urlsplit(self.tab.url).path
-            out['moved'] = '' if path.startswith('/in/') else path[:120]
-            out['outline'] = await self.describe(OUTLINE)
-            out['digest'] = await self.describe(DIGEST)
-            after = await self.describe(BROAD_LOOK) or {}
-            out['after'] = after.get('open')
-            out['opened'] = bool(out['moved']) or (after.get('open') is not None and after.get('open') != seen.get('open'))
-            stage = 'tabs'
-            for extra in [tab for tab in self.tabs() if tab is not self.tab and tab not in before]:
-                out['tabs'].append(urlsplit(extra.url).path[:120])  # the click opened another tab: said, and closed
-                await extra.close()
-            stage = 'leave'
-            if out['moved']:
-                out['returned'] = await self.back()
-                await self.guard(moved=True)
-            else:
-                out['closed'] = await self.shut((seen.get('open') or {}).get('closers'))
-                if out['closed'] is None:  # nothing to close by wording: closed only if nothing opened
-                    out['closed'] = not out['opened']
-        except pagina.Stop:
-            raise
-        except Exception as exc:
-            out['failed'] = f'{stage}: {type(exc).__name__}'
-        return out
-
-    async def shut(self, before):
-        """Close the conversation the probe's own click opened, by wording alone: the ONE visible control worded as
-        closing a conversation (`close`), and only when there were `before` (0) of them before the click. True: it was
-        clicked and none is left. False: clicked and still there. None: no such single control, nothing clicked."""
-        try:
-            if before != 0:
-                return None
-            button = (await self.tab.evaluate_handle(BROAD_PICK, [self.sel, 'close'])).as_element()
-            if button is None:
-                return None
-            await button.click(timeout=TIMEOUT)
-            await self.tab.wait_for_timeout(600)
-            left = await self.describe(BROAD_LOOK) or {}
-            return (left.get('open') or {}).get('closers') == 0
-        except Exception:
-            return False
-
-    async def back(self):
-        """From the page the second look's click led to, to her profile again: back as a person would, and when that
-        does not land on it, her profile's address, if the operation's time allows. Whether it is on her profile."""
-        try:
-            await self.tab.go_back(wait_until='domcontentloaded', timeout=10000)
-        except Exception:
-            pass
-        if self.on_profile():
-            return True
-        if self.clock() - self.started > self.budget - 20:
-            return False
-        try:
-            await self.tab.goto(pagina.ORIGIN + self.path, wait_until='domcontentloaded', timeout=15000)
-        except Exception:
-            return False
-        return self.on_profile()
 
     # --- the send ----------------------------------------------------------------------------------------------------------
     async def ready(self, text, expect, count, known=None):
@@ -1189,6 +1208,7 @@ class Conversation:
         if known:
             known(self.keys())
         self.expected(state, expect, count)
+        self.blank = expect == 'empty' and count == 0
         if state['empty'] is not True:
             raise Refusal('message_draft', 'El cuadro de texto ya tenía algo escrito; no se envió nada.')
         # The typing at its slowest, the proof's wait and a margin must fit what is left: a text cut by the deadline
@@ -1228,29 +1248,36 @@ class Conversation:
         return button
 
     async def send(self, button, text, count):
-        """ONE click, then the proof: in her bubble, the text is the thread's last outgoing message, one more than
-        before, and the composer is empty again. Anything else raises, and the caller reports an uncertain write."""
+        """ONE click, then the proof, in her bubble and with the composer empty again: the text is the thread's last
+        message of the account, one more than before (`direction`); or, in a thread proven empty before the click, it
+        is the thread's ONE message and not hers (`sole`). Anything else raises, and the caller reports an uncertain
+        write."""
         await button.click(timeout=TIMEOUT)
-        await self.tab.wait_for_function(SENT, arg={**self.sel, 'text': text, 'count': count}, timeout=SLOW)
+        await self.tab.wait_for_function(SENT, arg=self.args(text, count=count, blank=self.blank), timeout=SLOW,
+                                         polling=POLL)
         await self.guard(moved=True)
         state = await self.look(text)
-        if state['owner'] not in OWNERS or state['last_mine'] is not True or state['from_me'] != count + 1:
+        direction = state['unknown'] == 0 and state['last_mine'] is True and state['from_me'] == count + 1
+        sole = self.blank and count == 0 and state['messages'] == 1 and state['from_member'] == 0 \
+            and state['last_same'] is True
+        if state['owner'] not in OWNERS or state['empty'] is not True or not (direction or sole):
             raise Changed('El mensaje no quedó como el último de la cuenta en la conversación.')
         self.typed = False
-        return {'sent': True, 'ordinal': count + 1, 'thread': thread(state), 'closed': await self.close()}
+        return {'sent': True, 'ordinal': count + 1, 'thread': thread(state), 'proof': 'direction' if direction else 'sole',
+                'closed': await self.close()}
 
     # --- leaving the page as a person would ----------------------------------------------------------------------------
     async def close(self):
         """Close every open bubble by its own close control. True when none is left. Never raises. It never touches a
         composer: after a click on send whose fate is unknown, this is all that may be done."""
         try:
-            for _ in range(3):
+            for _ in range(4):
                 button = await self.pick('close')
                 if button is None:
                     break
                 await button.click(timeout=TIMEOUT)
                 await self.tab.wait_for_timeout(400)
-            return not (await self.tab.evaluate(LOOK, {**self.sel, 'text': None}))['boxes']
+            return not (await self.tab.evaluate(LOOK, self.args()))['boxes']
         except Exception:
             return False
 

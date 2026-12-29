@@ -1,38 +1,91 @@
-<!doctype html><html lang="es"><meta charset="utf-8"><title>Perfil sintético</title>
-<body>
-<!-- Synthetic fixture, written by hand. ASSUMED markup, NOT a claim about real markup: nothing here was observed on
-     LinkedIn. It only mirrors navegador/mensajes.ASSUMED so the fixed steps run in a real Chromium; when the probe has
-     shown the real markup, this file and those selectors change together. Every name and text is invented. -->
-<main>
-<section id="card"><h1>Ana Ficticia</h1><span class="dist-value">· 1er</span>
-<button aria-label="Enviar mensaje a Ana Ficticia" onclick="openBox()">Enviar mensaje</button>
-<button aria-label="Más acciones">Más</button></section>
-<section><h2>Acerca de</h2><p>Texto sintético.</p></section>
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Ana Ficticia | LinkedIn</title>
+<body style="margin:0">
+<!-- Synthetic fixture, written by hand. Every name, identifier and text is invented.
+     Since 2026-12-29 it mirrors what ONE probe on the real account showed on 2026-12-28 (navegador/mensajes.OBSERVED):
+     - the profile has no <h1>: the name is an <h2> that reads as the tab's title without « | LinkedIn»; the degree is a
+       <p> «· 1er»; the control is an <a href="/messaging/compose/?…"> with no accessible name; other people's cards
+       carry «Enviar mensaje a <otra persona>» and «· 3er»; a second copy of her control sits where it cannot be clicked;
+     - the conversation opens in the OPEN shadow root of #interop-outlet, as a role=dialog bubble; with no thread yet it
+       is a draft (- -is-compose): a fixed title, ONE recipient pill with her name, her card, no list, a send control
+       that is disabled while the box is empty, and a close control worded «Cierra el borrador de la conversación».
+     NOT observed, INFERRED here exactly as in navegador/mensajes.INFERRED (a guess, not a claim about real markup):
+     the thread with messages (its list, its items, the marks of whose each one is, its header and its close control),
+     the wall, and what the bubble shows after a send. -->
+<div id="root">
+<main style="width:680px">
+ <section componentkey="tarjeta-superior"><div><div><div>
+  <div><div componentkey="nombre"><h2>Ana Ficticia</h2></div><div><p>· 1er</p></div></div>
+  <p>Soporte en Empresa Inventada</p>
+  <div><div><a href="/messaging/compose/?profileUrn=urn%3Ali%3Afsd_profile%3AACoAAFicticia0000000001&recipient=ACoAAFicticia0000000001&interop=msgOverlay"
+     onclick="event.preventDefault();openBox()" style="display:inline-block;padding:12px">Enviar mensaje</a>
+   <button type="button">Más</button></div></div>
+ </div></div></div></section>
+ <section><div><h2>Acerca de</h2><p>Texto sintético.</p></div></section>
 </main>
-<div id="overlay"></div>
+<!-- The sticky bar's copy of her control: on the page, under something else, so a person cannot click it. -->
+<div style="position:fixed;top:0;right:0;width:200px;height:48px"><span>Ana Ficticia</span>
+ <a href="/messaging/compose/?recipient=ACoAAFicticia0000000001" onclick="event.preventDefault()">Enviar mensaje</a></div>
+<div style="position:fixed;top:0;right:0;width:200px;height:48px;background:#fff"></div>
+<aside style="margin-top:1200px"><section><h2>Gente que podrías conocer</h2>
+ <div><a href="/in/bea-ficticia/"><div><p>Bea Ficticia</p><p>· 3er</p></div></a>
+  <a href="/messaging/compose/?recipient=ACoAAFicticia0000000002" aria-label="Enviar mensaje a Bea Ficticia"
+     onclick="event.preventDefault()">Enviar mensaje</a></div></section></aside>
+<div id="interop-outlet"></div>
+</div>
 <script>
 window.sent=0;window.wall=false;window.lost=false;
 window.thread=[];
+const HER='/in/ACoAAFicticia0000000001/';
+const shadow=document.getElementById('interop-outlet').attachShadow({mode:'open'});
+shadow.innerHTML='<div><div id="interop-outlet-main"><aside id="msg-overlay" class="msg-overlay-container" style="visibility:hidden"></aside></div></div>';
+const overlay=shadow.getElementById('msg-overlay');
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 function openBox(){
- if(window.wall){overlay.innerHTML='<div role="dialog"><h2>Prueba Premium</h2><p>Escríbele con un mensaje InMail</p></div>';return;}
- draw();
+ // INFERRED: what a profile that cannot be written to brings.
+ if(window.wall){const d=document.createElement('div');d.setAttribute('role','dialog');
+  d.innerHTML='<h2>Prueba Premium</h2><p>Escríbele con un mensaje InMail</p>';document.getElementById('root').appendChild(d);return;}
+ overlay.style.visibility='visible';draw();
 }
 function draw(){
- overlay.innerHTML=`<div class="msg-overlay-conversation-bubble"><header class="msg-overlay-bubble-header"><h2><a href="${location.pathname}">Ana Ficticia</a></h2>
-  <button aria-label="Cerrar tu conversación con Ana Ficticia" onclick="closeBox()">×</button></header>
-  <ul class="msg-s-message-list">${thread.map(m=>`<li class="msg-s-event-listitem ${m.from==='member'?'msg-s-event-listitem--other':'msg-s-event-listitem--self'}">
-   <time datetime="${m.at}">${m.at}</time><p class="msg-s-event-listitem__body" style="white-space:pre-wrap">${esc(m.text)}</p></li>`).join('')}</ul>
-  ${thread.length?'':'<div class="msg-s-profile-card"><p>Ana Ficticia</p></div>'}
-  <form onsubmit="return false"><div class="msg-form__contenteditable" contenteditable="true" role="textbox"
-   aria-label="Escribe un mensaje…" oninput="sync()" onkeydown="key(event)" style="min-height:2em;border:1px solid"></div>
-  <button type="submit" disabled onclick="sendIt()">Enviar</button></form></div>`;
+ const draft=!thread.length;
+ // The bubble's own style: fixed over the page, as the real one.
+ const head=draft
+  ?`<header class="msg-overlay-conversation-bubble-header"><div><div><h2 class="msg-overlay-bubble-header__title">Nuevo mensaje</h2></div></div>
+     <div class="msg-overlay-bubble-header__controls">
+      <button class="msg-overlay-bubble-header__control msg-overlay-conversation-bubble__expand-btn"><span>Minimiza tu conversación</span></button>
+      <button class="msg-overlay-bubble-header__control" onclick="closeBox()"><span>Cierra el borrador de la conversación</span></button></div></header>
+    <div class="msg-connections-typeahead-container"><div class="msg-connections-typeahead"><section class="msg-connections-typeahead__top-fixed-section">
+     <div class="msg-connections-typeahead__added-recipients">
+      <button type="button" class="artdeco-pill artdeco-pill--dismiss artdeco-pill--selected" aria-label="Eliminar a Ana Ficticia">Ana Ficticia</button>
+      <input role="combobox" type="text" class="msg-connections-typeahead__search-field"></div></section></div></div>`
+  // INFERRED from here to the end of the list: a thread with messages was not observed.
+  :`<header class="msg-overlay-conversation-bubble-header"><div><div><h2 class="msg-overlay-bubble-header__title"><a href="${HER}"><span>Ana Ficticia</span></a></h2></div></div>
+     <div class="msg-overlay-bubble-header__controls">
+      <button class="msg-overlay-bubble-header__control msg-overlay-conversation-bubble__expand-btn"><span>Minimiza tu conversación</span></button>
+      <button class="msg-overlay-bubble-header__control" onclick="closeBox()"><span>Cierra tu conversación con Ana Ficticia</span></button></div></header>
+    <div class="msg-s-message-list"><ul class="msg-s-message-list-content">${thread.map(m=>`<li class="msg-s-message-list__event">
+     <time datetime="${m.at}">${m.at}</time>
+     <div class="msg-s-event-listitem ${m.from==='member'?'msg-s-event-listitem--other':'msg-s-event-listitem--self'}">
+      <time datetime="${m.at}">${m.at}</time><p class="msg-s-event-listitem__body" style="white-space:pre-wrap">${esc(m.text)}</p></div></li>`).join('')}</ul></div>`;
+ overlay.innerHTML=`<div role="dialog" data-view-name="message-overlay-conversation-bubble-item"
+   class="msg-convo-wrapper msg-overlay-conversation-bubble ${draft?'msg-overlay-conversation-bubble--is-compose':''}"
+   style="position:fixed;left:222px;top:100px;width:500px;background:#fff;border:1px solid">${head}
+  ${draft?`<div class="msg-s-profile-card msg-s-profile-card-one-to-one"><a href="${HER}"><div class="presence-entity"></div></a>
+    <div><span><a class="profile-card-one-to-one__profile-link" href="${HER}">Ana Ficticia</a></span>
+    <span style="position:absolute;width:1px;height:1px;overflow:hidden">Contacto de 1er grado</span></div></div>`:''}
+  <form class="msg-form" onsubmit="return false"><div class="msg-form__msg-content-container">
+   <div class="msg-form__contenteditable" contenteditable="true" role="textbox" aria-label="Escribe un mensaje…"
+    oninput="sync()" onkeydown="key(event)" style="min-height:2em;border:1px solid"><p><br></p></div></div>
+   <footer class="msg-form__footer"><button type="button" class="msg-form__footer-action" aria-label="Abrir el teclado de emoji">☺</button>
+    <button type="submit" class="msg-form__send-button" disabled onclick="sendIt()">Enviar</button>
+    <button type="button" class="msg-form__send-toggle"><span>Abrir las opciones de envío</span></button></footer></form></div>`;
 }
-function sync(){document.querySelector('form button').disabled=!document.querySelector('[role=textbox]').innerText.trim();}
+const field=()=>shadow.querySelector('[role=textbox]');
+function sync(){shadow.querySelector('.msg-form__send-button').disabled=!field().innerText.trim();}
 // A bare Enter sends, as the real composer may: the steps must type a line break as Shift+Enter.
 function key(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendIt();}}
 function sendIt(){
- const text=document.querySelector('[role=textbox]').innerText;window.sent++;
+ const text=field().innerText;window.sent++;
  if(window.lost)return;
  thread.push({from:'me',text,at:'2026-12-18T10:00:00Z'});draw();
 }
