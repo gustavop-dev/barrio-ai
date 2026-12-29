@@ -1,5 +1,6 @@
-"""Private messages (navegador/mensajes.py): the probe and the send, three ways. Every screen here is invented, and the
-markup the steps look for is ASSUMED: nothing in this file shows that they match LinkedIn's real pages.
+"""Private messages (navegador/mensajes.py): the probe and the send, three ways. Every screen here is invented. Since
+2026-12-29 they mirror what ONE probe on the real account showed (mensajes.OBSERVED); what that probe could not show
+(mensajes.INFERRED: a thread with messages, the proof after a send) is still a guess here as it is there.
 
 - MessageGuards: the account's guards around the fixed steps (a stub in their place): the switch, the caps and the
   spacing, the request_id and the permanent marks per member, message and text, the latch after two sends without
@@ -9,11 +10,11 @@ markup the steps look for is ASSUMED: nothing in this file shows that they match
 - LocalMessageTests: the same steps and their in-page scripts in a real Chromium on fixtures/mensaje.html. Skipped where
   Chromium is not installed (CI): they run only on a machine that has it.
 
-WHAT CI DOES NOT EXERCISE: the in-page scripts themselves (mensajes.LOOK, PICK, OPENED, DIGEST, and since 2026-12-28
-VALID, OUTLINE, BROAD_LOOK, BROAD_PICK, BROAD_OPENED). The fake page below answers as they are meant to, so CI proves what
-the steps decide on those answers, never that the scripts compute them. In particular the second look's decision (is
-there exactly one control that writes to this person, and is she 1st degree) is taken INSIDE the page by BROAD_LOOK:
-here it is only an answer the fake gives, and what is proved is that nothing is clicked unless that answer is «click»."""
+WHAT CI DOES NOT EXERCISE: the in-page scripts themselves (mensajes.VALID, READY, LOOK, WHOSE, PICK, OPENED, LOADED,
+SENT, DIGEST, OUTLINE, CARD). The fake page below answers as they are meant to, so CI proves what the steps decide on
+those answers, never that the scripts compute them. In particular whether there is exactly one control that writes to
+this person and she is 1st degree, and whom an open bubble names, are decided INSIDE the page: here they are only
+answers the fake gives."""
 import inspect
 import json
 import tempfile
@@ -418,7 +419,7 @@ class MessageGuards(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_corrections_file_that_cannot_be_used_refuses_probe_and_send_before_anything_opens(self):
         path = self.world.data / mensajes.OVERRIDES
-        for broken in ('{"cabecera": "main"}', '{"top": 7}', '{', '[]'):
+        for broken in ('{"cabecera": "main"}', '{"box": 7}', '{', '[]'):
             path.write_text(broken)
             for request in (box(), send()):
                 with self.subTest(file=broken, operation=request.operation):
@@ -429,17 +430,17 @@ class MessageGuards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.used('probe'), self.used('message'), self.clicks()), (0, 0, 0))
         self.assertFalse(self.account.store.stopped())
         # A file that can be used reaches the steps, probe and send alike, and is read again at each operation.
-        path.write_text(json.dumps({'top': 'main article', 'broad_message': '^(mensaje directo)$'}))
+        path.write_text(json.dumps({'box': 'aside .burbuja', 'message': '^(mensaje directo)$'}))
         await self.call(box())
         steps = StubConversation.instances[-1]
-        self.assertEqual((steps.selectors['top'], steps.overrides), ('main article', ['broad_message', 'top']))
-        self.assertEqual(steps.selectors['box'], mensajes.ASSUMED['box'])  # the keys it does not name stay as written
+        self.assertEqual((steps.selectors['box'], steps.overrides), ('aside .burbuja', ['box', 'message']))
+        self.assertEqual(steps.selectors['send'], mensajes.MARKUP['send'])  # the keys it does not name stay as written
         await self.call(send())
-        self.assertEqual(StubConversation.instances[-1].selectors['top'], 'main article')
+        self.assertEqual(StubConversation.instances[-1].selectors['box'], 'aside .burbuja')
         path.unlink()
         await self.call(box())
         steps = StubConversation.instances[-1]
-        self.assertEqual((steps.selectors, steps.overrides), ({**mensajes.ASSUMED, **mensajes.BROAD}, []))
+        self.assertEqual((steps.selectors, steps.overrides), (mensajes.MARKUP, []))
 
     async def test_the_send_stays_off_whatever_the_corrections_file_says(self):
         self.account.settings = replace(self.world.settings, messages=False)
@@ -455,10 +456,10 @@ class MessageGuards(unittest.IsolatedAsyncioTestCase):
         with redirect_stdout(io.StringIO()) as out:
             cli.message_latch(self.world.settings, 'prueba')
         self.assertIn('ninguno (no hay archivo)', out.getvalue())
-        path.write_text(json.dumps({'top': 'main article', 'degree': 'span.grado'}))
+        path.write_text(json.dumps({'box': 'aside .burbuja', 'degree': '^· ([123])$'}))
         with redirect_stdout(io.StringIO()) as out:
             cli.message_latch(self.world.settings, 'prueba')
-        self.assertIn('degree, top', out.getvalue())
+        self.assertIn('box, degree', out.getvalue())
         path.write_text('{"otra": "x"}')
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.message_latch(self.world.settings, 'prueba'), 0)
@@ -513,36 +514,35 @@ class Keyboard:
 
 
 class Screen:
-    """A member's profile and her message box as mensajes.LOOK, PICK, OPENED, LOADED, SENT and DIGEST are MEANT to find
-    them (the scripts themselves never run here). It is also the fake tab. Defaults: a 1st-degree connection, one
-    «Enviar mensaje» control, a bubble whose header links to her, an empty thread that says so, a box that sends."""
+    """A member's profile and her message box as mensajes' in-page scripts are MEANT to find them (the scripts themselves
+    never run here). It is also the fake tab. Defaults, as the real account showed on 2026-12-28: a 1st-degree
+    connection, one «Enviar mensaje» control, and a click that opens a DRAFT bubble: one recipient pill that reads as her
+    name, her card, no list and no message, a send control that is off until there is text."""
 
     def __init__(self, **changes):
-        self.degree, self.top, self.buttons, self.connect = '· 1er', 1, 1, 0
+        self.degree, self.top, self.buttons, self.connect, self.others, self.card = '1', 1, 1, 0, 0, None
         self.stale, self.closable = 0, True  # bubbles left open by an earlier page, and whether they close
+        self.wakes = 0  # bubbles left open that only show once the overlay wakes up, with the click
         self.opens = 'box'  # what the click on «Enviar mensaje» brings: box, inmail, premium, page, nothing
         self.thread = []  # ('me' | 'member' | 'unknown', text), oldest first
-        self.draft, self.composers, self.lists, self.sends, self.hints = '', 1, 1, 1, 0
-        self.headers, self.owner = 1, 'link'  # the bubble's header, and whom it names: link, name, other, unknown
+        self.draft, self.composers, self.lists, self.sends, self.hints = '', 1, None, 1, 0  # lists None: as the thread is
+        self.headers, self.owner = 1, 'link'  # the bubble's header, and whom the bubble names: link, name, other, unknown
         self.loading, self.fresh = 0, None  # spinners in the bubble; the empty thread's own sign (None: as the thread is)
         self.late = []  # messages that only show once the thread finished loading (they are in it all along)
         self.focuses = True  # a click on the composer puts the cursor in it
         self.sending = 'ok'  # ok; lost (nothing shows after the click); other (another text shows)
+        self.marks = True  # the overlay marks the account's own message as the account's (False: no mark at all)
         self.while_typing = ''  # what happens meanwhile: reply (she writes), swap (another bubble takes its place),
         #                         blur (the cursor leaves the composer)
         self.lands = None  # the path the profile's address ends on, when not the one asked
+        self.carries = ['ACoAAB1234567890abcdef']  # the profile ids her control's address carries (mensajes.WHOSE)
         self.box, self.wall, self.focus, self.selected = False, '', False, False
         self.url, self.clicks, self.typed, self.delays, self.gotos, self.waits = 'about:blank', [], [], [], [], []
-        # The second look (mensajes.BROAD_LOOK's answer is given, never computed here): what it decides, what its click
-        # brings (overlay: a conversation ASSUMED does not know; page: /messaging/…; nothing), whether the control is
-        # still there at the click, and whether «back» lands on her profile.
-        self.second, self.second_opens, self.second_gone, self.back_works = 'none', 'overlay', False, True
-        self.overlay, self.backs = False, 0
+        self.polls = []  # how often each waited script is run
         self.invalid = []  # the corrected keys the browser refuses (mensajes.VALID's answer)
         self.fails = ()  # names of in-page scripts that raise
-        self.scripts, self.asked = [], None  # every script run, by name; the selectors the last LOOK was given
+        self.scripts, self.asked = [], None  # every script run, by name; what the last LOOK was given
         self.keyboard = Keyboard(self)
-        self.first = self
         self.__dict__.update(changes)
 
     # -- what the steps call
@@ -551,18 +551,12 @@ class Screen:
         self.url = url if self.lands is None else pagina.ORIGIN + self.lands
         self.box = False
 
-    def locator(self, selector):
-        return self
-
-    async def wait_for(self, **options):
-        pass
-
     async def wait_for_timeout(self, ms):
         self.waits.append(ms)
 
     def ran(self, script):
-        name = next(n for n in ('LOOK', 'PICK', 'OPENED', 'LOADED', 'SENT', 'DIGEST', 'VALID', 'OUTLINE', 'BROAD_LOOK',
-                                'BROAD_PICK', 'BROAD_OPENED') if script is getattr(mensajes, n))
+        name = next(n for n in ('LOOK', 'PICK', 'OPENED', 'LOADED', 'SENT', 'DIGEST', 'VALID', 'OUTLINE', 'READY', 'WHOSE',
+                                'CARD') if script is getattr(mensajes, n))
         self.scripts.append(name)
         if name in self.fails:
             raise RuntimeError('Evaluation failed: <button aria-label="Texto secreto de la página">')
@@ -571,75 +565,81 @@ class Screen:
     def path(self):
         return '/' + self.url.split('linkedin.com/', 1)[-1] if 'linkedin.com/' in self.url else ''
 
-    def opened(self):
-        return {'fields': 1 if self.overlay or self.box else 0, 'dialogs': 1 if self.wall else 0,
-                'closers': 1 if self.overlay else 0}
+    def first(self):
+        return mensajes.degree(self.degree) == 1
+
+    def decision(self):
+        if self.card is not None:
+            return self.card
+        return 'none' if not self.top else 'none_in_card' if not self.buttons else 'ambiguous' if self.buttons > 1 else \
+            'other_profiles_in_scope' if self.others else 'no_degree' if not self.degree else 'click' if self.first() else 'not_first'
 
     async def evaluate(self, script, arg=None):
         name = self.ran(script)
-        if name == 'DIGEST':
-            return {'top': [{'d': 0, 'tag': 'section'}] if self.top else [], 'boxes': [], 'headers': [],
-                    'editables': [[{'d': 0, 'tag': 'div'}]] if self.overlay else [], 'dialogs': []}
         if name == 'VALID':
             assert set(arg) == {'all', 'css', 'regex'} and not set(arg['css']) & set(mensajes.REGEXES), arg
             return [k for k in self.invalid if k in arg['css'] + arg['regex']]
+        assert set(mensajes.MARKUP) | {'text', 'ids'} <= set(arg), sorted(arg)  # every script gets the same
+        if name == 'DIGEST':
+            return {'top': [{'d': 0, 'tag': 'section'}] if self.top else [],
+                    'boxes': [[{'d': 0, 'tag': 'div', 'role': 'dialog'}]] if self.box else [], 'headers': [],
+                    'editables': [[{'d': 0, 'tag': 'div'}]] if self.box else [], 'dialogs': [],
+                    'events': [{'by': 'event', 'total': len(self.thread), 'items': [
+                        {'tag': 'div', 'class': 'msg-s-event-listitem', 'theirs': who == 'member', 'mine': who == 'me',
+                         'body': True, 'inside': []} for who, _ in self.thread]}] if self.box else [],
+                    'lists': [[]] if self.box else []}
         if name == 'OUTLINE':
-            return {'page': {'path': self.path(), 'h1': 0, 'h2': 3, 'main': 1, 'dialogs': 0, 'iframes': 1,
-                             'shadow_hosts': 1, 'open': self.opened()},
+            return {'page': {'path': self.path(), 'h1': 0, 'h2': 3, 'main': 1, 'dialogs': 1 if self.box else 0, 'iframes': 1,
+                             'shadow_hosts': 1},
                     'headings': [{'tag': 'h2', 'text': 'Ana Ficticia', 'is_name': True}],
-                    'controls': [{'tag': 'a', 'label': 'Message Ana Ficticia', 'href': '/messaging/compose/',
-                                  'params': ['profileUrn'], 'message_like': True, 'hit': True}],
-                    'controls_total': 1, 'degrees': [{'tag': 'span', 'text': '· 1st', 'digit': '1'}], 'degrees_total': 1,
-                    'fields': [{'tag': 'div', 'role': 'textbox', 'has_text': False}] if self.overlay else [],
-                    'fields_total': 1 if self.overlay else 0, 'messaging': [], 'messaging_total': 0, 'errors': []}
-        if name == 'BROAD_LOOK':
-            found = [{'tag': 'a', 'label': 'Message Ana Ficticia', 'href': '/messaging/compose/', 'hit': True}]
-            return {'decision': self.second if self.path().startswith('/in/') else 'not_profile', 'profile': True,
-                    'name_from': 'title', 'names': 1, 'candidates': 2 if self.second == 'ambiguous' else 1,
-                    'other_person': 0, 'in_scope': 1, 'levels': 4, 'others': 0, 'marks': 1,
-                    'near': [{'tag': 'span', 'text': '· 1st', 'digit': '1'}], 'found': found, 'open': self.opened(),
-                    'errors': []}
+                    'controls': [{'tag': 'a', 'text': 'Enviar mensaje', 'href': '/messaging/compose/',
+                                  'params': ['profileUrn', 'recipient'], 'message_like': True, 'hit': True}],
+                    'controls_total': 1, 'degrees': [{'tag': 'p', 'text': '· 1er', 'digit': '1'}], 'degrees_total': 1,
+                    'fields': [{'tag': 'div', 'role': 'textbox', 'in': 'shadow', 'has_text': False}] if self.box else [],
+                    'fields_total': 1 if self.box else 0, 'messaging': [], 'messaging_total': 0, 'errors': []}
+        if name == 'CARD':
+            return {'decision': self.decision() if self.path().startswith('/in/') else 'not_profile', 'profile': True,
+                    'name_from': 'title', 'names': 2, 'candidates': self.buttons, 'other_person': 2,
+                    'in_scope': self.buttons if self.top else 0, 'connect': self.connect, 'levels': 7, 'others': self.others,
+                    'marks': 9, 'badges': 1 if self.degree else 0, 'near': [], 'found': [], 'errors': []}
+        if name == 'WHOSE':
+            return list(self.carries)
         assert name == 'LOOK', name
         self.asked = arg
         return self.look(arg)
 
     async def evaluate_handle(self, script, arg):
-        if self.ran(script) == 'BROAD_PICK':
-            _, which = arg
-            there = self.overlay if which == 'close' else self.second == 'click' and not self.second_gone
-            return Handle(Element(self, 'broad_close' if which == 'close' else 'broad') if there else None)
-        assert script is mensajes.PICK
-        _, which, _ = arg
+        assert self.ran(script) == 'PICK'
+        given, which, _ = arg
+        assert set(mensajes.MARKUP) | {'text', 'ids'} <= set(given), sorted(given)
         boxes = self.stale + (1 if self.box else 0)
         alone = self.box and boxes == 1
-        there = {'message': self.top and self.buttons == 1, 'close': boxes and self.closable,
+        sure = self.top and self.buttons == 1 and not self.others
+        there = {'message': sure and self.decision() == 'click', 'message_forced': sure,
+                 'close': boxes and self.closable, 'close_other': self.stale and self.closable,
                  'composer': alone and self.composers == 1, 'send': alone and self.sends == 1}[which]
-        return Handle(Element(self, which) if there else None)
-
-    async def wait_for_load_state(self, state, timeout=None):
-        pass
-
-    async def go_back(self, **options):
-        self.backs += 1
-        if self.back_works:
-            self.url = self.gotos[-1] if self.lands is None else pagina.ORIGIN + self.lands
+        return Handle(Element(self, 'message' if which == 'message_forced' else which) if there else None)
 
     async def wait_for_function(self, script, arg=None, timeout=None, polling=None):
-        self.ran(script)
-        if script is mensajes.BROAD_OPENED:
-            done = self.overlay or not self.path().startswith('/in/')
-        elif script is mensajes.OPENED:
+        name = self.ran(script)
+        self.polls.append((name, polling))
+        assert set(mensajes.MARKUP) | {'text', 'ids'} <= set(arg), sorted(arg)
+        if name == 'READY':
+            done = bool(self.top and self.degree)
+        elif name == 'OPENED':
             done = self.box or self.wall or not self.url.split('linkedin.com')[-1].startswith('/in/')
-        elif script is mensajes.LOADED:
+        elif name == 'LOADED':
             if self.late and not self.loading:  # the thread finishes loading: what it held shows
                 self.thread, self.late = self.thread + self.late, []
             state = self.look(arg)
             done = state['boxes'] == 1 and not state['loading'] and (state['messages'] > 0 or state['fresh'] > 0)
         else:
-            assert script is mensajes.SENT, script[:40]
+            assert name == 'SENT', name
             state = self.look(arg)
-            done = state['owner'] in ('link', 'name') and state['unknown'] == 0 and state['last_mine'] is True \
-                and state['from_me'] == arg['count'] + 1 and state['empty'] is True
+            direction = state['unknown'] == 0 and state['last_mine'] is True and state['from_me'] == arg['count'] + 1
+            sole = arg['blank'] is True and arg['count'] == 0 and state['messages'] == 1 and state['from_member'] == 0 \
+                and state['last_same'] is True
+            done = state['owner'] in ('link', 'name') and state['empty'] is True and (direction or sole)
         if not done:
             raise TimeoutError('Timeout exceeded.')
 
@@ -652,13 +652,18 @@ class Screen:
         rows = self.thread if alone else []
         mine = [said for who, said in rows if who == 'me']
         fresh = (0 if rows or self.late else 1) if self.fresh is None else self.fresh
-        return {'where': '/' + self.url.split('linkedin.com')[-1].split('/')[1], 'top': self.top,
+        lists = (1 if rows else 0) if self.lists is None else self.lists
+        draft = not rows and not self.late  # no thread with her yet: the bubble is a draft, she is its one pill
+        return {'where': '/' + self.url.split('linkedin.com')[-1].split('/')[1], 'card': self.decision(), 'top': self.top,
                 'badges': 1 if self.degree else 0, 'degree': self.degree, 'buttons': self.buttons, 'connect': self.connect,
-                'boxes': boxes, 'headers': self.headers if alone else 0,
+                'others': self.others, 'boxes': boxes,
+                'hers': 1 if self.box and self.headers == 1 and self.owner in ('link', 'name') else 0,
+                'headers': self.headers if alone else 0,
                 'owner': self.owner if alone and self.headers == 1 else 'unknown',
+                'compose': bool(alone and draft), 'pills': 1 if alone and draft else 0, 'links': 2 if alone else 0,
                 'composers': (self.composers if self.box else 0) + self.stale,
                 'in_box': self.composers if alone else 0, 'dialogs': 1 if self.wall else 0, 'wall': self.wall,
-                'lists': self.lists if alone else 0, 'loading': self.loading if alone else 0,
+                'lists': lists if alone else 0, 'loading': self.loading if alone else 0,
                 'fresh': fresh if alone else 0, 'sends': self.sends if alone else 0,
                 'enabled': bool(lines(self.draft)) if alone and self.sends == 1 else None,
                 'focused': self.focus if composer else None,
@@ -669,25 +674,22 @@ class Screen:
                 'unknown': sum(1 for who, _ in rows if who == 'unknown'),
                 'last': rows[-1][0] if rows else None,
                 'last_mine': lines(mine[-1]) == text if mine and text is not None else None,
+                'last_same': lines(rows[-1][1]) == text if rows and text is not None else None,
                 'events': [{'from': who, 'at': '2026-12-18T10:00:00Z'} for who, _ in rows][-20:],
-                'hints': self.hints if alone else 0}
+                'hints': self.hints if alone else 0, 'errors': 0}
 
     def click(self, which):
         self.clicks.append(which)
-        if which == 'message':
+        if which in ('message', 'message_forced'):
             if self.opens == 'box':
                 self.box = True
+                self.stale, self.wakes = self.stale + self.wakes, 0
             elif self.opens in ('inmail', 'premium'):
                 self.wall = self.opens
             elif self.opens == 'page':
                 self.url = pagina.ORIGIN + '/messaging/thread/new/'
-        elif which == 'broad':
-            if self.second_opens == 'overlay':
-                self.overlay = True
-            elif self.second_opens == 'page':
-                self.url = pagina.ORIGIN + '/messaging/thread/2-abc==/'
-        elif which == 'broad_close':
-            self.overlay = False
+        elif which == 'close_other':
+            self.stale -= 1
         elif which == 'close':
             if self.stale:
                 self.stale -= 1
@@ -696,10 +698,11 @@ class Screen:
         elif which == 'composer':
             self.focus = self.focuses
         elif which == 'send':
+            mark = 'me' if self.marks else 'unknown'
             if self.sending == 'ok':
-                self.thread.append(('me', self.draft))
+                self.thread.append((mark, self.draft))
             elif self.sending == 'other':
-                self.thread.append(('me', 'otra cosa'))
+                self.thread.append((mark, 'otra cosa'))
             if self.sending != 'lost':
                 self.draft = ''
 
@@ -752,18 +755,23 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         seen = await steps.probe(sending=False)
         self.assertEqual(screen.gotos, ['https://www.linkedin.com/in/ana-ficticia/'])
         self.assertEqual((screen.clicks, screen.typed, screen.thread), (['message', 'close'], [], history))
-        self.assertEqual({k: seen[k] for k in ('degree', 'button', 'clicked', 'opened', 'owner', 'wall', 'refusal', 'reason',
-                                               'sending', 'closed', 'where')},
-                         {'degree': 1, 'button': 1, 'clicked': True, 'opened': True, 'owner': 'link', 'wall': '',
-                          'refusal': '', 'reason': '', 'sending': False, 'closed': True, 'where': '/in'})
+        self.assertEqual({k: seen[k] for k in ('degree', 'button', 'clicked', 'opened', 'owner', 'compose', 'wall', 'refusal',
+                                               'reason', 'sending', 'closed', 'where')},
+                         {'degree': 1, 'button': 1, 'clicked': True, 'opened': True, 'owner': 'link', 'compose': False,
+                          'wall': '', 'refusal': '', 'reason': '', 'sending': False, 'closed': True, 'where': '/in'})
         self.assertEqual(seen['thread'], {'exists': True, 'messages': 2, 'from_me': 1, 'from_member': 1, 'unknown': 0,
                                           'last': 'member',
                                           'events': [{'from': 'me', 'at': '2026-12-18T10:00:00Z'},
                                                      {'from': 'member', 'at': '2026-12-18T10:00:00Z'}]})
         self.assertEqual((seen['composer'], seen['send']), ({'count': 1, 'empty': True}, {'count': 1, 'enabled': False}))
-        self.assertEqual(seen['counts'], {'top': 1, 'badges': 1, 'connect': 0, 'boxes': 1, 'headers': 1, 'composers': 1,
-                                          'dialogs': 0, 'lists': 1, 'loading': 0, 'fresh': 0, 'hints': 0})
-        self.assertEqual(set(seen['digest']), {'top', 'boxes', 'headers', 'editables', 'dialogs'})
+        self.assertEqual(seen['counts'], {'top': 1, 'badges': 1, 'connect': 0, 'others': 0, 'boxes': 1, 'hers': 1,
+                                          'headers': 1, 'pills': 0, 'links': 2, 'composers': 1, 'dialogs': 0, 'lists': 1,
+                                          'loading': 0, 'fresh': 0, 'hints': 0})
+        self.assertEqual(set(seen['digest']), {'top', 'boxes', 'headers', 'editables', 'dialogs', 'events', 'lists'})
+        # What a probe on a contact WITH history is for: each item of the thread, as structure and marks alone.
+        self.assertEqual([(i['theirs'], i['mine']) for i in seen['digest']['events'][0]['items']], [(False, True), (True, False)])
+        self.assertEqual((seen['card']['decision'], seen['outline']['fields_total']), ('click', 1))  # described with the box open
+        self.assertNotIn('broad', seen)
         self.assertNotIn('secreto', json.dumps(seen, ensure_ascii=False))  # directions and times, never what was said
 
     async def test_the_probe_only_clicks_on_a_first_degree_connection_unless_it_is_forced(self):
@@ -812,7 +820,7 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         sent = await steps.send(button, TEXT, 0)
         self.assertEqual(screen.thread, [('me', TEXT)])
         self.assertEqual(screen.clicks, ['message', 'composer', 'send', 'close'])
-        self.assertEqual(sent, {'sent': True, 'ordinal': 1, 'closed': True,
+        self.assertEqual(sent, {'sent': True, 'ordinal': 1, 'closed': True, 'proof': 'direction',
                                 'thread': {'exists': True, 'messages': 1, 'from_me': 1, 'from_member': 0, 'unknown': 0,
                                            'last': 'me', 'events': [{'from': 'me', 'at': '2026-12-18T10:00:00Z'}]}})
         self.assertNotIn('Hola', json.dumps(sent, ensure_ascii=False))
@@ -875,7 +883,9 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         changed = (({'degree': ''}, 'grado'), ({'top': 0, 'degree': '', 'buttons': 0}, 'cabecera'),
                    ({'buttons': 2}, '«Enviar mensaje»'), ({'buttons': 0}, '«Enviar mensaje»'),
                    ({'composers': 2}, 'cuadro de texto (2'), ({'composers': 0}, 'cuadro de texto (0'),
-                   ({'lists': 0}, 'lista de mensajes'), ({'sends': 0}, 'control de enviar (0'),
+                   ({'lists': 2}, 'lista de mensajes'), ({'others': 2}, 'otras personas'),
+                   ({'card': 'ambiguous_name', 'top': 0, 'degree': ''}, 'cabecera del perfil (ambiguous_name)'),
+                   ({'sends': 0}, 'control de enviar (0'),
                    ({'sends': 2}, 'control de enviar (2'), ({'hints': 3}, '3 señales'),
                    ({'stale': 1, 'closable': False}, 'ya había 1'), ({'opens': 'page'}, '/messaging'),
                    ({'lands': '/in/otra-persona/'}, 'no es el perfil'), ({'lands': '/feed/'}, 'no es el perfil'))
@@ -1048,6 +1058,112 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         await steps.send(button, TEXT, 0)
         self.assertEqual((screen.thread, screen.stale, screen.box), ([('me', TEXT)], 0, False))
 
+    # --- 2026-12-29: what the probe of 2026-12-28 showed -----------------------------------------------------------------
+    async def test_a_first_message_goes_into_the_draft_bubble_of_an_empty_thread(self):
+        # As observed: no list at all, her card, one recipient pill, and the send control off until there is text.
+        steps, screen = talk()
+        seen = await steps.probe(sending=False)
+        self.assertEqual((seen['refusal'], seen['compose'], seen['thread'], seen['closed']), ('', True, EMPTY, True))
+        self.assertEqual({k: seen['counts'][k] for k in ('lists', 'fresh', 'hints', 'pills', 'boxes')},
+                         {'lists': 0, 'fresh': 1, 'hints': 0, 'pills': 1, 'boxes': 1})
+        self.assertEqual((seen['composer'], seen['send']), ({'count': 1, 'empty': True}, {'count': 1, 'enabled': False}))
+        self.assertEqual((screen.clicks, screen.typed), (['message', 'close'], []))
+        # A list in a thread without messages is not what was seen, but one is no reason to refuse; two are.
+        steps, screen = talk(lists=1)
+        await steps.ready(TEXT, 'empty', 0)
+
+    async def test_her_profile_ids_come_from_the_control_clicked_and_go_to_every_later_look(self):
+        steps, screen = talk(path='/in/ACoAAB0987654321fedcba/', lands='/in/ana-ficticia/')
+        await steps.ready(TEXT, 'empty', 0)
+        self.assertEqual(screen.asked['ids'], ['acoaab0987654321fedcba', 'acoaab1234567890abcdef'])
+        self.assertLess(screen.scripts.index('WHOSE'), screen.scripts.index('OPENED'))  # read before the click
+        self.assertEqual(screen.scripts.count('WHOSE'), 1)
+        # What cannot be read, or is not a profile id, is not used: her name must then tie the bubble to her.
+        for carries, fails in ((['x', 7, None, 'acoa'], ()), ([], ('WHOSE',))):
+            steps, screen = talk(carries=carries, fails=fails)
+            await steps.ready(TEXT, 'empty', 0)
+            self.assertEqual(screen.asked['ids'], [])
+
+    async def test_every_waited_script_is_polled_slowly_because_each_walks_the_whole_page(self):
+        steps, screen = talk()
+        await steps.send(await steps.ready(TEXT, 'empty', 0), TEXT, 0)
+        self.assertEqual(screen.polls, [(name, mensajes.POLL) for name in ('READY', 'OPENED', 'LOADED', 'SENT')])
+        self.assertGreaterEqual(mensajes.POLL, 250)
+
+    async def test_a_conversation_that_only_shows_with_the_click_is_closed_when_it_is_not_hers(self):
+        # The overlay wakes up with the click (observed: hidden until then): what was left open may show up then.
+        steps, screen = talk(wakes=2)
+        button = await steps.ready(TEXT, 'empty', 0)
+        self.assertEqual(screen.clicks, ['message', 'close_other', 'close_other', 'composer'])
+        await steps.send(button, TEXT, 0)
+        self.assertEqual((screen.thread, screen.stale), ([('me', TEXT)], 0))
+        # They do not close, or none of the bubbles names her: nothing is typed, and tidy closes what it can.
+        for changes, clicks in (({'closable': False}, ['message']), ({'owner': 'other'}, ['message']),
+                                ({'owner': 'unknown'}, ['message'])):
+            with self.subTest(changes=changes):
+                steps, screen = talk(wakes=1, **changes)
+                with self.assertRaises(mensajes.Changed) as caught:
+                    await steps.ready(TEXT, 'empty', 0)
+                self.assertIn('exactamente una conversación abierta (2', str(caught.exception))
+                self.assertEqual((screen.clicks, screen.typed), (clicks, []))
+        steps, screen = talk(wakes=1, owner='other')
+        with self.assertRaises(mensajes.Changed):
+            await steps.ready(TEXT, 'empty', 0)
+        self.assertTrue(await steps.tidy())
+        self.assertEqual((screen.stale, screen.box, screen.typed), (0, False, []))
+        # The probe that left a draft open on 2026-12-28 (its wording for «close» matched nothing): the next one closes.
+        steps, screen = talk(stale=1)
+        seen = await steps.probe(sending=False)
+        self.assertEqual((seen['refusal'], seen['closed'], screen.clicks), ('', True, ['close', 'message', 'close']))
+
+    async def test_a_first_message_is_proven_by_being_the_threads_only_one_when_its_mark_is_not_known(self):
+        # How the overlay marks the account's own messages has never been seen: the one message of a thread that was
+        # empty, reading exactly as the text typed and not marked as hers, is the proof.
+        steps, screen = talk(marks=False)
+        sent = await steps.send(await steps.ready(TEXT, 'empty', 0), TEXT, 0)
+        self.assertEqual((sent['sent'], sent['proof'], sent['ordinal'], sent['closed']), (True, 'sole', 1, True))
+        self.assertEqual(sent['thread'], {'exists': True, 'messages': 1, 'from_me': 0, 'from_member': 0, 'unknown': 1,
+                                          'last': 'unknown', 'events': [{'from': 'unknown', 'at': '2026-12-18T10:00:00Z'}]})
+        self.assertEqual(screen.clicks.count('send'), 1)
+        # Never for another text, for a second message beside it, or for one marked as hers.
+        for after in ({'sending': 'other'}, {'sending': 'lost'}):
+            with self.subTest(after=after):
+                steps, screen = talk(marks=False, **after)
+                button = await steps.ready(TEXT, 'empty', 0)
+                with self.assertRaises(TimeoutError):
+                    await steps.send(button, TEXT, 0)
+        for extra in (('unknown', 'x'), ('member', TEXT)):
+            with self.subTest(extra=extra):
+                steps, screen = talk(marks=False)
+                button = await steps.ready(TEXT, 'empty', 0)
+                screen.thread.append(extra)
+                with self.assertRaises(TimeoutError):
+                    await steps.send(button, TEXT, 0)
+                self.assertEqual(screen.clicks.count('send'), 1)
+        steps, screen = talk(marks=False, sending='lost')
+        button = await steps.ready(TEXT, 'empty', 0)
+        screen.thread.append(('member', TEXT))  # hers, with the very same words: not ours
+        with self.assertRaises(TimeoutError):
+            await steps.send(button, TEXT, 0)
+        # And never for the second of a pair: a thread that already holds an unmarked message refuses before typing.
+        steps, screen = talk(thread=[('unknown', 'Hola Ana')])
+        with self.assertRaises(mensajes.Changed) as caught:
+            await steps.ready('Y una pregunta', 'last_from_me', 1)
+        self.assertIn('dirección no se reconoce', str(caught.exception))
+        self.assertEqual((screen.typed, 'send' in screen.clicks), ([], False))
+        # The proof is judged again outside the page, by the same rule.
+        steps, screen = talk(marks=False)
+        button = await steps.ready(TEXT, 'empty', 0)
+        steps.blank = False
+        real = screen.wait_for_function
+
+        async def easy(script, arg=None, timeout=None, polling=None):
+            if script is not mensajes.SENT:
+                await real(script, arg, timeout, polling)
+        screen.wait_for_function = easy
+        with self.assertRaises(mensajes.Changed):
+            await steps.send(button, TEXT, 0)
+
     # --- H4: who she is to the store ---------------------------------------------------------------------------------------
     async def test_she_is_known_by_the_identifier_asked_and_by_the_address_her_profile_landed_on(self):
         steps, screen = talk(path='/in/ACoAAB1234567890abcdef/', lands='/in/Ana-Ficticia/')
@@ -1110,157 +1226,100 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
                 await steps.probe(sending=False)
 
     # --- 2026-12-28: the first probe on the real account found no top card, and so said nothing about the page -------------
-    async def test_a_profile_whose_top_card_is_not_recognized_still_gets_its_outline(self):
-        steps, screen = talk(top=0, degree='', buttons=0)
-        seen = await steps.probe(sending=False)
-        self.assertEqual((seen['refusal'], seen['counts']['top'], seen['digest']['top']), ('message_screen', 0, []))
-        self.assertIn('cabecera del perfil', seen['reason'])
-        # The outline hangs from no ASSUMED selector: it is there, whole, as the page gave it.
-        self.assertEqual(seen['outline']['page']['path'], '/in/ana-ficticia/')
-        self.assertEqual([c['message_like'] for c in seen['outline']['controls']], [True])
-        self.assertEqual((seen['read'], seen['overrides']), (True, []))
-        # The second look ran, decided «none» and clicked nothing.
-        self.assertEqual((seen['broad']['decision'], seen['broad']['clicked'], seen['clicked']), ('none', None, False))
-        self.assertNotIn('outline', seen['broad'])
-        self.assertEqual((screen.clicks, screen.typed, screen.gotos), ([], [], ['https://www.linkedin.com/in/ana-ficticia/']))
+    async def test_a_profile_whose_top_card_is_not_recognized_still_gets_its_outline_and_why(self):
+        for card in ('none', 'no_name', 'none_near_name', 'ambiguous_name', 'not_profile'):
+            with self.subTest(card=card):
+                steps, screen = talk(top=0, degree='', buttons=0, card=card)
+                seen = await steps.probe(sending=False)
+                self.assertEqual((seen['refusal'], seen['counts']['top'], seen['digest']['top']), ('message_screen', 0, []))
+                self.assertIn(f'cabecera del perfil ({card})', seen['reason'])
+                # The outline hangs from no selector: it is there, whole, as the page gave it; and `card` says why.
+                self.assertEqual(seen['outline']['page']['path'], '/in/ana-ficticia/')
+                self.assertEqual([c['message_like'] for c in seen['outline']['controls']], [True])
+                self.assertEqual((seen['read'], seen['overrides'], seen['card']['decision']), (True, [], card))
+                self.assertEqual((seen['clicked'], screen.clicks, screen.typed, screen.gotos),
+                                 (False, [], [], ['https://www.linkedin.com/in/ana-ficticia/']))
 
     async def test_a_description_that_fails_never_takes_the_rest_of_the_answer_with_it(self):
-        for fails, missing in ((('DIGEST',), 'digest'), (('OUTLINE',), 'outline'), (('BROAD_LOOK',), 'broad'),
-                               (('LOOK',), 'read')):
+        for fails, missing in ((('DIGEST',), 'digest'), (('OUTLINE',), 'outline'), (('CARD',), 'card'), (('LOOK',), 'read')):
             with self.subTest(fails=fails):
                 steps, screen = talk(top=0, degree='', fails=fails)
                 seen = await steps.probe(sending=False)
                 self.assertEqual(seen['refusal'], 'message_screen')
                 self.assertEqual(seen['outline'] is None, missing == 'outline')
-                self.assertEqual(seen['digest']['top'], [])
+                self.assertEqual(seen['card'] is None, missing == 'card')
+                self.assertEqual(seen['digest'], mensajes.NO_DIGEST if missing == 'digest' else {**seen['digest'], 'top': []})
                 self.assertEqual(seen['read'], missing != 'read')
-                if missing == 'broad':
-                    self.assertEqual((seen['broad']['decision'], seen['broad']['failed']), ('', 'look: RuntimeError'))
                 # A driver's error may quote the page: only its kind is kept.
                 self.assertNotIn('secreto', json.dumps(seen, ensure_ascii=False))
                 self.assertEqual((screen.clicks, screen.typed), ([], []))
 
-    async def test_the_second_look_clicks_only_the_one_control_of_a_first_degree_connection_and_types_nothing(self):
-        steps, screen = talk(top=0, degree='', second='click')
-        seen = await steps.probe(sending=False)
-        second = seen['broad']
-        self.assertEqual((screen.clicks, screen.typed), (['broad', 'broad_close'], []))
-        self.assertEqual((second['decision'], second['moved'], second['opened'], second['closed'], second['failed']),
-                         ('click', '', True, True, ''))
-        self.assertEqual(second['clicked'], {'tag': 'a', 'label': 'Message Ana Ficticia', 'href': '/messaging/compose/',
-                                             'hit': True})  # exactly what was clicked
-        # Described again with the conversation open, by the outline and by what surrounds a text box.
-        self.assertEqual((second['outline']['fields_total'], len(second['digest']['editables'])), (1, 1))
-        self.assertEqual(seen['outline']['fields_total'], 0)  # the first outline is the profile before the click
-        # The summary stays ASSUMED's: its control was not found and not clicked, and the refusal is still the answer.
-        self.assertEqual((seen['refusal'], seen['clicked'], seen['opened'], seen['closed']), ('message_screen', False, False, True))
-        # Anything but an unambiguous «click» clicks nothing: none, two, another person's, not 1st degree, no mark.
-        for decision in ('none', 'ambiguous', 'ambiguous_name', 'none_near_name', 'no_name', 'other_profiles_in_scope',
-                         'no_degree', 'degree_unclear', 'not_first', 'not_profile', ''):
-            with self.subTest(decision=decision):
-                steps, screen = talk(top=0, degree='', second=decision)
+    async def test_one_rule_decides_the_click_for_the_probe_and_for_a_send(self):
+        # Anything but an unambiguous «click» clicks nothing: none, two, another person's beside it, not 1st degree, no
+        # mark. (The rule itself runs in the page: here it is the fake's answer.)
+        for card in ('none', 'none_in_card', 'ambiguous', 'ambiguous_name', 'none_near_name', 'no_name',
+                     'other_profiles_in_scope', 'no_degree', 'degree_unclear', 'not_first', 'not_profile', ''):
+            with self.subTest(card=card):
+                steps, screen = talk(card=card)
+                with self.assertRaises(mensajes.Changed):
+                    await steps.ready(TEXT, 'empty', 0)
+                self.assertEqual((screen.clicks, screen.typed), ([], []))
+                steps, screen = talk(card=card)
                 seen = await steps.probe(sending=False)
-                self.assertEqual((seen['broad']['decision'], seen['broad']['clicked']), (decision, None))
-                self.assertEqual((screen.clicks, screen.typed, 'BROAD_PICK' in screen.scripts), ([], [], False))
-                self.assertNotIn('outline', seen['broad'])
-
-    async def test_the_second_look_is_not_run_when_assumed_read_the_screen_or_the_page_is_not_her_profile(self):
-        for changes in ({}, {'degree': '· 2º'}, {'degree': '· 2º', 'top': 1, 'second': 'click'},
-                        {'buttons': 0, 'connect': 1, 'second': 'click'}, {'opens': 'nothing', 'second': 'click'},
-                        {'opens': 'inmail', 'second': 'click'}, {'lands': '/feed/', 'second': 'click'},
-                        {'lands': '/in/otra-persona/', 'second': 'click'}):
+                self.assertEqual((seen['refusal'], seen['clicked'], screen.clicks), ('message_screen', False, []))
+        # Forced, the probe clicks whatever her degree reads, but never with two controls or other profiles beside it.
+        for changes, clicks in (({'degree': '2'}, ['message', 'close']), ({'degree': ''}, ['message', 'close']),
+                                ({'degree': '2', 'buttons': 2}, []), ({'degree': '2', 'others': 1}, [])):
             with self.subTest(changes=changes):
                 steps, screen = talk(**changes)
-                seen = await steps.probe(sending=False)
-                self.assertIsNone(seen['broad'])
-                self.assertNotIn('BROAD_LOOK', screen.scripts)
-                self.assertNotIn('broad', screen.clicks)
-                self.assertIsNotNone(seen['outline'])
-        # ...and when it is: the top card ASSUMED does not know, an unread degree, or not exactly one control of ASSUMED's.
-        for changes in ({'top': 0, 'degree': ''}, {'degree': ''}, {'buttons': 2}, {'buttons': 0}):
-            with self.subTest(changes=changes):
-                steps, screen = talk(second='click', **changes)
-                seen = await steps.probe(sending=False)
-                self.assertEqual((seen['broad']['decision'], screen.clicks), ('click', ['broad', 'broad_close']))
+                await steps.probe(sending=False, force=True)
+                self.assertEqual((screen.clicks, screen.typed), (clicks, []))
 
-    async def test_a_click_that_leads_to_a_whole_page_is_described_and_then_her_profile_is_left_as_it_was(self):
-        steps, screen = talk(top=0, degree='', second='click', second_opens='page')
+    async def test_a_click_that_leads_to_a_whole_page_is_described_and_refused(self):
+        steps, screen = talk(opens='page')
         seen = await steps.probe(sending=False)
-        second = seen['broad']
-        self.assertEqual((second['moved'], second['opened'], second['returned'], second['closed']),
-                         ('/messaging/thread/2-abc==/', True, True, None))
-        self.assertEqual(second['outline']['page']['path'], '/messaging/thread/2-abc==/')  # described, not refused
-        self.assertEqual((screen.clicks, screen.typed, screen.backs), (['broad'], [], 1))
-        self.assertEqual((screen.url, len(screen.gotos)), ('https://www.linkedin.com/in/ana-ficticia/', 1))
-        self.assertTrue(seen['closed'])
-        # «Back» that does not land on her profile: her address is loaded again; and when that fails too, it says so.
-        steps, screen = talk(top=0, degree='', second='click', second_opens='page', back_works=False)
-        seen = await steps.probe(sending=False)
-        self.assertEqual((seen['broad']['returned'], len(screen.gotos), screen.typed), (True, 2, []))
-        ticks = iter([0, 10, 80, 80])  # started, before the click, and then too late to load her profile again
-        steps, screen = talk(top=0, degree='', second='click', second_opens='page', back_works=False,
-                             clock=lambda: next(ticks, 80))
-        seen = await steps.probe(sending=False)
-        self.assertEqual((seen['broad']['returned'], seen['closed'], len(screen.gotos)), (False, False, 1))
+        self.assertEqual((seen['refusal'], seen['where'], seen['opened'], screen.typed), ('message_screen', '/messaging', False, []))
+        self.assertIn('/messaging', seen['reason'])
+        self.assertEqual(seen['outline']['page']['path'], '/messaging/thread/new/')  # described, not only refused
         # LinkedIn pushing back on the page it led to stops the account: it is not something to describe.
-        steps, screen = talk(top=0, degree='', second='click', second_opens='page')
+        steps, screen = talk(opens='page')
         screen.click = lambda which, real=screen.click: (real(which), setattr(steps.page, 'why', 'la página está en /checkpoint'))
         with self.assertRaises(pagina.Stop):
             await steps.probe(sending=False)
 
-    async def test_the_second_look_gives_up_without_clicking_when_time_is_short_or_the_page_changed(self):
-        ticks = iter([0, 50])
-        steps, screen = talk(top=0, degree='', second='click', clock=lambda: next(ticks, 50))
-        seen = await steps.probe(sending=False)
-        self.assertEqual((seen['broad']['decision'], seen['broad']['clicked'], screen.clicks), ('late', None, []))
-        steps, screen = talk(top=0, degree='', second='click', second_gone=True)
-        seen = await steps.probe(sending=False)
-        self.assertEqual((seen['broad']['decision'], seen['broad']['clicked'], screen.clicks), ('changed', None, []))
-        # Nothing answered the click: said, and nothing else is touched.
-        steps, screen = talk(top=0, degree='', second='click', second_opens='nothing')
-        seen = await steps.probe(sending=False)
-        self.assertEqual((seen['broad']['opened'], seen['broad']['closed'], screen.clicks, screen.typed), (False, True, ['broad'], []))
-
-    async def test_a_send_never_takes_the_second_look_or_the_outline(self):
-        for changes in ({'top': 0, 'degree': ''}, {'degree': ''}, {'buttons': 2}, {'buttons': 0}):
-            with self.subTest(changes=changes):
-                steps, screen = talk(second='click', **changes)
-                with self.assertRaises(mensajes.Changed):
-                    await steps.ready(TEXT, 'empty', 0)
-                self.assertEqual((screen.clicks, screen.typed), ([], []))
-                self.assertFalse({'OUTLINE', 'BROAD_LOOK', 'BROAD_PICK', 'BROAD_OPENED'} & set(screen.scripts))
+    async def test_a_send_never_runs_a_script_of_the_probes(self):
         for step in (mensajes.Conversation.open, mensajes.Conversation.ready, mensajes.Conversation.send,
-                     mensajes.Conversation.settle, mensajes.Conversation.tidy, mensajes.Conversation.close):
+                     mensajes.Conversation.settle, mensajes.Conversation.alone, mensajes.Conversation.tidy,
+                     mensajes.Conversation.close):
             source = inspect.getsource(step)
-            for word in ('broad(', 'BROAD_', 'OUTLINE', 'shut('):
+            for word in ('OUTLINE', 'DIGEST', 'CARD', 'describe('):
                 self.assertNotIn(word, source, step.__name__)
-        # The send itself is as it was: the happy path leaves once, with no script of the probe's.
         steps, screen = talk()
         button = await steps.ready(TEXT, 'empty', 0)
         self.assertTrue((await steps.send(button, TEXT, 0))['sent'])
         self.assertEqual(screen.clicks, ['message', 'composer', 'send', 'close'])
-        self.assertEqual(set(screen.scripts), {'LOOK', 'PICK', 'OPENED', 'LOADED', 'SENT'})
+        self.assertEqual(set(screen.scripts), {'READY', 'LOOK', 'PICK', 'WHOSE', 'OPENED', 'LOADED', 'SENT'})
 
     async def test_corrected_selectors_are_what_the_steps_look_for_and_the_browser_has_the_last_word(self):
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, mensajes.OVERRIDES).write_text(json.dumps({'top': 'main [data-view-name="tarjeta"]',
+            Path(tmp, mensajes.OVERRIDES).write_text(json.dumps({'box': 'aside [data-view-name="burbuja"]',
                                                                'message': '^mensaje directo$'}))
             chosen, keys = mensajes.selectors(tmp)
         steps, screen = talk(selectors=chosen, overrides=keys)
         seen = await steps.probe(sending=False)
-        self.assertEqual((seen['overrides'], seen['refusal']), (['message', 'top'], ''))
-        self.assertEqual((screen.asked['top'], screen.asked['message'], screen.asked['box']),
-                         ('main [data-view-name="tarjeta"]', '^mensaje directo$', mensajes.ASSUMED['box']))
+        self.assertEqual((seen['overrides'], seen['refusal']), (['box', 'message'], ''))
+        self.assertEqual((screen.asked['box'], screen.asked['message'], screen.asked['send']),
+                         ('aside [data-view-name="burbuja"]', '^mensaje directo$', mensajes.MARKUP['send']))
         self.assertEqual(screen.scripts[0], 'VALID')
         # Without a file nothing is checked and nothing changes.
         steps, screen = talk()
         self.assertEqual(((await steps.probe(sending=False))['overrides'], 'VALID' in screen.scripts), ([], False))
-        self.assertEqual({k: screen.asked[k] for k in mensajes.ASSUMED}, mensajes.ASSUMED)
+        self.assertEqual({k: screen.asked[k] for k in mensajes.MARKUP}, mensajes.MARKUP)
         # A corrected key the browser refuses: nothing is looked for or clicked with it, by the probe or by a send.
-        steps, screen = talk(selectors=chosen, overrides=keys, invalid=['top'], second='click')
+        steps, screen = talk(selectors=chosen, overrides=keys, invalid=['box'])
         seen = await steps.probe(sending=False)
-        self.assertEqual((seen['refusal'], screen.clicks, screen.typed, seen['broad']), ('message_screen', [], [], None))
-        self.assertIn('top', seen['reason'])
+        self.assertEqual((seen['refusal'], screen.clicks, screen.typed), ('message_screen', [], []))
+        self.assertIn('box', seen['reason'])
         self.assertIn(mensajes.OVERRIDES, seen['reason'])
         self.assertIsNotNone(seen['outline'])
         steps, screen = talk(selectors=chosen, overrides=keys, invalid=['message'])
@@ -1269,23 +1328,26 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((screen.clicks, screen.typed, screen.scripts), ([], [], ['VALID']))
 
     def test_the_corrections_file_is_taken_whole_or_not_at_all(self):
-        base = {**mensajes.ASSUMED, **mensajes.BROAD}
+        base = dict(mensajes.MARKUP)
         self.assertEqual(mensajes.selectors(None), (base, []))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, mensajes.OVERRIDES)
             self.assertEqual(mensajes.selectors(tmp), (base, []))  # no file: as written in the code
             path.write_text('{}')
             self.assertEqual(mensajes.selectors(Path(tmp)), (base, []))
-            path.write_text(json.dumps({'top': 'main > div', 'broad_degree': '^· ([123])$', 'close': '^cerrar$'}))
+            path.write_text(json.dumps({'box': 'aside > div', 'degree': '^· ([123])$', 'close': '^cerrar$'}))
             chosen, keys = mensajes.selectors(tmp)
-            self.assertEqual(keys, ['broad_degree', 'close', 'top'])
-            self.assertEqual(chosen, {**base, 'top': 'main > div', 'broad_degree': '^· ([123])$', 'close': '^cerrar$'})
-            self.assertEqual(base, {**mensajes.ASSUMED, **mensajes.BROAD})  # the code's own are never changed
-            bad = ('{', '', 'null', '[]', '"top"', '{"cabecera": "main"}', '{"top": 7}', '{"top": null}',
-                   '{"top": ["main"]}', '{"top": ""}', '{"top": " main"}', '{"top": "   "}',
-                   json.dumps({'top': 'a' * (mensajes.OVERRIDE_CHARS + 1)}), json.dumps({'top': 'main\nsection'}),
-                   json.dumps({'message': '^(mensaje'}), json.dumps({'top': 'main', 'script': 'alert(1)'}),
-                   json.dumps({'top': 'main', 'text': 'hola'}), json.dumps({'top': 'x' * 200, 'box': ' ' * 20000}))
+            self.assertEqual(keys, ['box', 'close', 'degree'])
+            self.assertEqual(chosen, {**base, 'box': 'aside > div', 'degree': '^· ([123])$', 'close': '^cerrar$'})
+            self.assertEqual(base, mensajes.MARKUP)  # the code's own are never changed
+            bad = ('{', '', 'null', '[]', '"box"', '{"cabecera": "main"}', '{"box": 7}', '{"box": null}',
+                   '{"box": ["main"]}', '{"box": ""}', '{"box": " main"}', '{"box": "   "}',
+                   json.dumps({'box': 'a' * (mensajes.OVERRIDE_CHARS + 1)}), json.dumps({'box': 'main\nsection'}),
+                   json.dumps({'message': '^(mensaje'}), json.dumps({'box': 'main', 'script': 'alert(1)'}),
+                   json.dumps({'box': 'main', 'text': 'hola'}), json.dumps({'box': 'main', 'ids': 'x'}),
+                   json.dumps({'box': 'x' * 200, 'send': ' ' * 20000}),
+                   # The keys of before 2026-12-29 are gone: a file that still names one is refused, never half used.
+                   json.dumps({'top': 'main section'}), json.dumps({'broad_message': '^mensaje$'}))
             for content in bad:
                 with self.subTest(content=content[:40]):
                     path.write_text(content)
@@ -1299,33 +1361,70 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
             path.mkdir()  # not a file at all
             with self.assertRaises(mensajes.BadOverrides):
                 mensajes.selectors(tmp)
-        # Every key is one or the other: a CSS selector the browser checks, or a wording Python can compile.
+        # Every key is one or the other: a CSS selector the browser checks, or a wording Python can compile. And every
+        # key says whether a probe on the real account showed it.
         self.assertTrue(set(mensajes.REGEXES) <= set(base))
+        self.assertEqual(sorted(mensajes.OBSERVED + mensajes.INFERRED), sorted(base))
+        self.assertFalse(set(mensajes.OBSERVED) & set(mensajes.INFERRED))
+        self.assertTrue({'theirs', 'mine', 'list', 'event', 'body', 'loading'} <= set(mensajes.INFERRED))
         for key in mensajes.REGEXES:
             mensajes.re.compile(base[key])
-        self.assertEqual([bool(mensajes.re.match(base['broad_degree'], t, mensajes.re.I)) for t in
-                          ('· 1st', '1er', '2º', '· 3', '1st degree connection', '3', '12', 'Premium', '1 comment')],
-                         [True, True, True, True, True, False, False, False, False])
-        self.assertEqual([bool(mensajes.re.match(base['broad_message'], t, mensajes.re.I)) for t in
-                          ('Message', 'Enviar mensaje', 'Mensaje', 'Messaging', 'Message Bea', 'Send a message')],
-                         [True, True, True, False, False, False])
 
-    def test_the_outline_script_keeps_what_a_conversation_says_out_of_the_answer(self):
-        # CI cannot run the script: these are the lines of it that hold the rule, so a change to them is a choice.
-        lib = mensajes.LIB
+        def matches(key, texts):
+            return [bool(mensajes.re.search(base[key], t, mensajes.re.I)) for t in texts]
+        self.assertEqual(matches('degree', ('· 1st', '· 1er', '2º', '· 3', '1st degree connection', 'Contacto de 1er grado',
+                                            '3', '12', 'Premium', '1 comment')),
+                         [True, True, True, True, True, True, False, False, False, False])
+        self.assertEqual(matches('message', ('Message', 'Enviar mensaje', 'Mensaje', 'Messaging', 'Message Bea',
+                                             'Send a message', 'Redactar mensaje')),
+                         [True, True, True, False, False, False, False])
+        self.assertEqual(matches('message_label', ('Enviar mensaje a Bea Ficticia', 'Message Bea', 'Enviar mensaje')),
+                         [True, True, False])
+        # What closes a bubble: the draft's wording as the real account showed it, and never what minimizes it or
+        # takes a recipient out.
+        self.assertEqual(matches('close', ('Cierra el borrador de la conversación', 'Cierra tu conversación con Ana Ficticia',
+                                           'Cerrar tu conversación con Ana Ficticia', 'Close your conversation with Ana',
+                                           'Close your draft conversation', 'Minimiza tu conversación',
+                                           'Eliminar a Ana Ficticia', 'Cerrar menú de saltar', 'Abrir las opciones de envío')),
+                         [True, True, True, True, True, False, False, False, False])
+
+    def test_the_scripts_keep_what_a_conversation_says_out_of_the_answer_and_share_one_walk_of_the_page(self):
+        # CI cannot run the scripts: these are the lines of them that hold the rules, so a change to them is a choice.
+        lib, see = mensajes.LIB, mensajes.SEE
         self.assertIn("const talk = e => PAGE_TALK || above(e) || !!fixed(e) || !!inside(e);", lib)
         self.assertIn("if (field || !t) put('label', cut(e.getAttribute('aria-label'), 80));", lib)
         self.assertIn("else if (e.tagName === 'BUTTON' && !item && text && text.length <= 40) o.text = text;", lib)
         self.assertIn("else o.has_text = norm(e.tagName === 'TEXTAREA' ? e.value : e.textContent).length > 0;", mensajes.OUTLINE)
-        for script in (mensajes.OUTLINE, mensajes.BROAD_LOOK, mensajes.BROAD_PICK, mensajes.BROAD_OPENED):
-            self.assertIn(lib, script)  # one code finds what is described, decided on and clicked
-            for word in ('.type(', '.fill(', 'dispatchEvent', '.value =', 'innerHTML', 'outerHTML', '.click(', 'fetch('):
-                self.assertNotIn(word, script)
-        # The second look only says «click» at the end of every check, and names the person by the page's own title.
+        scripts = {name: getattr(mensajes, name) for name in ('READY', 'LOOK', 'WHOSE', 'PICK', 'OPENED', 'LOADED', 'SENT',
+                                                              'DIGEST', 'OUTLINE', 'CARD')}
+        self.assertEqual(len(set(scripts.values())), len(scripts))
+        for name, script in scripts.items():
+            self.assertIn(lib, script, name)  # one code finds what is described, decided on and clicked
+            self.assertEqual(see in script, name not in ('OUTLINE', 'CARD'), name)
+            for word in ('.type(', '.fill(', 'dispatchEvent', '.value =', 'innerHTML', 'outerHTML', '.click(', 'fetch(',
+                         'document.querySelector'):
+                self.assertNotIn(word, script, name)
+        # The walk goes into open shadow roots (the conversation lives in one), and so does the reading of the focus.
+        self.assertIn("if (e.shadowRoot) { hosts.push(e); if (depth < 4) sweep(e.shadowRoot, depth + 1); }", lib)
+        self.assertIn("const q = sel => every.filter(e => !inside(e).includes('frame') && e.matches(sel));", see)
+        self.assertIn("active.shadowRoot.activeElement", see)
+        # The bubble is a role=dialog itself: it is never taken for a wall.
+        self.assertIn("filter(d => !boxes.some(b => b === d || b.contains(d)))", see)
+        # The card only says «click» at the end of every check, and names the person by the page's own title.
         self.assertEqual(lib.count("report.decision = 'click';"), 1)
         for check in ("if (mine.length !== 1) return done('ambiguous');", "if (report.others) return done('other_profiles_in_scope');",
                       "if (!near.length) return done('no_degree');", "if (near.some(m => m.digit !== '1')) return done('not_first');"):
             self.assertLess(lib.index(check), lib.index("report.decision = 'click';"))
+        self.assertIn("const sure = r.in_scope === 1 && !r.others && (which === 'message_forced' || r.decision === 'click');", see)
+        # A draft is hers only with ONE recipient that reads as her name; a link known to be someone else's refuses.
+        for rule in ("else if (compose && pills.length !== 1) is = pills.length ? 'other' : 'unknown';",
+                     "else if (against) is = 'other';", "else if (compose && !named) is = 'other';"):
+            self.assertLess(see.index(rule), see.index("else if (links.length && links.every(hers)) is = 'link';"))
+        # The thread's items are described as structure alone.
+        bare = mensajes.DIGEST[mensajes.DIGEST.index('const bare ='):mensajes.DIGEST.index('const item = e =>')]
+        for word in ('innerText', 'textContent', 'aria-label', 'href'):
+            self.assertNotIn(word, bare)
+        self.assertIn("if (field || (!talk && !item)) put('label'", mensajes.DIGEST)
 
     def test_what_is_kept_of_a_member_and_of_a_text_and_how_her_degree_is_read(self):
         self.assertEqual(mensajes.member_key('/in/Ana-Ficticia/'), mensajes.member_key('/in/ana-ficticia/'))
@@ -1338,13 +1437,12 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([mensajes.degree(t) for t in ('· 1er', '1st', ' 2º', '3er+', '', 'Premium', None)],
                          [1, 1, 2, 3, None, None, None])
 
-    def test_the_assumed_selectors_name_both_directions_the_header_and_the_signs_of_a_loaded_thread(self):
-        for key in ('header', 'mine', 'theirs', 'fresh', 'loading'):
-            self.assertTrue(mensajes.ASSUMED[key], key)
-        self.assertNotEqual(mensajes.ASSUMED['mine'], mensajes.ASSUMED['theirs'])
-        # The digest never reads an accessible name inside the conversation except of a button, an input or a text box.
-        self.assertIn("if (field || (!talk && !item)) put('label'", mensajes.DIGEST)
+    def test_the_selectors_name_both_directions_the_header_and_the_signs_of_a_loaded_thread(self):
+        for key in ('header', 'compose', 'recipient', 'mine', 'theirs', 'fresh', 'loading', 'close', 'closer'):
+            self.assertTrue(mensajes.MARKUP[key], key)
+        self.assertNotEqual(mensajes.MARKUP['mine'], mensajes.MARKUP['theirs'])
         self.assertEqual(EMPTY, mensajes.thread({**EMPTY, 'hints': 0}))
+        self.assertEqual(set(mensajes.BLANK), set(Screen(url='https://www.linkedin.com/in/ana-ficticia/').look({'text': None})))  # a look that failed has every key
 
 
 # --- the probe by hand (python -m navegador mensaje) -----------------------------------------------------------------------
@@ -1387,40 +1485,45 @@ class ProbeCommandTests(unittest.TestCase):
             self.assertEqual(code, sondeo.BROKEN)
             self.assertIn('No se reconoce el grado.', lines[-1])
 
-    def test_the_summary_says_what_the_outline_and_the_second_look_found_and_the_file_keeps_them(self):
-        control = {'tag': 'a', 'label': 'Message Ana Ficticia', 'href': '/messaging/compose/', 'message_like': True}
-        seen = {'degree': None, 'button': 0, 'clicked': False, 'opened': False, 'wall': '', 'refusal': 'message_screen',
-                'reason': 'No se reconoce la cabecera del perfil.', 'sending': False, 'closed': True, 'thread': {},
-                'composer': {}, 'send': {}, 'digest': {'top': []}, 'overrides': ['degree', 'top'],
-                'outline': {'page': {'path': '/in/ana-ficticia/', 'h1': 0, 'h2': 3, 'main': 1, 'dialogs': 0, 'iframes': 1,
+    def test_the_summary_says_what_the_outline_the_card_and_the_thread_showed_and_the_file_keeps_them(self):
+        control = {'tag': 'a', 'label': 'Enviar mensaje a Ana Ficticia', 'href': '/messaging/compose/', 'message_like': True}
+        item = {'tag': 'div', 'class': 'msg-s-event-listitem', 'theirs': True, 'mine': False, 'body': True, 'inside': []}
+        seen = {'degree': 1, 'button': 1, 'clicked': True, 'opened': True, 'compose': False, 'wall': '',
+                'refusal': 'message_screen', 'reason': 'Hay 1 mensajes cuya dirección no se reconoce.', 'sending': False,
+                'closed': True, 'thread': {}, 'composer': {}, 'send': {}, 'overrides': ['box', 'degree'],
+                'counts': {'pills': 0, 'links': 2, 'lists': 1, 'fresh': 0, 'hints': 3},
+                'digest': {'top': [], 'events': [{'by': 'event', 'total': 9, 'items': [item, {**item, 'theirs': False}]}]},
+                'outline': {'page': {'path': '/in/ana-ficticia/', 'h1': 0, 'h2': 3, 'main': 1, 'dialogs': 1, 'iframes': 1,
                                      'shadow_hosts': 1}, 'controls': [control], 'controls_total': 40,
-                            'degrees': [{'digit': '1'}], 'fields_total': 0, 'errors': []},
-                'broad': {'decision': 'click', 'candidates': 1, 'in_scope': 1, 'clicked': control,
-                          'moved': '/messaging/thread/2-abc==/', 'opened': True, 'returned': True, 'closed': None,
-                          'tabs': [], 'failed': '', 'outline': {'page': {'path': '/messaging/thread/2-abc==/'}}}}
+                            'degrees': [{'digit': '1'}], 'fields_total': 1, 'errors': []},
+                'card': {'decision': 'click', 'candidates': 1, 'in_scope': 1, 'badges': 1, 'others': 0, 'found': [control]}}
         with tempfile.TemporaryDirectory() as tmp:
             code, lines, _ = self.run_probe(seen, tmp)
             text = '\n'.join(lines)
             self.assertEqual(code, sondeo.BROKEN)
-            self.assertIn('selectores corregidos por el archivo del volumen: degree, top', text)
+            self.assertIn('selectores corregidos por el archivo del volumen: box, degree', text)
             self.assertIn('0 h1, 3 h2', text)
             self.assertIn('1 controles descritos de 40 (1 con nombre de «mensaje»)', text)
             self.assertIn('marcas de grado: 1;', text)
-            self.assertIn('[click]', text)
-            self.assertIn('llevó a otra página (/messaging/thread), de vuelta en el perfil: sí; no se escribió nada', text)
-            # The terminal gets counts and our own words: her name and the thread's id stay in the file.
-            for private in ('Ana Ficticia', '2-abc', '"outline"'):
+            self.assertIn('cabecera del perfil: un solo control de mensaje de esta persona, leída como de primer grado [click]', text)
+            self.assertIn('conversación: hilo; destinatarios 0, enlaces a su perfil 2, listas 1', text)
+            self.assertIn('elementos del hilo descritos: 2 de 9 (hallados por event); marcados como de ella 1, como de la cuenta 0', text)
+            # The terminal gets counts and our own words: her name stays in the file.
+            for private in ('Ana Ficticia', '"outline"', 'msg-s-event'):
                 self.assertNotIn(private, text)
             saved = json.loads(next((Path(tmp) / 'sondeos').glob('*.json')).read_text())
-            self.assertEqual((saved['outline'], saved['broad']), (seen['outline'], seen['broad']))
-            # Not run, or an answer of the service before this change: said in one line, nothing breaks.
-            code, lines, _ = self.run_probe({**seen, 'broad': None, 'outline': None, 'overrides': []}, tmp)
+            self.assertEqual((saved['outline'], saved['card'], saved['digest']), (seen['outline'], seen['card'], seen['digest']))
+            # A draft says so; an answer without these parts (not run, or of the service before this change) breaks nothing.
+            code, lines, _ = self.run_probe({**seen, 'compose': True, 'digest': {'top': []}}, tmp)
+            self.assertIn('conversación: borrador (sin hilo todavía)', '\n'.join(lines))
+            self.assertNotIn('elementos del hilo', '\n'.join(lines))
+            code, lines, _ = self.run_probe({**seen, 'card': None, 'outline': None, 'overrides': [], 'opened': False,
+                                             'broad': {'decision': 'click'}}, tmp)
             self.assertIn('esquema de la página: NO se pudo obtener', '\n'.join(lines))
-            self.assertNotIn('segunda mirada', '\n'.join(lines))
-            code, lines, _ = self.run_probe({**seen, 'broad': {'decision': 'not_first', 'candidates': 1, 'in_scope': 1,
-                                                               'clicked': None}}, tmp)
+            for gone in ('cabecera del perfil', 'conversación:', 'segunda mirada'):
+                self.assertNotIn(gone, '\n'.join(lines))
+            code, lines, _ = self.run_probe({**seen, 'card': {'decision': 'not_first', 'candidates': 1, 'in_scope': 1}}, tmp)
             self.assertIn('no se lee como de primer grado [not_first]', '\n'.join(lines))
-            self.assertIn('pulsado: no', '\n'.join(lines))
 
     def test_a_stop_and_a_call_that_did_not_run_have_their_own_exit_codes(self):
         cases = ((LinkedInError('detenida', kind='stopped', status=409, pause=True), sondeo.HALTED),
