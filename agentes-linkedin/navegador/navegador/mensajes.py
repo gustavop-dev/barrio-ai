@@ -751,6 +751,14 @@ WHOSE = '(a) => {' + LIB + SEE + r"""
 
 PICK = '([a, which, n]) => {' + LIB + SEE + ' return pickOf(which, n); }'
 
+# Runs in the page BEFORE the click: LinkedIn's messaging layer is loaded. Observed on the real account, 29/12/2026: the
+# layer (aside#msg-overlay inside the open shadow root of #interop-outlet) arrives seconds after the profile; the host
+# held 6 elements without it and 66 with it. A click before it is there either does nothing or follows the control's
+# own link to the full-page /messaging/compose/, so no click is made until the layer is in the page.
+OVERLAY = """() => { const host = document.querySelector('#interop-outlet');
+  const root = host && host.shadowRoot; return !!(root && root.querySelector('#msg-overlay')); }"""
+LAYER = 25000  # ms the messaging layer is waited for before the click
+
 # Runs in the page after the click on the top card's control: something answered it.
 OPENED = '(a) => {' + LIB + SEE + r""" return boxes.length > 0 || dialogs.length > 0 || !/^\/in\//.test(location.pathname); }"""
 
@@ -1047,12 +1055,19 @@ class Conversation:
         if button is None:
             raise problem or Changed('El control «Enviar mensaje» cambió mientras se leía.')
         self.ids = await self.whose()
+        try:
+            await self.tab.wait_for_function(OVERLAY, timeout=LAYER, polling=POLL)
+        except Exception:
+            # Nothing was clicked: without the layer the control navigates to the full-page composer.
+            raise problem or Changed('La capa de mensajes de LinkedIn no terminó de cargar en la página; no se pulsó nada.')
+        await self.guard()
+        button = await self.pick('message_forced' if force else 'message')  # the page may have re-rendered while waiting
+        if button is None:
+            raise problem or Changed('El control «Enviar mensaje» cambió mientras cargaba la capa de mensajes.')
         self.clicked = True
         await button.click(timeout=TIMEOUT)
         try:
-            # The probe waits less: with a wrong selector nothing ever «opens», and it must still have time to describe.
-            await self.tab.wait_for_function(OPENED, arg=self.args(), timeout=TIMEOUT + 3000 if lenient else SLOW,
-                                             polling=POLL)
+            await self.tab.wait_for_function(OPENED, arg=self.args(), timeout=SLOW, polling=POLL)
         except Exception:
             if not lenient:
                 raise
@@ -1220,7 +1235,7 @@ class Conversation:
         if composer is None:
             raise Changed('El cuadro de texto cambió mientras se leía.')
         await composer.click(timeout=TIMEOUT)
-        state = self.check(await self.look())
+        state = await self.patient(lambda s: s['focused'] is True)
         if state['focused'] is not True or state['empty'] is not True:
             raise Changed('El cursor no quedó dentro del cuadro de texto de esta conversación.')
         self.typed = True
@@ -1234,7 +1249,8 @@ class Conversation:
                 await self.tab.keyboard.type(word, delay=int(pace * self.rand(*JITTER)))
         await self.tab.wait_for_timeout(int(self.rand(500, 1200)))
         await self.guard(moved=True)
-        state = self.check(await self.look(text))
+        # The editor shows the text and enables the send control a moment after the last key: wait for it, never guess.
+        state = await self.patient(lambda s: s['typed'] is True and s['enabled'] is True, text)
         self.expected(state, expect, count)  # as the caller expected, again: she may have written meanwhile
         if state['focused'] is not True:
             raise Changed('El cursor salió del cuadro de texto mientras se escribía.')
@@ -1246,6 +1262,18 @@ class Conversation:
         if button is None:
             raise Changed('El control de enviar cambió mientras se leía.')
         return button
+
+    async def patient(self, settled, text=None, tries=10):
+        """The checked look, repeated every half second (5 s at most) until `settled(state)`: the page answers a click or
+        a key a moment later, and one early look would refuse a screen that is right. Only waits: every check the
+        caller makes on the returned state is the same, and nothing is clicked or typed here."""
+        state = self.check(await self.look(text))
+        for _ in range(tries):
+            if settled(state):
+                break
+            await self.tab.wait_for_timeout(500)
+            state = self.check(await self.look(text))
+        return state
 
     async def send(self, button, text, count):
         """ONE click, then the proof, in her bubble and with the composer empty again: the text is the thread's last

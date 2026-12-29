@@ -541,6 +541,7 @@ class Screen:
         self.polls = []  # how often each waited script is run
         self.invalid = []  # the corrected keys the browser refuses (mensajes.VALID's answer)
         self.fails = ()  # names of in-page scripts that raise
+        self.layer = True  # LinkedIn's messaging layer is in the page (mensajes.OVERLAY)
         self.scripts, self.asked = [], None  # every script run, by name; what the last LOOK was given
         self.keyboard = Keyboard(self)
         self.__dict__.update(changes)
@@ -556,7 +557,7 @@ class Screen:
 
     def ran(self, script):
         name = next(n for n in ('LOOK', 'PICK', 'OPENED', 'LOADED', 'SENT', 'DIGEST', 'VALID', 'OUTLINE', 'READY', 'WHOSE',
-                                'CARD') if script is getattr(mensajes, n))
+                                'CARD', 'OVERLAY') if script is getattr(mensajes, n))
         self.scripts.append(name)
         if name in self.fails:
             raise RuntimeError('Evaluation failed: <button aria-label="Texto secreto de la página">')
@@ -623,6 +624,10 @@ class Screen:
     async def wait_for_function(self, script, arg=None, timeout=None, polling=None):
         name = self.ran(script)
         self.polls.append((name, polling))
+        if name == 'OVERLAY':
+            if not self.layer:
+                raise TimeoutError('Timeout exceeded.')
+            return
         assert set(mensajes.MARKUP) | {'text', 'ids'} <= set(arg), sorted(arg)
         if name == 'READY':
             done = bool(self.top and self.degree)
@@ -1084,10 +1089,38 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
             await steps.ready(TEXT, 'empty', 0)
             self.assertEqual(screen.asked['ids'], [])
 
+    async def test_nothing_is_clicked_until_the_messaging_layer_is_in_the_page(self):
+        # Real account, 29/12/2026: clicked before the layer loaded, the control followed its link to /messaging/compose/.
+        steps, screen = talk()
+        screen.layer = False
+        with self.assertRaises(mensajes.Changed) as caught:
+            await steps.ready(TEXT, 'empty', 0)
+        self.assertIn('no se pulsó nada', str(caught.exception))
+        self.assertEqual(screen.clicks, [])
+        self.assertFalse(steps.clicked)
+
+    async def test_a_look_after_a_click_or_a_key_waits_for_the_page_and_changes_no_check(self):
+        steps, screen = talk()
+        states = [{'focused': False}, {'focused': False}, {'focused': True}]
+        looks = []
+
+        async def look(text=None):
+            looks.append(text)
+            return states[min(len(looks), len(states)) - 1]
+
+        steps.look, steps.check = look, lambda state: state
+        self.assertEqual(await steps.patient(lambda s: s['focused'] is True), {'focused': True})
+        self.assertEqual((len(looks), screen.waits[-2:]), (3, [500, 500]))  # two waits, then it settled
+        looks.clear()
+        states[:] = [{'focused': False}]
+        self.assertEqual(await steps.patient(lambda s: s['focused'] is True, 'texto'), {'focused': False})
+        self.assertEqual((len(looks), set(looks)), (11, {'texto'}))  # 5 s at most, and the caller still refuses
+        self.assertEqual(screen.clicks, [])  # it only waits: nothing is clicked or typed
+
     async def test_every_waited_script_is_polled_slowly_because_each_walks_the_whole_page(self):
         steps, screen = talk()
         await steps.send(await steps.ready(TEXT, 'empty', 0), TEXT, 0)
-        self.assertEqual(screen.polls, [(name, mensajes.POLL) for name in ('READY', 'OPENED', 'LOADED', 'SENT')])
+        self.assertEqual(screen.polls, [(name, mensajes.POLL) for name in ('READY', 'OVERLAY', 'OPENED', 'LOADED', 'SENT')])
         self.assertGreaterEqual(mensajes.POLL, 250)
 
     async def test_a_conversation_that_only_shows_with_the_click_is_closed_when_it_is_not_hers(self):
@@ -1298,7 +1331,7 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         button = await steps.ready(TEXT, 'empty', 0)
         self.assertTrue((await steps.send(button, TEXT, 0))['sent'])
         self.assertEqual(screen.clicks, ['message', 'composer', 'send', 'close'])
-        self.assertEqual(set(screen.scripts), {'READY', 'LOOK', 'PICK', 'WHOSE', 'OPENED', 'LOADED', 'SENT'})
+        self.assertEqual(set(screen.scripts), {'READY', 'LOOK', 'PICK', 'WHOSE', 'OVERLAY', 'OPENED', 'LOADED', 'SENT'})
 
     async def test_corrected_selectors_are_what_the_steps_look_for_and_the_browser_has_the_last_word(self):
         with tempfile.TemporaryDirectory() as tmp:
