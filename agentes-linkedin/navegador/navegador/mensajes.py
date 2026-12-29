@@ -1235,7 +1235,7 @@ class Conversation:
         if composer is None:
             raise Changed('El cuadro de texto cambió mientras se leía.')
         await composer.click(timeout=TIMEOUT)
-        state = self.check(await self.look())
+        state = await self.patient(lambda s: s['focused'] is True)
         if state['focused'] is not True or state['empty'] is not True:
             raise Changed('El cursor no quedó dentro del cuadro de texto de esta conversación.')
         self.typed = True
@@ -1249,7 +1249,8 @@ class Conversation:
                 await self.tab.keyboard.type(word, delay=int(pace * self.rand(*JITTER)))
         await self.tab.wait_for_timeout(int(self.rand(500, 1200)))
         await self.guard(moved=True)
-        state = self.check(await self.look(text))
+        # The editor shows the text and enables the send control a moment after the last key: wait for it, never guess.
+        state = await self.patient(lambda s: s['typed'] is True and s['enabled'] is True, text)
         self.expected(state, expect, count)  # as the caller expected, again: she may have written meanwhile
         if state['focused'] is not True:
             raise Changed('El cursor salió del cuadro de texto mientras se escribía.')
@@ -1261,6 +1262,18 @@ class Conversation:
         if button is None:
             raise Changed('El control de enviar cambió mientras se leía.')
         return button
+
+    async def patient(self, settled, text=None, tries=10):
+        """The checked look, repeated every half second (5 s at most) until `settled(state)`: the page answers a click or
+        a key a moment later, and one early look would refuse a screen that is right. Only waits: every check the
+        caller makes on the returned state is the same, and nothing is clicked or typed here."""
+        state = self.check(await self.look(text))
+        for _ in range(tries):
+            if settled(state):
+                break
+            await self.tab.wait_for_timeout(500)
+            state = self.check(await self.look(text))
+        return state
 
     async def send(self, button, text, count):
         """ONE click, then the proof, in her bubble and with the composer empty again: the text is the thread's last
