@@ -65,7 +65,7 @@ function draw(){
       <button class="msg-overlay-bubble-header__control" onclick="closeBox()"><span>Cierra tu conversación con Ana Ficticia</span></button></div></header>
     <div class="msg-s-message-list"><ul class="msg-s-message-list-content">${thread.map(m=>`<li class="msg-s-message-list__event">
      <time datetime="${m.at}">${m.at}</time>
-     <div class="msg-s-event-listitem ${m.from==='member'?'msg-s-event-listitem--other':'msg-s-event-listitem--self'}">
+     <div class="msg-s-event-listitem ${m.from==='member'?'msg-s-event-listitem--other':''}">
       <time datetime="${m.at}">${m.at}</time><p class="msg-s-event-listitem__body" style="white-space:pre-wrap">${esc(m.text)}</p></div></li>`).join('')}</ul></div>`;
  overlay.innerHTML=`<div role="dialog" data-view-name="message-overlay-conversation-bubble-item"
    class="msg-convo-wrapper msg-overlay-conversation-bubble ${draft?'msg-overlay-conversation-bubble--is-compose':''}"
