@@ -106,8 +106,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: uv sync --frozen
-      - run: uv run patchright install --with-deps --no-shell chromium
-      - run: PYTHONPATH=../infra/src uv run python -m unittest tests.test_mensajes.LocalMessageTests -v
+      # The headless shell too: the tests launch headless. A skipped test here is a failure: «OK (skipped=4)» proved nothing.
+      - run: uv run patchright install --with-deps chromium
+      - run: |
+          PYTHONPATH=../infra/src uv run python -m unittest tests.test_mensajes.LocalMessageTests -v 2>&1 | tee salida.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          ! grep -q "skipped" salida.txt
 
   # External applications: local fixtures only, scripted browser-use seam, no employer sites or paid calls.
   externo:
