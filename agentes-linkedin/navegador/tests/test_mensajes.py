@@ -1657,11 +1657,16 @@ class LocalMessageTests(unittest.IsolatedAsyncioTestCase):
         first, second = 'Hola Ana.\nVi tu publicación.', 'Y una pregunta sobre tu equipo'
         status, sent = await self.call(send(first))
         self.assertEqual((status, sent.get('sent'), sent.get('ordinal')), (200, True, 1), sent)
-        status, sent = await self.call(send(second, 'last_from_me', 1))
-        self.assertEqual((status, sent.get('ordinal'), sent['thread']['from_me']), (200, 2, 2), sent)
         count, thread = await self.page_state()
-        self.assertEqual((count, len(thread)), (2, 2))
-        self.assertEqual([' '.join(t.split()) for t in thread], ['me:Hola Ana. Vi tu publicación.', 'me:' + second])
+        self.assertEqual((count, [' '.join(t.split()) for t in thread]), (1, ['me:Hola Ana. Vi tu publicación.']))
+        # The second message loads her profile again, and the test page keeps no thread between loads (LinkedIn does):
+        # the first message is put back as the thread she would now show.
+        self.seed(('me', first))
+        status, sent = await self.call(send(second, 'last_from_me', 1))
+        self.assertEqual((status, sent.get('ordinal'), (sent.get('thread') or {}).get('from_me')), (200, 2, 2), sent)
+        count, thread = await self.page_state()
+        self.assertEqual((count, len(thread)), (1, 2))  # one click in this load; two messages in the thread
+        self.assertEqual(' '.join(thread[1].split()), 'me:' + second)
         self.assertEqual(len(self.account.store.usage('message', time.time())), 2)
 
     async def test_when_she_already_wrote_nothing_is_typed_or_sent(self):
