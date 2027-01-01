@@ -165,7 +165,7 @@ class AutoSendPairTests(AutoBase):
             self.assertEqual(self.tick(t1), 1)
             self.assertEqual(self.sends(), [(ana.provider_user_id, greeting)])
             delivery = self.delivery(ana)
-            self.assertEqual((delivery['state'], delivery['to']), ('first_sent', ana.provider_user_id))  # her stable profile id
+            self.assertEqual((delivery['state'], delivery['to']), ('first_sent', envio_comprador.identifier(ana)))  # one form for both messages
             self.assertEqual(parse_datetime(delivery['first']['at']), t1)
             self.assertEqual(self.last(ana).state, 'listo')
             # The question waits for the pair's gap; meanwhile the card says the team is sending and cannot be closed.
@@ -889,8 +889,10 @@ class OnlyTheSoftPairIsSentTests(SimpleTestCase):
             with self.subTest(delivery=delivery):
                 self.assertEqual(envio_comprador.effective(delivery, now), expected)
 
-    def test_she_is_asked_for_by_her_stable_profile_id_when_barrio_has_it(self):
-        self.assertEqual(envio_comprador.identifier(Contact(provider_user_id='ACoAAB12', public_identifier='ana-acme')), 'ACoAAB12')
+    def test_she_is_asked_for_by_her_public_identifier_when_barrio_has_it(self):
+        # Real account, 29/12/2026: by profile id the service read her own top card's links as another person's.
+        self.assertEqual(envio_comprador.identifier(Contact(provider_user_id='ACoAAB12', public_identifier='ana-acme')), 'ana-acme')
+        self.assertEqual(envio_comprador.identifier(Contact(provider_user_id='ACoAAB12', public_identifier='')), 'ACoAAB12')
         self.assertEqual(envio_comprador.identifier(Contact(provider_user_id='ana-acme', public_identifier='ana-acme')), 'ana-acme')
         self.assertEqual(envio_comprador.identifier(Contact(provider_user_id='x-123', public_identifier='')), 'x-123')
 

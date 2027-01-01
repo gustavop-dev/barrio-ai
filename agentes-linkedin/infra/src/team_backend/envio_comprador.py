@@ -142,10 +142,14 @@ def held(row):
     return (row.delivery or {}).get('state') in HELD
 
 def identifier(contact):
-    """The ONE form she is asked for by: her profile id (ACoA…, which never changes) when Barrio has it, else her public
-    identifier (she can rename it). Kept in delivery.to at the first send: the second asks the same way."""
+    """The ONE form she is asked for by: her public identifier when Barrio has it, else her profile id. Kept in
+    delivery.to at the first send: the second asks the same way. Real account, 29/12/2026: asked for by profile id
+    (ACoA…), LinkedIn keeps that address in the page while every link of her own top card carries the public
+    identifier, so the service read them as another person's and refused both first sends («enlaces a perfiles de otras
+    personas»). The public identifier is the form the probes proved; if she renamed it the profile does not load as
+    hers and the service refuses."""
     pid=(contact.provider_user_id or '').strip()
-    return pid if pid.startswith('ACo') else (contact.public_identifier or '').strip() or pid
+    return (contact.public_identifier or '').strip() or pid
 
 def text_issue(row):
     """'' or why the service would not take one of the two texts (rutas.message_text, the one rule of the allowlist, the
@@ -271,8 +275,15 @@ def started(account,now):
 
 def blocked(account,now):
     """The step stopped for this local day (two refusals, or the service's switch off or latched)."""
+    return AuditEvent.objects.filter(action=STOPPED,target=str(account.id),created_at__gte=_since(account,now)).exists()
+
+def _since(account,now):
+    """From when refusals and the day stop count: the local day, or the last time the switch went on if that is later.
+    Turning the switch off and on is the operator's reset after fixing what made the service refuse."""
     day,_=operador.period_starts(now)
-    return AuditEvent.objects.filter(action=STOPPED,target=str(account.id),created_at__gte=day).exists()
+    on=(AuditEvent.objects.filter(action=SWITCH_ON,target=str(account.id)).order_by('-created_at')
+        .values_list('created_at',flat=True).first())
+    return max(day,on) if on else day
 
 def _stop_day(account,now,kind,why):
     if blocked(account,now):return
@@ -291,8 +302,7 @@ def caps(account,now,row=None):
     return ''
 
 def _refusals(account,now):
-    day,_=operador.period_starts(now)
-    return _events(account,[REFUSED,FIRST_ONLY_ACTION],day).filter(metadata__counted=True).count()
+    return _events(account,[REFUSED,FIRST_ONLY_ACTION],_since(account,now)).filter(metadata__counted=True).count()
 
 # --------------------------------------------------------------------------- the autopilot's step
 
@@ -318,10 +328,13 @@ def switch(account,now):
 
 def restamp(account,now):
     count=0
-    for row in _rows(account,[PENDING]):
+    # A pair the service refused for an unrecognised screen left nothing: with the switch on again it waits once more.
+    for row in list(_rows(account,[PENDING]))+[r for r in _rows(account,[MANUAL]) if (r.delivery or {}).get('kind')=='message_screen']:
         with transaction.atomic():
             row=_locked(row.pk)
-            if row.state!=BuyerDraft.State.READY or (row.delivery or {}).get('state')!=PENDING:continue
+            state=(row.delivery or {}).get('state')
+            if row.state!=BuyerDraft.State.READY or not (state==PENDING or (state==MANUAL and (row.delivery or {}).get('kind')=='message_screen')):continue
+            if state==MANUAL:_save(row,state=PENDING,reason=None,refused_at=None,first=None,to=None)
             at=deadline(now,veto())
             _save(row,auto_at=at.isoformat(),stamped_at=now.isoformat(),waiting=None,kind=None,retry_at=None)
             _audit(now,SCHEDULED,row.pk,**_meta(row,account,auto_at=at.isoformat(),restamp=True));count+=1
