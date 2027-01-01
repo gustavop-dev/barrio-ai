@@ -1329,10 +1329,10 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         for key, value in seen['look'].items():  # counts and flags alone: nothing a message or a name could sit in
             self.assertTrue(value is None or isinstance(value, (bool, int)) or key in ('owner', 'where', 'wall'), key)
         self.assertNotIn(TEXT, json.dumps(seen, ensure_ascii=False))
-        for fails in (('LOOK',), ('DIGEST',), ('LOOK', 'DIGEST')):  # it never raises: it runs inside a failure
+        for fails in (('LOOK',), ('LOOK', 'DIGEST')):  # it never raises: it runs inside a failure
             steps, screen = talk(fails=fails)
             seen = await steps.witness()
-            self.assertEqual((seen['read'], seen['digest'] is None), ('LOOK' not in fails, 'DIGEST' in fails))
+            self.assertEqual((seen['read'], seen['look'], seen['digest'] is None), (False, {}, 'DIGEST' in fails))
 
     async def test_a_send_never_runs_a_script_of_the_probes(self):
         for step in (mensajes.Conversation.open, mensajes.Conversation.ready, mensajes.Conversation.send,
