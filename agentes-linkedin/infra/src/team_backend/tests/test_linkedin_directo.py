@@ -152,6 +152,24 @@ class AccountAndProfileTests(SimpleTestCase):
 
 
 class PostAndCommentTests(SimpleTestCase):
+    def test_a_carousel_is_counted_under_its_share_not_its_activity(self):
+        # A document post (PDF carousel): LinkedIn keys its counters by urn:li:ugcPost:…, named by the social detail.
+        share=f'urn:li:ugcPost:{F.snowflake(F.POSTED,3)}'
+        for named in ('detail','share'):
+            answer=F.posts((POST,'Un carrusel',ANA,{}))
+            answer['included']=[e for e in answer['included'] if 'SocialActivityCounts' not in e.get('$type','')]
+            answer['included'].append(F.counts(share,likes=2,comments=1,impressions=28))
+            update=next(e for e in answer['included'] if e.get('$type','').endswith('UpdateV2'))
+            if named=='detail':
+                update['*socialDetail']=f'urn:li:fs_socialDetail:{share}'
+                answer['included'].append({'entityUrn':f'urn:li:fs_socialDetail:{share}','urn':share,
+                                           '*totalSocialActivityCounts':f'urn:li:fs_socialActivityCounts:{share}'})
+            else:
+                update['updateMetadata']['shareUrn']=share
+            c,_=connector(('GET',r'^/voyager/api/identity/profileUpdatesV2\?',ok(answer)))
+            first=c.list_user_posts(ANA[0],limit=1)[0]
+            self.assertEqual((first['id'],first['reactions_counter'],first['comments_counter'],first['impressions']),(POST,2,1,28),named)
+
     def test_list_user_posts(self):
         rows=[(POST,'Primer post',ANA,{'likes':5,'comments':2,'shares':1,'liked':True,'impressions':300}),
               (F.OTHER_POST,'Post de otra persona',LUIS,{'likes':1}),
