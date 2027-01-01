@@ -255,6 +255,19 @@ def media(update):
     return 'otro'
 
 
+def _count(update, by, counts, aid):
+    """The counters of one update. A post with a document (a PDF carousel) is counted under its share
+    (urn:li:ugcPost:…), not under its activity: the update's social detail says which (seen 01/01/2027, when the
+    canary reported get_post without counters on every carousel)."""
+    found = counts.get(f'urn:li:activity:{aid}')
+    if found:
+        return found
+    detail = entity(by, update.get('*socialDetail') or update.get('socialDetail'))
+    total = detail.get('*totalSocialActivityCounts')
+    return ((by.get(total) if isinstance(total, str) else None) or counts.get(detail.get('urn'))
+            or counts.get((update.get('updateMetadata') or {}).get('shareUrn')) or {})
+
+
 def post(update, by, counts, author_fsd=None, members=None):
     """One UpdateV2 as the connector's _post, or None when it is not an activity. In a person's activity list, an
     update whose author is someone else is a repost."""
@@ -262,7 +275,7 @@ def post(update, by, counts, author_fsd=None, members=None):
     if not activity:
         return None
     aid = activity.group(1)
-    count = counts.get(f'urn:li:activity:{aid}') or {}
+    count = _count(update, by, counts, aid)
     author = actor_user(update.get('actor') or {}, by, members)
     reshared = bool(update.get('*resharedUpdate') or update.get('resharedUpdate'))
     return {'id': aid, 'share_url': f'{rutas.WEB}{rutas.post_page(aid)}', 'text': text(update.get('commentary')),
