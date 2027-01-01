@@ -91,6 +91,28 @@ jobs:
       - run: uv sync --frozen
       - run: PYTHONPATH=../infra/src uv run python -m unittest discover -s tests -t . -v
 
+  # The private-message steps and their in-page scripts in a REAL Chromium, on the local fixture that mirrors the message
+  # box observed on the real account (tests/fixtures/mensaje.html). No LinkedIn. The job above has no Chromium and skips
+  # these: before this job they had never run anywhere.
+  navegador-chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agentes-linkedin/navegador
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - run: uv sync --frozen
+      # The headless shell too: the tests launch headless. A skipped test here is a failure: «OK (skipped=4)» proved nothing.
+      - run: uv run patchright install --with-deps chromium
+      - run: |
+          PYTHONPATH=../infra/src uv run python -m unittest tests.test_mensajes.LocalMessageTests -v 2>&1 | tee salida.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          ! grep -q "skipped" salida.txt
+
   # External applications: local fixtures only, scripted browser-use seam, no employer sites or paid calls.
   externo:
     runs-on: ubuntu-24.04
