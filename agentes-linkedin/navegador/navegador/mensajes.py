@@ -120,12 +120,11 @@ MARKUP = {
     'list': '.msg-s-message-list',
     'event': '.msg-s-event-listitem',
     'body': '.msg-s-event-listitem__body',
-    # Whose a message is, each said positively: an item that matches neither (or both) refuses. Both inferred. `mine`
-    # is a placeholder: the old overlay is only known to mark the other person's items, so until a probe shows how the
-    # account's own are marked, a thread that already holds a message of the account is refused (the proof of a FIRST
-    # message does not need it: see `sole` in the module's docstring).
+    # Whose a message is: an item that matches neither (or both) refuses. LinkedIn marks only the other person's
+    # items; the account's own carry no class of their own (probe of 29/12/2026 on a thread with history: with this
+    # selector, 10 of the account, 4 of hers, none unknown).
     'theirs': '.msg-s-event-listitem--other',
-    'mine': '.msg-s-event-listitem--self',
+    'mine': '.msg-s-event-listitem:not(.msg-s-event-listitem--other)',
     # Her card, which an empty thread shows where the messages would be: with no list item and no time in the bubble,
     # the positive sign of an empty thread.
     'fresh': '.msg-s-profile-card',
@@ -1214,6 +1213,19 @@ class Conversation:
             return await self.tab.evaluate(script, self.args())
         except Exception:
             return None
+
+    async def witness(self):
+        """What the screen looks like when a send did not end well, for whoever mends MARKUP: the look's counts and
+        flags (never a text) and the probe's digest (structure only, no message). Runs on a failure alone, before the
+        box is tidied or closed; a send that goes well runs no describing script. Never raises."""
+        try:
+            state = await self.tab.evaluate(LOOK, self.args())
+        except Exception:
+            state = None
+        plain = {k: v for k, v in (state or {}).items()
+                 if isinstance(v, (bool, int)) or v is None or k in ('owner', 'where', 'wall')}
+        return {'look': plain, 'read': state is not None, 'clicked': self.clicked, 'typed': self.typed,
+                'overrides': list(self.overrides), 'digest': await self.describe(DIGEST)}
 
     # --- the send ----------------------------------------------------------------------------------------------------------
     async def ready(self, text, expect, count, known=None):

@@ -535,6 +535,25 @@ class Account:
             raise Refused(422, 'ese mismo texto ya tuvo un intento de envío a esa persona; no se repite',
                           code='message_repeated')
 
+    async def _witness(self, talk, request, exc, pressed, ordinal):
+        """A send that did not end well leaves what the screen looked like in <datos>/sondeos/envio-<cuenta>-<fecha>.json
+        (structure and counts, no text: mensajes.Conversation.witness), taken before the box is tidied or closed: without
+        it a refused or uncertain send says one sentence and the screen is gone. Never raises."""
+        try:
+            seen = await asyncio.wait_for(talk.witness(), 10)
+            ours = isinstance(exc, (mensajes.Changed, mensajes.Refusal, mensajes.Late, Refused))
+            report = {'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'operation': request.operation,
+                      'ordinal': ordinal, 'pressed': pressed, 'error': type(exc).__name__,
+                      'reason': str(exc)[:300] if ours else '', **seen}
+            folder = self.settings.data / 'sondeos'
+            folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+            path = folder / f"envio-{self.name}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}.json"
+            path.write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str))
+            path.chmod(0o600)
+            log.warning('cuenta=%s op=%s pantalla guardada en %s', self.name, request.operation, path.name)
+        except Exception:
+            pass
+
     async def _send_message(self, request, request_id, arrived):
         """One message operation (mensajes.py) under the same lock, stop flag, pacing, budgets and durable write records
         as every other call. The probe is a read with its own daily cap. The send is a write: off unless
@@ -612,6 +631,8 @@ class Account:
                 if why:exc = pagina.Stop(why, session=pagina.lost_session(why))
             # The cause, for whoever reads the log: our own sentences and counts, never anything the page showed.
             log.warning('cuenta=%s op=%s no se hizo: %s %s', self.name, request.operation, type(exc).__name__, str(exc)[:300])
+            if talk and send and not isinstance(exc, pagina.Stop):
+                await self._witness(talk, request, exc, pressed, ordinal)
             if talk and not isinstance(exc, pagina.Stop):
                 # Before the click, what was typed is taken back. After it, the composer is never touched again (the
                 # message may be on its way): her bubble is only closed, so nothing later is typed into it.
