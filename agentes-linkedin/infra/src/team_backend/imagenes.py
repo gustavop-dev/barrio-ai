@@ -219,7 +219,8 @@ def _photo(piece,photo,choice,index,client,public,private):
     elif instruction and not edited:reason+='; sale el original'
     elif framing:reason+='; ya tiene el tamaño de LinkedIn: sale tal cual' if ready else '; sale tal cual'
     alt=(choice.get('alt') or '').strip()
-    hard,notes=alt_issues(alt,photo,public,private,_own(piece),piece.final_text)
+    from . import galeria_fotos
+    hard,notes=alt_issues(alt,str(photo.id) in galeria_fotos.fixed_ids(piece),public,private,_own(piece),piece.final_text)
     if not alt or len(alt)>1500 or hard:raise ValueError('Foto sin texto alternativo público válido')
     if notes:reason+='; nota: el texto alternativo suena a experiencia; se apoya en lo que el equipo vio en la foto'
     row=PieceImage(piece=piece,source_photo=photo,position=index,kind='foto',mime=mime,width=width,height=height,
@@ -237,13 +238,14 @@ def _photo(piece,photo,choice,index,client,public,private):
     return row
 
 
-def alt_issues(alt,photo,public,private,own=(),post=''):
+def alt_issues(alt,seen,public,private,own=(),post=''):
     """(hard, notes) of a photo's alt. A private leak always stops it. The first-person wording guard
-    (guardas.invented_experience) stops it too, unless the team already looked at the photo (its stored description,
-    galeria_fotos.py): then the alt describes something that is there to see, so the wording is only a note and just a
-    figure about his work that no fact holds stays hard (01/01/2027: a photo was dropped for a small reference to it)."""
+    (guardas.invented_experience) stops it too, unless `seen`: the photo is one the piece was built on (its id is in the
+    brief's photo_evidence, galeria_fotos.py), so what it shows was described and travelled with the text. Then the
+    wording is only a note and just a figure about his work that no fact holds stays hard (01/01/2027: a photo was
+    dropped for a small reference to it). Every other photo, and every piece with the switch off, keeps the rule of before."""
     hard=guardas.private_leaks(alt,private,own=own);experience=guardas.invented_experience(alt,public,own=own,post=post)
-    if photo is None or not photo.description:return hard+experience,[]
+    if not seen:return hard+experience,[]
     return hard+guardas.invented_figures(alt,public,own=own),experience
 
 
@@ -725,6 +727,11 @@ def issues(piece,expected=None):
         except (ValueError,OSError):errors.append('Documento no disponible')
     from .editor_visual import freshness_issues
     errors+=freshness_issues(piece)
+    # A piece built on his photos goes out with exactly those photos (galeria_fotos.missing): the last gate says so too,
+    # whatever route brought the piece here (a block he overrode, a rework, a fallback card).
+    from . import galeria_fotos
+    gone=galeria_fotos.missing(piece)
+    if gone:errors.append(gone)
     return errors
 
 

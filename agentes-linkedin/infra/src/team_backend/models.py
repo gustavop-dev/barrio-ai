@@ -1283,12 +1283,14 @@ class GalleryPhoto(models.Model):
     # What the team sees in the photo (galeria_fotos.py, GALLERY_DESCRIBE_ENABLED): a model's description of what is
     # visible, never his words nor a fact about him. description_data: {alt, place, people, owner, objects, visible_text,
     # mood, angles}. description_attempts counts every try (a failed one too) up to galeria_fotos.MAX_ATTEMPTS.
-    description=models.TextField(blank=True)
-    description_data=models.JSONField(default=dict,blank=True)
+    # Every column has a database default or is nullable: the code of before this migration (a code-only rollback) keeps
+    # inserting photos without naming them.
+    description=models.TextField(blank=True,default='',db_default='')
+    description_data=models.JSONField(default=dict,blank=True,null=True)
     described_at=models.DateTimeField(null=True,blank=True)
-    description_provider=models.CharField(max_length=20,blank=True)
-    description_model=models.CharField(max_length=60,blank=True)
-    description_attempts=models.PositiveSmallIntegerField(default=0)
+    description_provider=models.CharField(max_length=20,blank=True,default='',db_default='')
+    description_model=models.CharField(max_length=60,blank=True,default='',db_default='')
+    description_attempts=models.PositiveSmallIntegerField(default=0,db_default=0)
     # Photos sent together stay together: the capture's id for a capture's photos, one id per «Subir fotos» request.
     upload_group=models.UUIDField(null=True,blank=True,db_index=True)
     class Meta:ordering=['-created_at']

@@ -180,7 +180,14 @@ def context_version(graph):
     keys = ['ANTHROPIC_MODEL','ANTHROPIC_VISION_MODEL','OPENAI_IMAGE_MODEL','NETWORK_CLASSIFIER_MODEL','EDITORIAL_REPAIR',
             'LEAD_ENABLED','LEAD_CAPABILITIES','COMPUERTAS_DURAS']
     keys += ['EDITORIAL_MODEL_'+stage for stage in ('DIRECTOR','REDACTOR','LECTORES','SELECCION','VERIFICADOR','REPARACION')]
-    return digest({'sources':sources,'overrides':{key:os.environ.get(key,'') for key in keys}})
+    overrides = {key:os.environ.get(key,'') for key in keys}
+    # The gallery switches change prompts and payloads when on (galeria_fotos.py). Pinned only while on, so with both
+    # off (or unset) this digest is the one of before they existed.
+    from . import galeria_fotos
+    for key, on in (('GALLERY_DESCRIBE_ENABLED', galeria_fotos.enabled()), ('GALLERY_PHOTO_IDEAS_ENABLED', galeria_fotos.ideas_enabled())):
+        if on:
+            overrides[key] = 'true'
+    return digest({'sources':sources,'overrides':overrides})
 
 
 def _settled(call):

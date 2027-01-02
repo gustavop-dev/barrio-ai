@@ -77,6 +77,12 @@ def _usable(piece, now=None):
 def _image(piece):
     """Every post goes out with an image: the team prepares it when the block came before the visual step."""
     if piece.images.exists():
+        # A piece built on his photos that stopped without them (its images are a fallback card) is not rescued with that
+        # card: its text talks about the photos (galeria_fotos.missing).
+        from . import galeria_fotos
+        gone = galeria_fotos.missing(piece)
+        if gone:
+            raise ValueError(gone)
         return
     if piece.image_review:
         # His order repeats the image step that the block left half done (imagenes.prepare refuses a silent repeat).

@@ -25,6 +25,7 @@ GALLERY_PHOTO_IDEAS_ENABLED — photos he sent without a word start posts:
 import json
 import logging
 import os
+import re
 import uuid
 from datetime import timedelta
 from django.db.models import F
@@ -108,6 +109,26 @@ def _line(value,limit):
 def _lines(values,count,limit=LINE_MAX):
     return [t for t in (_line(v,limit) for v in (values if isinstance(values,list) else [])) if t][:count]
 
+EMAIL=re.compile(r'\S+@\S+');HANDLE=re.compile(r'(?<!\w)@\w+');DIGITS=re.compile(r'[+(]?\d[\d\s().+/-]*')
+
+def _scrub(value):
+    """Text read in the photo without what identifies or counts: emails, @handles and runs of digits (a phone, a price,
+    a date) never reach the team, whatever the model transcribed."""
+    return ' '.join(DIGITS.sub(' ',HANDLE.sub(' ',EMAIL.sub(' ',str(value or '')))).split())
+
+def _public(description,data,private):
+    """The description without what would expose private guidance (guardas.private_leaks): the offending sentences of
+    the description are dropped, and any other field that leaks is emptied. ValueError when nothing is left."""
+    from . import guardas
+    leaks=lambda text:bool(text) and bool(guardas.private_leaks(text,private))
+    kept=' '.join(s for s in (p.strip() for p in guardas.SENTENCE.split(description)) if s and not leaks(s))
+    if not kept:raise ValueError('la descripción solo contenía orientación privada')
+    clean={}
+    for key,value in data.items():
+        if isinstance(value,list):clean[key]=[v for v in value if not leaks(v)]
+        else:clean[key]='' if isinstance(value,str) and leaks(value) else value
+    return kept,clean
+
 def parse(text):
     """(description, data) of a model answer, bounded; ValueError when it is not a usable description."""
     try:data=json.loads(text)
@@ -119,7 +140,7 @@ def parse(text):
     return description,{'alt':_line(data.get('alt'),ALT_MAX),'place':_line(data.get('lugar'),LINE_MAX),
                         'people':people if type(people) is int and 0<=people<=10000 else None,
                         'owner':data.get('protagonista') if data.get('protagonista') in ('probable','no','no_se') else 'no_se',
-                        'objects':_lines(data.get('objetos'),OBJECTS,60),'visible_text':_line(data.get('texto_visible'),LINE_MAX),
+                        'objects':_lines(data.get('objetos'),OBJECTS,60),'visible_text':_line(_scrub(data.get('texto_visible')),LINE_MAX),
                         'mood':_line(data.get('ambiente'),LINE_MAX),'angles':_lines(data.get('angulos'),ANGLES)}
 
 def pending(rows=None):
@@ -127,21 +148,42 @@ def pending(rows=None):
     rows=GalleryPhoto.objects.all() if rows is None else rows
     return rows.filter(category='posts',description='',description_attempts__lt=MAX_ATTEMPTS)
 
+class Refused(Exception):
+    """The provider took nothing: no budget, providers off, no key, a pending identical request. Not a try of the photo."""
+
+def _ledger():
+    from .models import UsageEntry
+    return UsageEntry.objects.filter(purpose=PURPOSE).count()
+
 def describe(photo):
     """One photo, once: True when it now has a description. The try is counted before anything is read or paid, so a
-    photo that cannot be decoded (a HEIC without a decoder) or whose call fails is tried at most MAX_ATTEMPTS times. A
-    failure leaves the photo as it was; only a spent budget stops the job (ValueError of the provider's reservation is
-    raised by `run`'s own check first)."""
+    job that dies midway never pays in a loop, and a photo that cannot be decoded (a HEIC without a decoder) or whose
+    answer is unusable is tried at most MAX_ATTEMPTS times. A failure leaves the photo as it was. When the provider
+    refused before anything was reserved (no ledger row: budget, switch, key), the try is given back and Refused stops
+    the job: that is not the photo's fault and the next run finds it as it was."""
     claimed=pending(GalleryPhoto.objects.filter(pk=photo.pk,description_attempts=photo.description_attempts)).update(
         description_attempts=F('description_attempts')+1)
     if not claimed:return False  # described or taken by another job meanwhile
     try:
-        from . import imagenes
+        from . import guardas, imagenes
         preview=connector.block(imagenes.read(photo.image))
+    except Exception as exc:  # undecodable file: the photo stays usable
+        logger.warning('gallery_describe_failed photo=%s error=%s',photo.id,type(exc).__name__)
+        return False
+    before=_ledger()
+    try:
         answer=providers.claude(SYSTEM,[{'type':'text','text':'Foto de la galería '+str(photo.id)},preview],max_tokens=MAX_TOKENS,
                                 output_schema=SCHEMA,effort='low',model=model(),purpose=PURPOSE)
+    except Exception as exc:
+        logger.warning('gallery_describe_failed photo=%s error=%s',photo.id,type(exc).__name__)
+        if isinstance(exc,(ValueError,OSError)) and _ledger()==before:
+            GalleryPhoto.objects.filter(pk=photo.pk,description_attempts__gt=0).update(description_attempts=F('description_attempts')-1)
+            raise Refused(str(exc)[:200]) from None
+        return False
+    try:
         description,data=parse(answer.get('text'))
-    except Exception as exc:  # undecodable file, provider refusal, unreadable answer: the photo stays usable
+        description,data=_public(description,data,guardas.blocks(photo.member)[1] if photo.member_id else guardas.blocks()[1])
+    except Exception as exc:  # unreadable answer: a try of the photo
         logger.warning('gallery_describe_failed photo=%s error=%s',photo.id,type(exc).__name__)
         return False
     GalleryPhoto.objects.filter(pk=photo.pk,description='').update(
@@ -159,14 +201,20 @@ def run(user,params,origin_job=''):
     if not enabled():return dict(report,skipped='apagado')
     ids=[i for i in params.get('photos') or [] if isinstance(i,str)]
     rows=pending().order_by('-created_at')
-    rows=rows.filter(id__in=ids) if ids else rows[:daily_cap()]
+    rows=rows.filter(id__in=ids) if ids else catch_up(rows)[:daily_cap()]
     from .editorial import budget_left
     for photo in list(rows):
         if budget_left()<=0:
             report['skipped']='sin_presupuesto';break
-        report['described' if describe(photo) else 'failed']+=1
+        try:report['described' if describe(photo) else 'failed']+=1
+        except Refused:  # nothing was sent and no try was spent: the rest waits for the next run
+            report['skipped']='sin_proveedor';break
     audit(user,'gallery.described',origin_job or 'galeria',**report)
     return report
+
+def catch_up(rows):
+    """What the daily catch-up looks at: photos nobody used yet (a published or chosen one has its post already)."""
+    return rows.filter(state=GalleryPhoto.State.UNUSED)
 
 def job_id(photos):
     """Deterministic: the same photos queue one job, whoever retries the request."""
@@ -196,7 +244,7 @@ def queue(user,now=None):
     now=now or timezone.now();day=now.astimezone(operador.local_tz()).date()
     jid=_job_id(JOB,day)
     if operador.globally_paused() or Job.objects.filter(id=jid).exists():return 0
-    if not daily_cap() or not pending().exists() or budget_left(now)<=0:return 0
+    if not daily_cap() or not catch_up(pending()).exists() or budget_left(now)<=0:return 0
     if Job.objects.filter(kind=JOB,state__in=[Job.State.QUEUED,Job.State.RUNNING]).exists():return 0  # an upload's job is on it
     _,created=enqueue_operation(user,JOB,{'day':day.isoformat()},request_id=jid)
     return int(created)
@@ -227,15 +275,22 @@ def _group_ready(photos):
     if any(p.state!=GalleryPhoto.State.UNUSED or p.category!='posts' for p in photos):return False
     if any(not p.description and p.description_attempts<MAX_ATTEMPTS for p in photos):return False
     capture=photos[0].capture
-    if capture is not None and (capture.state!=Capture.State.SAVED or (capture.routed_to or {}).get('kind')!='galeria'):return False
+    if capture is not None:
+        if capture.state!=Capture.State.SAVED or (capture.routed_to or {}).get('kind')!='galeria':return False
+        # Without a word means without one: a note or a voice note sent with the photos («todavía no las publiquen») is
+        # his instruction about them, and only he can say what it means.
+        if (capture.note or '').strip() or (capture.transcript or '').strip() or capture.audio:return False
     return True
 
-def _blocked(group):
-    """How many pieces built on this group ended blocked or failed: after IDEA_BLOCKS the group rests."""
-    return EditorialPiece.objects.filter(brief__photo_group=str(group),
-                                         state__in=[EditorialPiece.State.BLOCKED,EditorialPiece.State.FAILED]).count()
+def _rests(group,piece=None):
+    """Whether a group is not offered (again): another piece built on it is being prepared right now (two cycles never
+    take the same photos), or IDEA_BLOCKS earlier pieces were already built on it and the photos came back unused,
+    however each ended (blocked, failed, vetoed by him, discarded by the lead). `piece`: the one asking, never counted."""
+    built=EditorialPiece.objects.filter(brief__photo_group=str(group))
+    if piece is not None and piece.pk:built=built.exclude(pk=piece.pk)
+    return built.filter(state=EditorialPiece.State.PREPARING).exists() or built.count()>=IDEA_BLOCKS
 
-def photo_ideas(now=None,member=None):
+def photo_ideas(now=None,member=None,piece=None):
     """`photo_ideas_from_gustavo`: her groups of photos sent together without a word, described, unused and of the last
     14 days, newest first (the window and the limit of capturas.ideas_for_director). Each: {id (the group), date,
     photos: [{id, note, description, angles, …what evidence() carries}]}. [] with the switch off."""
@@ -249,7 +304,7 @@ def photo_ideas(now=None,member=None):
     ideas=[]
     for group,photos in groups.items():
         usable=[p for p in photos if p.description and p.mime in PUBLISHABLE][:IDEA_PHOTOS]
-        if not usable or not _group_ready(photos) or _blocked(group)>=IDEA_BLOCKS:continue
+        if not usable or not _group_ready(photos) or _rests(group,piece):continue
         ideas.append({'id':str(group),'date':capturas._local(photos[0].created_at).date().isoformat(),
                       'photos':[dict(evidence(p),note=p.note,angles=list((p.description_data or {}).get('angles') or []))
                                 for p in sorted(usable,key=lambda p:(p.created_at,str(p.id)))]})
@@ -272,8 +327,19 @@ def of_brief(brief):
     rows=brief.get('photo_evidence') if isinstance(brief,dict) else None
     return [r for r in rows if isinstance(r,dict) and r.get('id') and r.get('description')] if isinstance(rows,list) else []
 
+def fixed_ids(piece):
+    """The ids of the photos a piece was built on (its brief), whatever images it has now."""
+    return [p['id'] for p in of_brief(getattr(piece,'brief',None))]
+
 def of_piece(piece):
-    return of_brief(getattr(piece,'brief',None))
+    """photo_evidence of a piece as its later readers get it (the rework, the lead): once the piece has images, only the
+    photos that are really among them, so nobody reads as backing a photo the post does not go out with."""
+    photos=of_brief(getattr(piece,'brief',None))
+    if not photos or not piece.pk:return photos
+    rows=list(piece.images.all())
+    if not rows:return photos
+    present={str(r.source_photo_id) for r in rows if r.source_photo_id and r.kind=='foto'}
+    return [p for p in photos if p['id'] in present]
 
 def with_photos(payload,piece_or_brief):
     """A payload with `photo_evidence`, only when the piece has it: without, the payload of before (no key at all)."""
@@ -306,16 +372,26 @@ def fix_choice(choice,brief,available=None):
 GONE='Las fotos sobre las que se escribió el post ya no se pueden usar; no sale con otra imagen'
 
 def unavailable(piece,offered):
-    """The same stop before the image stage pays for anything: none of the fixed photos is among the ones editor_visual
-    can still use (`offered`: the ids of its gallery). '' for every other piece."""
-    fixed={p['id'] for p in of_piece(piece)}
-    return GONE if fixed and not fixed&set(offered) else ''
+    """The same stop before the image stage pays for anything: one of the fixed photos is not among the ones
+    editor_visual can still use (`offered`: the ids of its gallery). '' for every other piece."""
+    fixed=set(fixed_ids(piece))
+    return GONE if fixed-set(offered) else ''
 
 def missing(piece):
-    """Why a piece built on photos cannot go out with the image it has, or '' (also for every other piece): its text
-    refers to its fixed photos, so it is published with at least one of them or not at all."""
-    fixed={p['id'] for p in of_piece(piece)}
+    """Why a piece built on photos cannot go out with the images it has, or '' (also for every other piece). Its text
+    was written, verified and judged with every photo of photo_evidence in hand, so it goes out with all of them and
+    nothing else, or not at all: a fallback card, an infographic a rework put in their place or a photo less is a stop.
+    A photo deleted after the image was prepared leaves its row without source (SET_NULL): then the accepted choice
+    (selection.visual) says which photos the rows are."""
+    fixed=set(fixed_ids(piece))
     if not fixed:return ''
-    used={str(row.source_photo_id) for row in piece.images.all() if row.source_photo_id}
-    if piece.image_kind=='foto' and used&fixed:return ''
-    return GONE
+    rows=list(piece.images.all())
+    if piece.image_kind!='foto' or len(rows)!=len(fixed) or any(r.kind!='foto' for r in rows):return GONE
+    sources=[str(r.source_photo_id) if r.source_photo_id else None for r in rows]
+    known={s for s in sources if s}
+    if not known<=fixed:return GONE
+    if None in sources:
+        visual=(piece.selection or {}).get('visual') if isinstance(piece.selection,dict) else None
+        chosen={p.get('id') for p in ((visual or {}).get('choice') or {}).get('photos') or [] if isinstance(p,dict)}
+        return '' if chosen==fixed else GONE
+    return '' if known==fixed else GONE
