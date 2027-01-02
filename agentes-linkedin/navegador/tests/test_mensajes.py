@@ -955,6 +955,15 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((caught.exception.code, screen.typed), ('message_thread', []))
         steps, screen = talk(late=[('me', 'Hola Ana')])
         await steps.ready('Y una pregunta', 'last_from_me', 1)
+        # A thread that moves for a moment and then stays is read once it stays.
+        steps, screen = talk(late=[('me', 'Hola Ana')])
+        real, looks = screen.look, []
+
+        def slow(arg):
+            looks.append(1)
+            return {**real(arg), 'hints': min(len(looks), 4)}
+        screen.look = slow
+        await steps.ready('Y una pregunta', 'last_from_me', 1)
         # Two looks that differ: it was still changing.
         steps, screen = talk()
         real, looks = screen.look, []

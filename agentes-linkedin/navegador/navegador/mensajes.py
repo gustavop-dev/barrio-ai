@@ -757,6 +757,7 @@ PICK = '([a, which, n]) => {' + LIB + SEE + ' return pickOf(which, n); }'
 OVERLAY = """() => { const host = document.querySelector('#interop-outlet');
   const root = host && host.shadowRoot; return !!(root && root.querySelector('#msg-overlay')); }"""
 LAYER = 25000  # ms the messaging layer is waited for before the click
+STILL = 6  # pairs of looks a thread is given to stop changing
 
 # Runs in the page after the click on the top card's control: something answered it.
 OPENED = '(a) => {' + LIB + SEE + r""" return boxes.length > 0 || dialogs.length > 0 || !/^\/in\//.test(location.pathname); }"""
@@ -1114,13 +1115,17 @@ class Conversation:
             state = await self.look()
             raise Changed(f'La conversación no dio señal de haber terminado de cargar ({state["loading"]} cargando, '
                           f'{state["messages"]} mensajes, {state["fresh"]} señales de hilo vacío).') from None
-        before = await self.look()
-        await self.tab.wait_for_timeout(int(self.rand(600, 1400)))
-        state = await self.look()
+        # A thread with history shows her card first and its messages a moment later (seen 01/01/2027: the second
+        # message of a pair was refused on the first pair of looks): looked at until two looks in a row agree.
         same = ('messages', 'from_me', 'from_member', 'unknown', 'hints', 'fresh', 'loading', 'owner', 'lists')
-        if any(before[k] != state[k] for k in same):
-            raise Changed('La conversación seguía cambiando mientras se leía.')
-        return state
+        state = await self.look()
+        for _ in range(STILL):
+            before = state
+            await self.tab.wait_for_timeout(int(self.rand(600, 1400)))
+            state = await self.look()
+            if all(before[k] == state[k] for k in same):
+                return state
+        raise Changed('La conversación seguía cambiando mientras se leía.')
 
     def check(self, state):
         """The box as a send needs it: no wall, one bubble that names her, one composer, at most one list (an empty
@@ -1235,6 +1240,10 @@ class Conversation:
         if known:
             known(self.keys())
         self.expected(state, expect, count)
+        # A first message goes only into a NEW conversation's draft (both empty threads probed opened as one). A thread
+        # with history shows her card before its messages, and for that moment reads as empty: it is never a draft.
+        if expect == 'empty' and state['compose'] is not True:
+            raise Changed('La conversación no se abrió como un borrador nuevo; no se da por vacía.')
         self.blank = expect == 'empty' and count == 0
         if state['empty'] is not True:
             raise Refusal('message_draft', 'El cuadro de texto ya tenía algo escrito; no se envió nada.')
