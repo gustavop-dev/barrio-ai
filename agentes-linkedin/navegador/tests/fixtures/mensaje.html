@@ -8,6 +8,9 @@
      - the conversation opens in the OPEN shadow root of #interop-outlet, as a role=dialog bubble; with no thread yet it
        is a draft (- -is-compose): a fixed title, ONE recipient pill with her name, her card, no list, a send control
        that is disabled while the box is empty, and a close control worded «Cierra el borrador de la conversación».
+     - (2027-01-01) other people's suggestions also offer «Conectar», each with a link to that person's profile. The
+       tests move this block right under the top card and write a nickname in her heading («Ana (Anita) Ficticia»),
+       as on the sparse profile probed that day.
      NOT observed, INFERRED here exactly as in navegador/mensajes.INFERRED (a guess, not a claim about real markup):
      the thread with messages (its list, its items, the marks of whose each one is, its header and its close control),
      the wall, and what the bubble shows after a send. -->
@@ -29,7 +32,9 @@
 <aside style="margin-top:1200px"><section><h2>Gente que podrías conocer</h2>
  <div><a href="/in/bea-ficticia/"><div><p>Bea Ficticia</p><p>· 3er</p></div></a>
   <a href="/messaging/compose/?recipient=ACoAAFicticia0000000002" aria-label="Enviar mensaje a Bea Ficticia"
-     onclick="event.preventDefault()">Enviar mensaje</a></div></section></aside>
+     onclick="event.preventDefault()">Enviar mensaje</a></div>
+ <div><a href="/in/caro-ficticia/"><div><p>Caro Ficticia</p><p>· 2º</p></div></a>
+  <button type="button" aria-label="Invita a Caro Ficticia a conectar">Conectar</button></div></section></aside>
 <div id="interop-outlet"></div>
 </div>
 <script>

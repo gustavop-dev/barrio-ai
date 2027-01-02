@@ -76,6 +76,10 @@ def extra(report):
         lines.append(f'cabecera del perfil: {DECISIONS.get(decision, decision or "no se pudo mirar")} [{decision}]; '
                      f'candidatos {card.get("candidates")}, junto a su nombre {card.get("in_scope")}, marcas de grado '
                      f'junto a su nombre {card.get("badges")}, enlaces a otros perfiles {card.get("others")}')
+        if card.get('names') and card.get('headings') == 0:
+            # Her name was found, but in no heading: the card was looked for from somewhere else (the bar that repeats it).
+            lines.append(f'  su nombre no está en ningún encabezado (escrito en {card.get("names")} sitios fuera de la '
+                         f'cabecera): el alcance subió {card.get("levels")} niveles desde ahí')
     counts, digest = report.get('counts') or {}, report.get('digest') or {}
     if report.get('opened'):
         lines.append(f'conversación: {"borrador (sin hilo todavía)" if report.get("compose") else "hilo"}; destinatarios '
