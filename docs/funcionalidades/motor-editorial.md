@@ -729,6 +729,10 @@ Gustavo, 17/12/2026: «por ahora todo el contenido sale de mi cabeza… que vean
 - **Límites conocidos:** la pregunta web se escribe en español con los pilares; las fuentes preferidas son las de `WEB_RESEARCH_PREFERRED_DOMAINS`. Si responde con audio quedan dos envíos en «Lo que enviaste»: su respuesta («Tu opinión quedó como idea en la mesa editorial») y la idea. El estado de flujos no tiene todavía una etapa propia para las rondas.
 - **Cobertura QA:** `tests/test_temas.py` (apagado, ronda con post y noticia, tarjeta, topes, plazo, sin repetir, encargo y trabajo, respuesta que se vuelve idea con sus fuentes y sin dato en memoria, deshacer, respuesta por captura, prioridad de sus ideas, pregunta pública segura); `tests/test_grafo.py` y `test_grafo_propositos.py` (ciclo y propósitos); `movil/src/turno/actions.test.ts` (enlace y rótulo de la tarjeta). Pendiente de CI.
 
+## Fotos que arrancan un post
+
+Con `GALLERY_PHOTO_IDEAS_ENABLED` (apagado por defecto; [GAL-10](galeria.md#gal-10)) el director recibe `photo_ideas_from_gustavo`: los grupos de fotos que Gustavo subió sin texto, con lo que el equipo vio en cada una ([GAL-09](galeria.md#gal-09)). Si construye la pieza sobre un grupo (su id en `ideas_used`), el brief guarda `photo_group` y `photo_evidence` y las etapas posteriores (redactor, lectores, selección, verificador, reparación, retoque) reciben `photo_evidence` como un respaldo de tipo propio: lo visible en las fotos y una inferencia pequeña y natural no son `invented_experience` ni `unsupported`; un cliente, una cifra, un resultado o una fecha siguen necesitando `public_facts` u `owner_captures`. La clave solo viaja cuando la pieza la tiene y las reglas solo se añaden a los prompts con el interruptor encendido, así que apagado todo es byte a byte lo de antes. El veredicto guarda un cuarto hash de contexto (`photo_evidence`) solo para esas piezas.
+
 ## Retiradas
 
 Ninguna.

@@ -459,6 +459,11 @@ def tick(user,now=None):
         topics=temas.queue(user,now)  # «Temas del equipo»: off by default, and then the report is the one of before
         if topics:report['team_topics']=topics
     except Exception as exc:report['team_topics_error']=type(exc).__name__  # a round of topics never stops the rest
+    try:
+        from . import galeria_fotos
+        photos=galeria_fotos.queue(user,now)  # photos still without their description: off by default, as above
+        if photos:report['gallery_describe']=photos
+    except Exception as exc:report['gallery_describe_error']=type(exc).__name__  # never stops the rest
     return report
 
 def inactive(account):

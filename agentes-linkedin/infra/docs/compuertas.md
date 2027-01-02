@@ -204,6 +204,10 @@ contexto (hechos, guía, orientación) cambió desde entonces (`verification.con
 verificador con el prompt nuevo hace falta la corrida pagada de siempre (`--ejecutar --max-usd N`), que ahora incluye la
 segunda revisión.
 
+## Fotos como respaldo (`photo_evidence`)
+
+Con `GALLERY_PHOTO_IDEAS_ENABLED` (apagado por defecto), una pieza construida sobre fotos que Gustavo subió sin texto lleva `photo_evidence` al verificador y a la reparación. Es un respaldo de tipo propio, distinto de `public_facts` y de `owner_captures`: cubre lo que el texto diga de lo que muestran las fotos y una inferencia pequeña y natural; no cubre clientes, cifras, resultados, fechas ni identidades. Las reglas deterministas no cambian para el texto del post: `invented_figures` sigue bloqueando una cifra sin respaldo. Para el alt de una foto descrita, la redacción en primera persona pasa a nota (`imagenes.alt_issues`). Ficha: [GAL-10](../../../docs/funcionalidades/galeria.md#gal-10).
+
 ## Variables de entorno
 
 | Variable | Por defecto | Qué hace |

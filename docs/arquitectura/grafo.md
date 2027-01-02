@@ -2,7 +2,7 @@
 
 <!-- Generado por scripts/grafo/mermaid.py. No editar a mano. -->
 
-Versión `6.21-envio-primer-contacto` · SHA-256 `ec7d615f1a93671efb47077d448ce3b918ea53c078e065e5b099f6a068664e2c`.
+Versión `6.21-envio-primer-contacto` · SHA-256 `4be72051a0f847c4356f5b1c96ac4379b598eb7c7e1ba67419a76716c1188bcc`.
 
 51 nodos (51 activos), 81 aristas y 19 ciclos.
 
@@ -444,6 +444,7 @@ flowchart TD
 Estado: `active`. Orquestador: `capturas`.
 
 - `process_capture`: Al recibir captura; sin cadencia del autopiloto.
+- `describe_photos`: Al subir fotos (captura o «Subir fotos») y una vez por día local para las que sigan sin descripción (como mucho GALLERY_DESCRIBE_DAILY=20); GALLERY_DESCRIBE_ENABLED=false (por defecto) lo apaga.
 
 ```mermaid
 flowchart TD

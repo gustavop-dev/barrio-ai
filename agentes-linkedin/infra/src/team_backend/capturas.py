@@ -150,11 +150,13 @@ def _remove_files(names):
             except OSError:pass
     transaction.on_commit(remove)
 
-def _save_photos(user,checked,saved,capture=None):
-    """Store each photo; `saved` collects the file names so a failure can remove them."""
+def _save_photos(user,checked,saved,capture=None,group=None):
+    """Store each photo; `saved` collects the file names so a failure can remove them. `group`: the id the photos of one
+    «Subir fotos» request share (a capture's photos take the capture's: GalleryPhoto.save)."""
     ai_edit=capture.ai_edit if capture else OfficePreference.of(user).gallery_ai_edit;photos=[]  # her own default
     for upload,mime,ext in checked:
-        photo=GalleryPhoto(mime=mime,size_bytes=upload.size,ai_edit=ai_edit,note=_clip(capture.text,2000) if capture else '',capture=capture,created_by=user)
+        photo=GalleryPhoto(mime=mime,size_bytes=upload.size,ai_edit=ai_edit,note=_clip(capture.text,2000) if capture else '',capture=capture,created_by=user,
+                           upload_group=group)
         photo.image.save('foto'+ext,upload,save=False);saved.append(photo.image.name)
         photo.save();photos.append(photo)
     return photos
@@ -179,13 +181,15 @@ def add_photos(user,uploads,metadata=None):
                     if photo is None:
                         photo=_save_photos(user,[(upload,mime,ext)],saved)[0];originals[digest]=photo
                     if photo not in photos:photos.append(photo)
-            else:photos=_save_photos(user,checked,saved)
+            else:photos=_save_photos(user,checked,saved,group=uuid.uuid4())  # sent together, kept together (galeria_fotos.py)
             if metadata:
                 from .perfil_galeria import update
                 photos=[update(user,p,metadata) for p in photos]
     except Exception:
         _discard(saved);raise
     audit(user,'gallery.uploaded','galeria',photos=len(photos))
+    from . import galeria_fotos
+    galeria_fotos.queue_upload(user,photos)  # the team looks at them (GALLERY_DESCRIBE_ENABLED); never fails the upload
     return photos
 
 def _derived(photo):
@@ -271,6 +275,8 @@ def create(user,data,audio=None,photos=()):
             enqueue_operation(user,'process_capture',{'capture':str(capture.id)},request_id=job_id(capture))
     except Exception:
         _discard(saved);raise
+    from . import galeria_fotos
+    galeria_fotos.queue_upload(user,created)  # its photos get their description (GALLERY_DESCRIBE_ENABLED)
     audit(user,'capture.created',capture.id,audio=audio is not None,photos=len(checked),purpose=purpose,context=kind)
     return capture
 
@@ -783,9 +789,14 @@ def photo_used_in(p):
     return {'piece_id':str(p.chosen_piece_id) if p.chosen_piece_id else None,'date':day,'text':text}
 
 def photo_payload(p,now=None):
+    from . import galeria_fotos
     display,label,tone=photo_status(p,now)
     if p.category=='perfil':label='Perfil';tone='info'
-    return {'id':str(p.id),'url':f'/api/v1/galeria/{p.id}/imagen','created_at':p.created_at,'state':p.state,'display_state':display,
+    seen=galeria_fotos.summary(p)
+    return {'description':seen['text'] if seen else '','description_angles':seen['angles'] if seen else [],
+            'described_at':p.described_at,'description_state':galeria_fotos.status(p),
+            'upload_group':str(p.upload_group) if p.upload_group else None,
+            'id':str(p.id),'url':f'/api/v1/galeria/{p.id}/imagen','created_at':p.created_at,'state':p.state,'display_state':display,
             'category':p.category,'profile_edit':p.profile_edit,'profile_role':p.profile_role,'profile_version':p.profile_version,
             'label':label,'tone':tone,'note':p.note,'ai_edit':p.ai_edit,'instruction':p.instruction,'instruction_kind':p.instruction_kind,
             'versions':_photo_versions(p),'allow_ai_edit':p.allow_ai_edit,'used_in':photo_used_in(p),

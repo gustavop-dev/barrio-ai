@@ -45,6 +45,17 @@ export function inUseWarning(photo: Pick<PhotoOutput, 'display_state' | 'used_in
   return `Ojo: ${text.charAt(0).toLowerCase() + text.slice(1)}.`;
 }
 
+/** What the Galería shows of the team's reading of a photo for posts: its description, that it is still to come, or
+ * nothing (a profile photo, a photo that will not be described, an API of before the descriptions). */
+export function photoDescription(
+  photo: Pick<PhotoOutput, 'category' | 'description' | 'description_state' | 'description_angles'>,
+): { text: string; angles: string[]; pending: boolean } | null {
+  if (photo.category === 'perfil') return null;
+  const text = (photo.description ?? '').trim();
+  if (text) return { text, angles: photo.description_angles ?? [], pending: false };
+  return photo.description_state === 'pendiente' ? { text: '', angles: [], pending: true } : null;
+}
+
 /** The toast after an upload. */
 export function uploadedMessage(count: number): string {
   return count === 1 ? 'Foto subida. El equipo la verá en su próxima ronda.' : `${count} fotos subidas. El equipo las verá en su próxima ronda.`;

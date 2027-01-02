@@ -20,6 +20,8 @@ Las fotos que Gustavo sube para sus posts, con una nota para el equipo y el sele
 | [GAL-06](#gal-06) | Ver las fotos a pantalla completa | app | funciona |
 | [GAL-07](#gal-07) | Las fotos son privadas | PWA · app · backend | funciona |
 | [GAL-08](#gal-08) | Categoría Perfil para la foto y el banner | PWA · app · backend | funciona |
+| [GAL-09](#gal-09) | El equipo mira cada foto y guarda lo que se ve | backend · PWA | implementado (apagado) |
+| [GAL-10](#gal-10) | Las fotos que sube sin decir nada arrancan un post | backend | implementado (apagado) |
 
 ---
 
@@ -167,6 +169,52 @@ La Galería es la fuente del flujo de imagen, implementado en el backend; interf
   11. **Dado** el repositorio público y referencias privadas, **cuando** se importa, edita, evalúa o documenta este flujo, **entonces** ninguna foto de referencia, derivado o comparación se copia al repo, se añade a Git, se incrusta como base64/miniatura o se usa como fixture público. Se usan datos sintéticos para tests y almacenamiento privado para originales/artefactos; auditoría guarda ids/metadatos. La referencia externa de Diandra queda fuera de cualquier carga/almacenamiento nuevo y solo se describe verbalmente.
 - **Brechas código/docs:** CI/QA y activación pendientes de Claude; [guía de verificación](../arquitectura/fase8-verificacion.md). Los assets privados no están en el repo.
 - **Cobertura QA:** `test_perfil.py`, Jest (`FotosPerfil.test.tsx`), Vitest y Maestro `18-perfil` (la foto sembrada con su función y una subida desde Ajustes); regresiones `04-*` y seed.
+
+## El equipo mira las fotos
+
+Gustavo, 01/01/2027: «estoy subiendo fotos sin decir nada, solo subiendo fotos; quisiera que hagan parte de una galería interna, que los agentes miren la foto, sepan qué es y armen el post con base en ella», y «subo una foto, la IA dice algo pequeño para hacer referencia a la foto y lo bloquean». Dos interruptores, los dos apagados por defecto; apagados, prompts, esquemas, payloads y hashes son los de antes (la prueba de identidad de prompts fija sus hashes).
+
+### GAL-09 · El equipo mira cada foto y guarda lo que se ve <a id="gal-09"></a>
+
+- **Dónde:** backend · PWA
+- **Estado:** implementado (apagado: `GALLERY_DESCRIBE_ENABLED=false`)
+- **Qué hace para Gustavo:** cada foto para posts que sube (por el botón de captura o por «Subir fotos», una o varias a la vez) recibe una descripción de lo que se ve: la escena, el tipo de lugar, cuántas personas hay, los objetos, el texto grande legible, el ambiente, un texto alternativo neutro en inglés y dos o tres ángulos de post. El equipo ya no tiene que adivinar de qué es una foto sin nota. En el escritorio, la hoja de la foto muestra «Lo que ve el equipo» (solo lectura) o «Pendiente de describir» mientras llega. En el teléfono no hay pantallas nuevas.
+- **Lo que nunca hace:** adivinar quién es alguien, nombres, empresas, cargos, clientes, fechas o cifras; transcribir correos, teléfonos, chats o documentos. La descripción es la lectura de un modelo: no son palabras de Gustavo (`owner_captures`) ni un hecho de su memoria (`public_facts`).
+- **Código:** `galeria_fotos.py` (`describe`, `run`, `queue_upload`, `queue`, `parse`, `status`); trabajo `describe_photos` (rol `editor_visual`, «Mirando las fotos que subiste»), encolado tras `capturas.create` y `capturas.add_photos`; `autopiloto.tick` encola el repaso diario; campos `description`, `description_data`, `described_at`, `description_provider`, `description_model`, `description_attempts` y `upload_group` de `GalleryPhoto` (migración `0072`); `capturas.photo_payload` (`description`, `description_angles`, `described_at`, `description_state`, `upload_group`); PWA `PhotoSheet.tsx` y `photoDescription` (`compartido/src/logic/galeria.ts`).
+- **Configuración:** `GALLERY_DESCRIBE_ENABLED` (false), `GALLERY_DESCRIBE_DAILY` (20 fotos por repaso diario), `GALLERY_DESCRIBE_MODEL` (vacío: `ANTHROPIC_VISION_MODEL`, hoy `claude-sonnet-5-5`).
+- **Costo:** una llamada de visión por foto (propósito `gallery-describe`) sobre la vista previa de 1.024 px, esfuerzo bajo y como mucho 2.000 tokens de salida: unos 2.000 tokens de entrada y 500 de salida, alrededor de 0,01 USD por foto con el modelo por defecto. Pasa por la reserva del presupuesto general; sin presupuesto no se intenta y la foto espera.
+- **Criterios de aceptación:**
+  1. **Dado** el interruptor apagado, **cuando** sube fotos, **entonces** no se encola ningún trabajo ni se llama a ningún modelo, y la API devuelve `description` vacío y `description_state: sin_descripcion`.
+  2. **Dado** el interruptor encendido, **cuando** sube una o varias fotos por cualquiera de las dos rutas, **entonces** se encola un solo `describe_photos` con esas fotos, hay una llamada por foto y cada una guarda su descripción, quién la escribió y cuándo. Las fotos enviadas juntas comparten `upload_group` (el id de la captura, o uno nuevo por subida de la Galería).
+  3. **Dado** una foto ya descrita, **cuando** el trabajo se repite o llega el repaso diario, **entonces** no se paga otra vez.
+  4. **Dado** una foto que no se puede leer (un HEIC, que el servidor aún no decodifica) o un fallo del proveedor, **cuando** se intenta, **entonces** el trabajo termina bien, la foto sigue en la Galería y usable como antes, y se reintenta como mucho 3 veces en total (el intento se cuenta antes de la llamada); después queda `sin_descripcion`.
+  5. **Dado** fotos sin describir (de antes de esta función o con un intento fallido), **cuando** pasa el autopiloto, **entonces** una vez por día local encola un repaso con las más recientes, como mucho `GALLERY_DESCRIBE_DAILY`.
+  6. **Dado** una foto de categoría Perfil, **cuando** se sube o llega el repaso, **entonces** nunca se describe.
+  7. **Dado** una foto descrita o pendiente, **cuando** abre su hoja en la Galería del escritorio, **entonces** ve «Lo que ve el equipo» con la descripción y los ángulos, o «Pendiente de describir. El equipo la mira en su próxima ronda.»; no se puede editar.
+- **Brechas código/docs:** HEIC se acepta al subir pero el servidor no tiene decodificador (`pillow-heif`), así que esas fotos no se describen ni se publican; no se probó contra el proveedor real (CI usa un modelo simulado).
+- **Cobertura QA:** `test_galeria_fotos.py` (`SwitchesOffTests`, `DescribeTests`), Vitest (`Galeria.test.tsx`, `ajustes.test.ts`).
+
+### GAL-10 · Las fotos que sube sin decir nada arrancan un post <a id="gal-10"></a>
+
+- **Dónde:** backend
+- **Estado:** implementado (apagado: `GALLERY_PHOTO_IDEAS_ENABLED=false`; necesita GAL-09 encendida para tener descripciones)
+- **Qué hace para Gustavo:** un grupo de fotos que subió sin texto, ya descritas, llega al director junto a sus ideas (`photo_ideas_from_gustavo`): puede construir el post del día sobre ellas. Cuando lo hace, el post sale con esas fotos (todas las del grupo, hasta 8, como publicación de varias imágenes) y todo el equipo sabe qué muestran: redactores, lectores, selección, verificador, reparación, retoque, editor visual y el líder reciben `photo_evidence`. Decir lo que se ve en la foto, o una inferencia pequeña y natural («working from a café today»), ya no cuenta como experiencia inventada. Un hecho concreto que una foto no puede mostrar (un cliente, una cifra, un resultado, una fecha, quiénes son las personas) sigue necesitando su propio respaldo.
+- **Reglas:**
+  - Se ofrecen los grupos de los últimos 14 días y como mucho 5 (la ventana y el límite de sus ideas), con todas sus fotos sin usar y ninguna esperando descripción. Las fotos de una captura con texto no entran: esa captura ya es una idea suya. No se ofrecen en el post extra que él pidió ni cuando una idea suya tiene reservado el día.
+  - **Fotos fijas:** el brief guarda `photo_group` y `photo_evidence` (las descripciones, congeladas). La imagen del brief y la elección del editor visual se fijan por código a esas fotos: el editor visual decide orden, alt, recorte y edición segura, pero no puede cambiarlas por otras ni por una infografía o un carrusel.
+  - **Si no se pueden usar** (las borró, ya no se leen, ninguna pasa la preparación): la pieza se bloquea («Las fotos sobre las que se escribió el post ya no se pueden usar; no sale con otra imagen») en vez de publicarse con otra imagen, porque su texto habla de ellas. Las fotos vuelven a «sin usar». Un grupo cuyas piezas se bloquearon o fallaron dos veces deja de ofrecerse.
+  - **Alt de una foto descrita:** la regla de redacción en primera persona pasa a ser una nota en la razón de la imagen y la foto no se descarta; una fuga de orientación privada y una cifra sobre su trabajo que no consta siguen descartándola ([imágenes](imagenes-en-publicaciones.md)).
+  - **Líder:** para un post con `photo_evidence`, Jev recibe `fotos_del_post` y su pregunta `inventa` cuenta lo visible en las fotos como respaldo. Los umbrales no cambian.
+- **Código:** `galeria_fotos.py` (`photo_ideas`, `used_group`, `with_photos`, `fix_choice`, `unavailable`, `missing`); `editorial._context`, `_run`, `_visual`, `verifier_payload`, `context_hashes` y `PHOTO_RULES`; `editor_visual.fixed` y `FIXED_PHOTOS`; `imagenes.alt_issues` y `candidates` (`description`); `evaluaciones.py`, `retoque.py`, `lider._questions`.
+- **Criterios de aceptación:**
+  1. **Dado** el interruptor apagado, **cuando** se prepara una pieza, **entonces** el director no recibe `photo_ideas_from_gustavo`, ninguna etapa recibe `photo_evidence`, los prompts son los de antes y el veredicto guarda los tres hashes de contexto de siempre.
+  2. **Dado** un grupo de fotos sin texto ya descrito, **cuando** el director lo pone en `ideas_used`, **entonces** el brief guarda `photo_group` y `photo_evidence`, su formato es foto con esas fotos aunque el modelo haya respondido otra cosa, y cada etapa posterior recibe `photo_evidence`.
+  3. **Dado** esa pieza, **cuando** se prepara la imagen, **entonces** sale con todas las fotos del grupo, con el alt guardado, y las fotos quedan «elegidas» para ella.
+  4. **Dado** que el director no usa ningún grupo, **cuando** se prepara la pieza, **entonces** es una pieza normal: sin `photo_evidence` y con las fotos solo como candidatas de la galería.
+  5. **Dado** una pieza construida sobre fotos que ya no se pueden usar, **cuando** llega a la imagen, **entonces** queda bloqueada, sin propuesta, y las fotos vuelven a «sin usar».
+  6. **Dado** una foto descrita cuyo alt suena a experiencia, **cuando** se prepara, **entonces** sale con una nota; con una cifra que no consta, se descarta.
+- **Brechas código/docs:** las subidas de la Galería anteriores a la migración `0072` no tienen grupo: se describen y el director ve su descripción en `gallery`, pero no arrancan un post por sí solas. No se midió con el modelo real cuánto baja el bloqueo del verificador y del líder.
+- **Cobertura QA:** `test_galeria_fotos.py` (`PhotoIdeasTests`, `SwitchesOffTests`).
 
 ## Retiradas
 

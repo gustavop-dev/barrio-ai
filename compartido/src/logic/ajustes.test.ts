@@ -7,7 +7,7 @@ import { padHour } from './format';
 import { canaryLine, capLines, connectLabel, loginActive, loginLine, controlReason, disabledKinds, factsLabel, isAjustesSection, isUnavailable, monthAlert, readLines, sessionLabel, spacingLabel, spendLine, spendRows } from './ajustes';
 import { PROVISIONAL_VOICE_LABEL, provisionalVoice } from './turno';
 import type { TurnoCard } from '../api/types';
-import { inUseWarning, isFiltro, photoPatch, rejectedMessage, uploadedMessage } from './galeria';
+import { inUseWarning, isFiltro, photoDescription, photoPatch, rejectedMessage, uploadedMessage } from './galeria';
 import { linkedinReconnected, linkedinReturnMessage } from './linkedin';
 
 const overview = { accounts: [{ provider: 'directo', capacity: { 'INT-03': { daily: 3, weekly: 12, daily_used: 1, weekly_used: 4, left: 2 } } }] } as unknown as Overview;
@@ -169,6 +169,19 @@ describe('Galería', () => {
     expect(rejectedMessage([])).toBeNull();
     expect(isFiltro('elegidas')).toBe(true);
     expect(isFiltro(undefined)).toBe(false);
+  });
+
+  it('shows what the team saw in a photo for posts, that it is still to come, or nothing', () => {
+    expect(photoDescription({ description: ' Un portátil en un café. ', description_state: 'descrita', description_angles: ['Trabajar fuera'] })).toEqual({
+      text: 'Un portátil en un café.',
+      angles: ['Trabajar fuera'],
+      pending: false,
+    });
+    expect(photoDescription({ description: 'Una mesa.', description_state: 'descrita' })).toEqual({ text: 'Una mesa.', angles: [], pending: false });
+    expect(photoDescription({ description: '', description_state: 'pendiente' })).toEqual({ text: '', angles: [], pending: true });
+    expect(photoDescription({ description: '', description_state: 'sin_descripcion' })).toBeNull();
+    expect(photoDescription({})).toBeNull(); // an API of before the descriptions
+    expect(photoDescription({ category: 'perfil', description: 'Un retrato.', description_state: 'descrita' })).toBeNull();
   });
 });
 

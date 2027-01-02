@@ -334,6 +334,10 @@ Por el addendum de Gustavo, Capturas **no necesita consultar el curso**; [BIB-06
 
 [EST-05](estrategia-perfil.md#est-05), **no implementado**, define el ruteo de «hazme la propuesta del perfil» en texto o voz al ciclo completo de Perfil, con deduplicación, progreso y paquete final enlazado. Una foto adjunta solo se vuelve elegible para foto/banner cuando Gustavo la asigna a la categoría «Perfil» de [GAL-08](galeria.md#gal-08), al subir o después. El ruteador no consulta biblioteca ni elige fotos fuera de esa categoría.
 
+## Fotos sin texto
+
+Una captura solo con fotos sigue yendo a la Galería sin preguntar a nadie ([CAP-05](#cap-05)). Con `GALLERY_DESCRIBE_ENABLED` el equipo además mira cada foto y guarda lo que se ve ([GAL-09](galeria.md#gal-09)), y con `GALLERY_PHOTO_IDEAS_ENABLED` ese grupo de fotos puede arrancar un post ([GAL-10](galeria.md#gal-10)). Los dos apagados por defecto.
+
 ## Retiradas
 
 Ninguna.
