@@ -348,7 +348,8 @@ class GustavoSinCambiosTests(TestCase):
         got = digests(texts)
         self.assertEqual(sorted(got), names)  # every pinned text was built, and nothing else
         changed = [name for name in names if got.get(name) != PINNED[name]]
-        self.assertEqual(changed, [], 'Textos de Gustavo que cambiaron: ' + ', '.join(changed))
+        # The new digests are printed with the names: a deliberate change is pinned from the CI log, with no local run.
+        self.assertEqual(changed, [], 'Textos de Gustavo que cambiaron: ' + ', '.join(f'{name}={got.get(name)}' for name in changed))
 
     def test_after_migration_0058_every_text_is_the_one_of_before(self):
         migration = importlib.import_module('team_backend.migrations.0058_identidad_inicial')
