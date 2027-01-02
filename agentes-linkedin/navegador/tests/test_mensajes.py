@@ -7,8 +7,9 @@
   proof, what is uncertain, and what stops the account.
 - ConversationSteps: the steps' own decisions on a fake page that answers their in-page scripts (tests/ has no Chromium
   in CI): what the probe returns, the happy path, every refusal, and the proof after the click.
-- LocalMessageTests: the same steps and their in-page scripts in a real Chromium on fixtures/mensaje.html. Skipped where
-  Chromium is not installed (CI): they run only on a machine that has it.
+- LocalMessageTests: the same steps and their in-page scripts in a real Chromium on fixtures/mensaje.html (CI's job
+  navegador-chromium; skipped where Chromium is not installed). They include the sparse profile probed on 2027-01-01:
+  a heading with a nickname the title leaves out, and other people's suggestions right under the top card.
 
 WHAT CI DOES NOT EXERCISE: the in-page scripts themselves (mensajes.VALID, READY, LOOK, WHOSE, PICK, OPENED, LOADED,
 SENT, DIGEST, OUTLINE, CARD). The fake page below answers as they are meant to, so CI proves what the steps decide on
@@ -17,6 +18,7 @@ this person and she is 1st degree, and whom an open bubble names, are decided IN
 answers the fake gives."""
 import inspect
 import json
+import re
 import tempfile
 import time
 import unittest
@@ -600,7 +602,7 @@ class Screen:
                     'fields_total': 1 if self.box else 0, 'messaging': [], 'messaging_total': 0, 'errors': []}
         if name == 'CARD':
             return {'decision': self.decision() if self.path().startswith('/in/') else 'not_profile', 'profile': True,
-                    'name_from': 'title', 'names': 2, 'candidates': self.buttons, 'other_person': 2,
+                    'name_from': 'title', 'names': 2, 'headings': 1, 'candidates': self.buttons, 'other_person': 2,
                     'in_scope': self.buttons if self.top else 0, 'connect': self.connect, 'levels': 7, 'others': self.others,
                     'marks': 9, 'badges': 1 if self.degree else 0, 'near': [], 'found': [], 'errors': []}
         if name == 'WHOSE':
@@ -1466,6 +1468,11 @@ class ConversationSteps(unittest.IsolatedAsyncioTestCase):
         self.assertIn("active.shadowRoot.activeElement", see)
         # The bubble is a role=dialog itself: it is never taken for a wall.
         self.assertIn("filter(d => !boxes.some(b => b === d || b.contains(d)))", see)
+        # A heading names her without what it writes in brackets (a nickname the title leaves out); nothing else does.
+        self.assertIn(r"const plain = s => norm(norm(s).toLowerCase().replace(/\([^()]*\)/g, ' '));", lib)
+        self.assertIn("const written = name => every.filter(e => (holds(e, name) || (heading(e) && alike(e.innerText, name))) &&", lib)
+        self.assertEqual(lib.count('alike('), 1)  # her card's heading alone: the bubble's owner still reads her name exactly
+        self.assertNotIn('alike(', see)
         # The card only says «click» at the end of every check, and names the person by the page's own title.
         self.assertEqual(lib.count("report.decision = 'click';"), 1)
         for check in ("if (mine.length !== 1) return done('ambiguous');", "if (report.others) return done('other_profiles_in_scope');",
@@ -1580,6 +1587,12 @@ class ProbeCommandTests(unittest.TestCase):
                 self.assertNotIn(gone, '\n'.join(lines))
             code, lines, _ = self.run_probe({**seen, 'card': {'decision': 'not_first', 'candidates': 1, 'in_scope': 1}}, tmp)
             self.assertIn('no se lee como de primer grado [not_first]', '\n'.join(lines))
+            self.assertNotIn('ningún encabezado', '\n'.join(lines))
+            # Her name found only outside a heading explains a scope that grew to the page.
+            code, lines, _ = self.run_probe({**seen, 'card': {'decision': 'other_profiles_in_scope', 'candidates': 1, 'in_scope': 1,
+                                                              'names': 1, 'headings': 0, 'levels': 9, 'others': 4}}, tmp)
+            self.assertIn('su nombre no está en ningún encabezado (escrito en 1 sitios fuera de la cabecera): el alcance '
+                          'subió 9 niveles desde ahí', '\n'.join(lines))
 
     def test_a_stop_and_a_call_that_did_not_run_have_their_own_exit_codes(self):
         cases = ((LinkedInError('detenida', kind='stopped', status=409, pause=True), sondeo.HALTED),
@@ -1691,6 +1704,74 @@ class LocalMessageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((count, len(thread)), (1, 2))  # one click in this load; two messages in the thread
         self.assertEqual(' '.join(thread[1].split()), 'me:' + second)
         self.assertEqual(len(self.account.store.usage('message', time.time())), 2)
+
+    def sparse(self, heading='Ana (Anita) Ficticia'):
+        """A profile with few sections, as the one probed on 2027-01-01: other people's suggestions sit right under the
+        top card, within reach, and her heading writes a nickname that the tab's title leaves out."""
+        for old, new in (('<h2>Ana Ficticia</h2>', f'<h2>{heading}</h2>'), ('<aside style="margin-top:1200px">', '<aside>')):
+            self.assertEqual(self.html.count(old), 1, old)
+            self.html = self.html.replace(old, new)
+
+    async def test_on_a_sparse_profile_her_card_is_found_from_her_own_heading_and_not_from_the_bar(self):
+        self.sparse()
+        status, seen = await self.call(box())
+        self.assertEqual(status, 200, seen)
+        card = seen['card']
+        # Her name is written in the bar, in her heading and (once open) in the bubble; the scope is the nearest one, her
+        # card: three levels above her heading, nobody else in it.
+        self.assertEqual((card['decision'], card['headings'], card['levels']), ('click', 1, 3), card)
+        self.assertGreaterEqual(card['names'], 2)
+        self.assertEqual((card['candidates'], card['other_person'], card['in_scope'], card['others'], card['badges'],
+                          card['connect']), (1, 1, 1, 0, 1, 0), card)
+        self.assertGreater(card['marks'], card['badges'])  # other people's marks are on the page, outside her card
+        self.assertEqual((seen['degree'], seen['button'], seen['clicked'], seen['opened'], seen['refusal'], seen['closed']),
+                         (1, 1, True, True, '', True), seen['reason'])
+        self.assertTrue([h for h in seen['outline']['headings'] if h.get('is_name')])
+        self.assertEqual((await self.page_state())[0], 0)
+        status, sent = await self.call(send())
+        self.assertEqual((status, sent.get('sent')), (200, True), sent)
+        count, thread = await self.page_state()
+        self.assertEqual((count, [' '.join(t.split()) for t in thread]), (1, ['me:' + TEXT]))
+
+    async def test_on_a_sparse_profile_a_control_that_is_not_surely_hers_is_never_clicked(self):
+        base = self.html
+        hers = re.compile(r'<a href="/messaging/compose/\?profileUrn=.*?</a>', re.S)
+        other = ' aria-label="Enviar mensaje a Bea Ficticia"'
+        more = '<button type="button">Más</button>'
+        job = '<p>Soporte en Empresa Inventada</p>'
+        twin = ('<a href="/messaging/compose/?recipient=ACoAAFicticia0000000002" onclick="event.preventDefault();openBox()" '
+                'style="display:inline-block;padding:12px">Enviar mensaje</a>')
+        for old in (other, more, job):
+            self.assertEqual(base.count(old), 1, old)
+        self.assertEqual(len(hers.findall(base)), 1)
+        cases = (
+            # Her heading does not read as her name: it is found in the bar alone, and the scope is the whole page.
+            ('heading', 'Perfil destacado', lambda h: h, 'other_profiles_in_scope', {'headings': 0, 'in_scope': 1}),
+            # Her card has no control; the only one on the page sits in another person's card and names nobody.
+            ('foreign', None, lambda h: hers.sub('', h).replace(other, ''), 'other_profiles_in_scope',
+             {'headings': 1, 'candidates': 1, 'in_scope': 1}),
+            # Two controls tie inside her card.
+            ('tie', None, lambda h: h.replace(more, more + twin), 'ambiguous', {'headings': 1, 'in_scope': 2, 'others': 0}),
+            # Her own card links to somebody else's profile.
+            ('mixed', None, lambda h: h.replace(job, job + '<a href="/in/bea-ficticia/">Bea Ficticia</a>'),
+             'other_profiles_in_scope', {'headings': 1, 'in_scope': 1, 'others': 1}),
+        )
+        for name, heading, change, decision, counts in cases:
+            for force in (False, True):
+                with self.subTest(case=name, force=force):
+                    self.html = base
+                    self.sparse(*([heading] if heading else []))
+                    self.html = change(self.html)
+                    status, seen = await self.call(box(force=True) if force else box())
+                    self.assertEqual(status, 200, seen)
+                    card = seen['card']
+                    self.assertEqual(card['decision'], decision, card)
+                    self.assertEqual({k: card[k] for k in counts}, counts, card)
+                    self.assertEqual((seen['refusal'], seen['clicked'], seen['opened']), ('message_screen', False, False), seen['reason'])
+                    if decision == 'other_profiles_in_scope':
+                        self.assertGreater(card['others'], 0)
+                        self.assertIn('perfiles de otras personas', seen['reason'])
+                    self.assertEqual(await self.page_state(), [0, []])
 
     async def test_when_she_already_wrote_nothing_is_typed_or_sent(self):
         self.seed(('member', 'Hola'))

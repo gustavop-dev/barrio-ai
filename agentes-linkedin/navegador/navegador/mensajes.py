@@ -27,6 +27,14 @@ nothing was typed). Everything else below is INFERRED and says so where it is wr
   control button.msg-form__send-button[type=submit], «Enviar», DISABLED while the box is empty.
 - The bubble's close control reads «Cierra el borrador de la conversación» (the old wording here did not match it, so
   that probe left the draft open).
+OBSERVED 2027-01-01 (two read-only probes on one 1st-degree connection; nothing was clicked): her <h2> wrote a nickname
+in brackets that the tab's title leaves out («Nombre (Apodo) Apellido» against «Nombre Apellido»). Read exactly, her
+name was then found only in the bar that repeats it at the top of the page, whose own copy of the control cannot be
+clicked: the nearest thing above THAT name holding a control was the whole page (9 levels), other people's suggestions
+included, and the card refused (other_profiles_in_scope). A heading is now read without what it writes in brackets
+(LIB's `alike`), so the card is found from her own heading again; `card.headings` says how many of the places her name
+was found in are headings. NOT observed for such a profile: how the draft's recipient pill writes her name (`owner`
+still compares it exactly: if it carries the nickname, the bubble is not taken for hers and nothing is typed).
 NOT OBSERVED, and so still a guess that fails closed: a thread WITH messages (its list, its items, whose each one is,
 its header, how its close control reads), the send control once there is text, what the bubble shows while it loads,
 a wall, and everything after a click on send. The probe's `digest.events` and `digest.lists` describe exactly those
@@ -420,14 +428,21 @@ LIB = r"""
     if (h1) found.push({from: 'h1', name: norm(h1.innerText).toLowerCase()});
     return found;
   };
+  // A name without what it writes in brackets. The tab's title leaves a nickname out («Ana Ficticia») where the top
+  // card's heading writes it («Ana (Anita) Ficticia»): observed 2027-01-01. Nothing else is forgiven.
+  const plain = s => norm(norm(s).toLowerCase().replace(/\([^()]*\)/g, ' '));
+  const alike = (text, name) => { const p = plain(text); return p.length >= 2 && p === plain(name); };
+  const heading = e => e.tagName === 'H1' || e.tagName === 'H2';
   // Where that name is written in the first 900 px: an element one of whose own pieces of text is exactly the name,
-  // or a heading that reads exactly so.
+  // or a heading that reads so (`alike`).
   const holds = (e, name) => { for (const n of e.childNodes) if (n.nodeType === 3 && norm(n.nodeValue).toLowerCase() === name) return true; return false; };
-  const written = name => every.filter(e => (holds(e, name) || ((e.tagName === 'H1' || e.tagName === 'H2') && norm(e.innerText).toLowerCase() === name)) &&
+  const written = name => every.filter(e => (holds(e, name) || (heading(e) && alike(e.innerText, name))) &&
     shown(e) && !inside(e).includes('frame') && rect(e)[1] < 900);
   // Her top card: the ONE control that writes to the person of this profile, by wording alone, and only when the
   // page leaves no doubt. Every count is in the report, so a «no» explains itself.
-  // - the page is a profile (/in/<id>/) and says whose (`whose`), and that name is written on the page (`names`);
+  // - the page is a profile (/in/<id>/) and says whose (`whose`), and that name is written on the page (`names`;
+  //   `headings`: how many of those are headings. None means her card's heading was not recognized and the name was
+  //   found elsewhere, as in the bar that repeats it: the scope then grows to the page and the card refuses);
   // - candidates: visible buttons and links in the first 900 px that a person could click now, outside frames, whose
   //   name is the message wording; one whose name starts like «Message …» and names somebody else is left out;
   // - the card (`scope`): the nearest thing above her name (12 levels at most) that holds a candidate, or a control
@@ -436,7 +451,7 @@ LIB = r"""
   // `pick`: the card's one candidate, whatever her degree reads (who clicks it decides on the report).
   const card = () => {
     const report = {decision: '', profile: false, name_from: '', names: 0, candidates: 0, other_person: 0, in_scope: 0,
-                    connect: 0, levels: 0, others: 0, marks: 0, badges: 0, near: [], found: [], open: opened()};
+                    headings: 0, connect: 0, levels: 0, others: 0, marks: 0, badges: 0, near: [], found: [], open: opened()};
     const out = {report, pick: null, scope: null, who: ''};
     const landed = (/^\/in\/([^\/]+)\/?$/.exec(location.pathname) || [])[1] || '';
     report.profile = !!landed;
@@ -445,6 +460,7 @@ LIB = r"""
     out.who = who.name;
     report.name_from = who.from;
     report.names = names.length;
+    report.headings = names.filter(heading).length;
     const all = marks();
     report.marks = all.length;
     const reach = e => isControl(e) && shown(e) && !inside(e).includes('frame') && rect(e)[1] < 900 && hit(e);
@@ -523,10 +539,10 @@ OUTLINE = '(a) => {' + LIB + r"""
   }), []);
   safe('headings', () => {
     const who = whose().map(w => w.name);
-    return every.filter(e => e.tagName === 'H1' || e.tagName === 'H2').slice(0, 20).map(e => {
+    return every.filter(heading).slice(0, 20).map(e => {
       const t = talk(e), text = norm(e.innerText || e.textContent), o = {tag: e.tagName.toLowerCase()};
       if (!t) o.text = text.slice(0, 60); else { o.talk = true; o.len = text.length; }
-      if (who.includes(text.toLowerCase())) o.is_name = true;
+      if (who.some(n => alike(text, n))) o.is_name = true;
       if (!shown(e)) o.hidden = true;
       if (fixed(e)) o.fixed = fixed(e);
       if (inside(e)) o.in = inside(e);
