@@ -376,7 +376,7 @@ class SoftLeadTests(ReworkBase):
                                         'TYPESAFE_LIMIT_USD': '1'})
         env.start()
         self.addCleanup(env.stop)
-        self.jev = JevMock({'clara': 0.84, 'pitch': 0.03, 'idioma': 0.98, 'inventa': 0.25})
+        self.jev = JevMock({'clara': 0.84, 'pitch': 0.03, 'idioma': 0.98, 'inventa': 0.5})
         transport = patch.object(providers, 'TYPESAFE_TRANSPORT', httpx.MockTransport(self.jev))
         transport.start()
         self.addCleanup(transport.stop)
@@ -391,7 +391,7 @@ class SoftLeadTests(ReworkBase):
         piece, proposal = self.proposed()
         verdict = lider.review(proposal)
         self.assertEqual((verdict['decision'], verdict['from_gustavo']), ('discard', False))
-        self.assertEqual(verdict['thresholds']['inventa'], ['max', 0.2])
+        self.assertEqual(verdict['thresholds']['inventa'], ['max', 0.45])
         self.assertNotIn('pedido_de_gustavo', self.jev.requests[-1]['state'])
 
     def test_his_idea_or_comment_makes_the_lead_soft_and_his_words_are_facts(self):

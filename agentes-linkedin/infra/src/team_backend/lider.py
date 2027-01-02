@@ -94,17 +94,21 @@ def _noul(instructions,true=None,false=None):
     if true or false:question['criteria']={'true':true or '','false':false or ''}
     return question
 
+# «inventa» was 0.2 everywhere: in the 21 days to 01/01/2027 it discarded 16 texts, 15 of them between 0.21 and 0.43 (a
+# small reference to a photo of his, or to his day, read as an invented fact). The owner asked for a looser reviewer: a
+# post is discarded only when Jev finds it more likely than not; a comment or reply on someone else's thread a bit sooner.
+INVENTS_POST,INVENTS_REPLY=0.45,0.35
 # (question id, minimum or maximum probability of «yes», label shown when it fails)
 CHECKS={
     'text':[('aporta','min',0.7,'no aporta una idea concreta'),('pitch','max',0.2,'suena a venta o pide contacto'),
-            ('inventa','max',0.2,'atribuye a {nombre} algo que no está en sus hechos'),('respeto','min',0.8,'no es del todo respetuoso')],
+            ('inventa','max',INVENTS_REPLY,'atribuye a {nombre} algo que no está en sus hechos'),('respeto','min',0.8,'no es del todo respetuoso')],
     # The language of comments and replies is a fixed rule (idioma.py): Jev misjudged «same language» on English texts.
     # INT-04: a reply on his own post answers what that person said and follows the post and the thread.
     'reply':[('responde','min',0.7,'no responde a lo que dijo la persona'),('hilo','min',0.6,'no sigue la línea del post y del hilo'),
              ('pitch','max',0.2,'suena a venta o propone conectar fuera de lugar'),
-             ('inventa','max',0.2,'atribuye a {nombre} algo que no está en sus hechos'),('respeto','min',0.8,'no es del todo respetuoso')],
+             ('inventa','max',INVENTS_REPLY,'atribuye a {nombre} algo que no está en sus hechos'),('respeto','min',0.8,'no es del todo respetuoso')],
     'post':[('clara','min',0.6,'no desarrolla una idea clara'),('pitch','max',0.2,'suena a venta o pide contacto'),
-            ('inventa','max',0.2,'atribuye a {nombre} algo que no está en sus hechos')],
+            ('inventa','max',INVENTS_POST,'atribuye a {nombre} algo que no está en sus hechos')],
 }
 # BIB-09-primer-mensaje: the first message drafted with a closing reply (dm_opener) is judged in the same review, with
 # questions 1–5 of the class 09 guide (LI-09-M004-K02) and selling; question 6 (no links, no asking for a meeting) is a
