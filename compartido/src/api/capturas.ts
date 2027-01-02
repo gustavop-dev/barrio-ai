@@ -179,7 +179,18 @@ export interface PhotoOutput {
   size_bytes: number;
   width: number | null;
   height: number | null;
+  /** What the team saw in the photo (its stored description, read-only); '' while there is none. */
+  description?: string;
+  /** Angles a post could take from the photo, as the team noted them. */
+  description_angles?: string[];
+  described_at?: string | null;
+  /** 'pendiente': the team has not looked at it yet; 'sin_descripcion': it will not be described. */
+  description_state?: PhotoDescriptionState | string;
+  /** The photos sent together share it. */
+  upload_group?: string | null;
 }
+
+export type PhotoDescriptionState = 'descrita' | 'pendiente' | 'sin_descripcion';
 
 export type GaleriaFiltro = 'todas' | 'sin_usar' | 'elegidas' | 'publicadas' | 'perfil';
 

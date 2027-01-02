@@ -151,6 +151,18 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+.gal-seen {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.gal-seen p {
+  margin: 0;
+}
+.gal-seen-angles {
+  margin: 0;
+  padding-left: 18px;
+}
 .gal-form {
   display: flex;
   flex-direction: column;

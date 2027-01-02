@@ -5130,6 +5130,12 @@
           "cadence": "Al recibir captura; sin cadencia del autopiloto.",
           "binding": "team_backend.capturas.create",
           "deduplication": "IDs deterministas del job; _pending impide duplicar trabajos activos."
+        },
+        {
+          "kind": "describe_photos",
+          "cadence": "Al subir fotos (captura o «Subir fotos») y una vez por día local para las que sigan sin descripción (como mucho GALLERY_DESCRIBE_DAILY=20); GALLERY_DESCRIBE_ENABLED=false (por defecto) lo apaga.",
+          "binding": "team_backend.galeria_fotos.queue_upload",
+          "deduplication": "ID determinista por las fotos del envío y por día para el repaso; una foto descrita no se describe otra vez y cada intento se cuenta antes de pagar (MAX_ATTEMPTS=3)."
         }
       ],
       "loops": [],
@@ -5140,7 +5146,7 @@
           "research"
         ],
         "max_depth": 1,
-        "calls": "Transcripción una vez; clasificación o intención; investigación una vez por key.",
+        "calls": "Transcripción una vez; clasificación o intención; investigación una vez por key. describe_photos: una llamada de visión por foto (GALLERY_DESCRIBE_MODEL, purpose gallery-describe).",
         "cycle_cost_cap": null,
         "timeout": "Providers; reconciliación de capturas interrumpidas sin replay.",
         "scope": "Cotas por intento de job/subtrigger; no contador persistido por vida completa del ciclo. Los retries conservan las políticas existentes."
@@ -5665,7 +5671,8 @@
       "send_buyer_message": "operador_cuenta",
       "prepare_job_application": "postulaciones",
       "send_job_application": "postulaciones",
-      "propose_topics": "director_editorial"
+      "propose_topics": "director_editorial",
+      "describe_photos": "editor_visual"
     },
     "stage_roles": {
       "director": [

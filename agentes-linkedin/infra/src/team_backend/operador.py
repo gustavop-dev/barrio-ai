@@ -1703,6 +1703,10 @@ def _run_job(job):
             from . import temas
             r=temas.run(user,date.fromisoformat(params['day']),member=miembros.of_job(params),origin_job=str(job.id))
             return 'complete',(f"temas:{r['asked']}"+(f" {r['skipped']}" if r.get('skipped') else ''))[:30],''
+        if job.kind=='describe_photos':
+            from . import galeria_fotos
+            r=galeria_fotos.run(user,params,origin_job=str(job.id))
+            return 'complete',(f"fotos:{r['described']}/{r['described']+r['failed']}"+(f" {r['skipped']}" if r.get('skipped') else ''))[:30],''
         return 'failed','failed','Tipo de trabajo desconocido.'
     except OperatorBlocked as exc:return 'failed','blocked',str(exc)
     except (Conflict,ValueError,ConnectorError) as exc:return 'failed','failed',str(getattr(exc,'detail',exc))

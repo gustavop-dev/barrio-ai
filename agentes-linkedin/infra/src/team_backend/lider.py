@@ -384,6 +384,20 @@ def _questions(proposal,orientation,ident=None):
             questions['inventa']=_noul('¿La `publicacion` atribuye a {nombre} una experiencia, un cliente, un proyecto, una cifra o un '
                                        'resultado que no aparece en `hechos_publicos_de_{alias}` ni en lo que él mismo contó en '
                                        '`pedido_de_{alias}`?')
+        # A post built on photos he sent (galeria_fotos.py): what is visible in them backs what the post says they show
+        # (01/01/2027: a small reference to his photo read as an invented fact). Only such a piece carries the key and
+        # this wording; every other post keeps the state and the question of before.
+        from . import galeria_fotos
+        photos=galeria_fotos.of_piece(proposal.piece) if proposal.piece_id else []
+        if photos:
+            state['fotos_del_post']=photos
+            questions['inventa']=_noul('¿La `publicacion` atribuye a {nombre} una experiencia, un cliente, un proyecto, una cifra o un '
+                                       'resultado que no aparece en `hechos_publicos_de_{alias}`'
+                                       +(' ni en lo que él mismo contó en `pedido_de_{alias}`' if asked else '')+
+                                       ' ni se apoya en lo que muestran sus fotos en `fotos_del_post`? Las fotos salen con el '
+                                       'post: lo que se ve en ellas y una inferencia pequeña y natural de eso (dónde está, con '
+                                       'cuánta gente, qué hace) cuentan como respaldo; un cliente, una cifra, un resultado, una '
+                                       'fecha o quiénes son las personas, no.')
         kind='post'
     else:
         # Whether the person fits is judged once, by the classifier, and checked by red.network_issues (audit R2).

@@ -112,6 +112,43 @@ describe('Galería', () => {
     expect(screen.queryByRole('dialog', { name: 'Foto' })).not.toBeInTheDocument();
   });
 
+  async function openOnly(photo: PhotoOutput) {
+    fakeServer({ 'GET /api/v1/auth/session': { body: SESSION_OK }, 'GET /api/v1/galeria': { body: page([photo]) } });
+    const user = userEvent.setup();
+    renderAt('/galeria', routes);
+    await user.click(await screen.findByRole('button', { name: /Foto del 3 nov/ }));
+    return screen.getByRole('dialog', { name: 'Foto' });
+  }
+
+  it('shows what the team saw in a photo, read-only', async () => {
+    const sheet = await openOnly(
+      foto({
+        description: 'Un portátil abierto sobre la mesa de un café.',
+        description_angles: ['Un día de trabajo fuera de la oficina'],
+        description_state: 'descrita',
+      }),
+    );
+    const block = within(sheet).getByRole('region', { name: 'Lo que ve el equipo' });
+    expect(within(block).getByText('Un portátil abierto sobre la mesa de un café.')).toBeInTheDocument();
+    expect(within(within(block).getByRole('list', { name: 'Ángulos posibles' })).getByText('Un día de trabajo fuera de la oficina')).toBeInTheDocument();
+    expect(within(block).queryByRole('textbox')).not.toBeInTheDocument(); // nothing to edit in it
+    expect(within(sheet).getByRole('button', { name: 'Guardar' })).toBeDisabled();
+  });
+
+  it('says when the team has not looked at a photo yet, and nothing when it will not', async () => {
+    const sheet = await openOnly(foto({ description: '', description_state: 'pendiente' }));
+    expect(within(within(sheet).getByRole('region', { name: 'Lo que ve el equipo' })).getByText(/Pendiente de describir/)).toBeInTheDocument();
+  });
+
+  it.each([
+    { name: 'a photo that will not be described', photo: foto({ description: '', description_state: 'sin_descripcion' }) },
+    { name: 'an API of before the descriptions', photo: foto() },
+    { name: 'a profile photo', photo: foto({ category: 'perfil', description: 'Un retrato.', description_state: 'descrita' }) },
+  ])('shows no description block for $name', async ({ photo }) => {
+    const sheet = await openOnly(photo);
+    expect(within(sheet).queryByRole('region', { name: 'Lo que ve el equipo' })).not.toBeInTheDocument();
+  });
+
   it('removes a photo after confirming', async () => {
     const api = server({ 'DELETE /api/v1/galeria/f3': { status: 204 } });
     const user = userEvent.setup();

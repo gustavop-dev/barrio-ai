@@ -163,3 +163,13 @@ El coste de una transcripción ya hecha no se devuelve.
    ```bash
    docker compose -f compose.prod.yaml --env-file .env exec -T api sh -c 'tar -C "${MEDIA_ROOT:-/app/media}" -xzf -' < backups/media-<fecha>.tar.gz
    ```
+
+## Descripción de las fotos y fotos que arrancan un post (`galeria_fotos.py`)
+
+Apagado por defecto (`GALLERY_DESCRIBE_ENABLED`, `GALLERY_PHOTO_IDEAS_ENABLED`); fichas [GAL-09 y GAL-10](../../../docs/funcionalidades/galeria.md#gal-09).
+
+- **Trabajo `describe_photos`** (pagado, rol `editor_visual`): se encola tras `capturas.create` y `capturas.add_photos` con las fotos de esa subida (`request_id` determinista por sus ids) y, una vez por día local, desde `autopiloto.tick` para las que falten (`GALLERY_DESCRIBE_DAILY`). Una llamada `providers.claude` por foto, propósito `gallery-describe`, modelo `GALLERY_DESCRIBE_MODEL` o `ANTHROPIC_VISION_MODEL`, sobre `connectors_images.block` (vista previa de 1.024 px). `description_attempts` se incrementa antes de leer o pagar (tope 3); cualquier fallo deja la foto como estaba y el trabajo termina `complete` con `fotos:<descritas>/<intentadas>`. Sin presupuesto (`editorial.budget_left`) no se intenta.
+- **`upload_group`**: las fotos enviadas juntas. El id de la captura, o un UUID nuevo por cada «Subir fotos». La migración `0072` lo rellena para las fotos con captura.
+- **`photo_ideas`**: grupos sin texto (sin captura, o con una captura `dato_guardado` enrutada a `galeria`), descritos, sin usar, de los últimos 14 días, con mimes publicables (JPEG, PNG, WebP). Cada foto lleva `id`, `description`, `place`, `people`, `visible_text`, `mood`, `alt`, `note` y `angles`.
+- **`photo_evidence`**: lo mismo sin `note` ni `angles`, congelado en el brief cuando el director usa el grupo. `with_photos` lo añade a un payload solo si la pieza lo tiene.
+- **Fotos fijas**: `fix_choice` fuerza `kind: foto` con esas fotos en el brief y en la elección de `editor_visual`; `unavailable` y `missing` bloquean la pieza si no salen todas y solo ellas; `missing` también corre en `imagenes.issues` (compuerta final), `rescate._image` y `retoque._apply`. `orquestacion.context_version` incluye los dos interruptores solo mientras están encendidos.

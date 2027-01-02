@@ -50,7 +50,7 @@ from knowledge import db, memory, presupuesto, providers
 from knowledge.clases import METODOLOGIAS_ACTIVAS, legible_por_agentes
 from knowledge.config import live
 from knowledge.ingest import ENC
-from . import autopiloto, catalogo, compuertas, editorial, guardas, hechos, identidad, lider, miembros, operador, orientacion, red
+from . import autopiloto, catalogo, compuertas, editorial, galeria_fotos, guardas, hechos, identidad, lider, miembros, operador, orientacion, red
 from .models import ActionProposal, AuditEvent, Contact, EditorialPiece, LibraryCatalog, PostMetric
 
 GO_LIVE=date(2026,11,6)  # the machine went live in production
@@ -207,13 +207,13 @@ def verifier_request(run,piece,text,claims,second=None):
     return stage_request(run,'verificador',editorial.verifier_payload(piece,run.editorial_memory(),_frozen(piece.brief),text,claims,second))
 
 def repair_request(run,piece,text,claims,findings):
-    return stage_request(run,'reparacion',editorial.with_own(dict(run.editorial_memory(),brief=_frozen(piece.brief),text=text,claims=claims,
-                         findings=findings,sources=piece.signals),editorial.owner_captures(piece)))
+    return stage_request(run,'reparacion',galeria_fotos.with_photos(editorial.with_own(dict(run.editorial_memory(),brief=_frozen(piece.brief),text=text,claims=claims,
+                         findings=findings,sources=piece.signals),editorial.owner_captures(piece)),piece))
 
 def selection_request(run,piece,panel=True):
     extra={'panel':piece.panel} if panel else {}
-    return stage_request(run,'seleccion',editorial.with_own(dict(run.editorial_memory(),brief=_frozen(piece.brief),variants=piece.variants,**extra,
-                         sources=piece.signals),editorial.owner_captures(piece)))
+    return stage_request(run,'seleccion',galeria_fotos.with_photos(editorial.with_own(dict(run.editorial_memory(),brief=_frozen(piece.brief),variants=piece.variants,**extra,
+                         sources=piece.signals),editorial.owner_captures(piece)),piece))
 
 MEMORY_STAGES=('redactor','seleccion','verificador')
 
@@ -226,11 +226,11 @@ def memory_requests(run,piece):
     memory=run.editorial_memory();public=memory['public_facts'];frozen=_frozen(piece.brief);results=list(piece.research)
     pieza=memoria_pieza.build(piece.brief,director,results,public)
     text,claims=gate_input(piece);own=editorial.owner_captures(piece)  # his own words in the ideas it used, as in _run
-    writers=editorial.with_own(dict(memory,brief=frozen,sources=piece.signals),own)
+    writers=galeria_fotos.with_photos(editorial.with_own(dict(memory,brief=frozen,sources=piece.signals),own),piece)
     if isinstance(piece.brief.get('molde'),dict):
         from . import moldes
         writers['molde_variante_a']=moldes.for_writer(piece.brief['molde'])
-    bases={'redactor':writers,'seleccion':editorial.with_own(dict(memory,brief=frozen,variants=piece.variants,panel=piece.panel,sources=piece.signals),own),
+    bases={'redactor':writers,'seleccion':galeria_fotos.with_photos(editorial.with_own(dict(memory,brief=frozen,variants=piece.variants,panel=piece.panel,sources=piece.signals),own),piece),
            'verificador':editorial.verifier_payload(piece,memory,frozen,text,claims,own=own)}
     units={'redactor':[piece.brief.get('approach')]+editorial.STAGES['redactor'][2]}
     out={}
@@ -788,7 +788,7 @@ def replay_case(run,piece):
             'desenlace':fate,'gustavo':owner_label(piece,fate),
             'duras':sorted({compuertas.category(r) for r in (hard or [])}),
             'observaciones':sorted({o['issue'] for o in observations}),
-            'contexto':'desconocido' if not stored else 'igual' if editorial.same_context(stored,editorial.context_hashes(run.editorial_memory(),own)) else 'cambiado'}
+            'contexto':'desconocido' if not stored else 'igual' if editorial.same_context(stored,editorial.context_hashes(run.editorial_memory(),own,galeria_fotos.of_piece(piece))) else 'cambiado'}
 
 def replay_gates(run):
     """«Repetición» of the post gate on stored decisions (Gustavo, 2026-11-14): agreement with what passed, past blocks that

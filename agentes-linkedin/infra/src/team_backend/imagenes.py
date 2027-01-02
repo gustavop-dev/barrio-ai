@@ -54,10 +54,15 @@ def candidates(ideas=(),member=None):
     by_id={str(p.id):p for p in rows}
     for p in mine.select_related('capture','chosen_piece').filter(category='posts',id__in=preferred):by_id[str(p.id)]=p
     rows=sorted(by_id.values(),key=lambda p:(str(p.id) not in preferred,p.state=='publicada',-p.created_at.timestamp()))[:12]
+    # description (galeria_fotos.py): what the team saw in the photo, only with GALLERY_PHOTO_IDEAS_ENABLED on and only on
+    # the photos that have one, so with the switch off every candidate is the one of before, key by key.
+    from . import galeria_fotos
+    seen=galeria_fotos.ideas_enabled()
     return [{'id':str(p.id),'note':p.note,'instruction':p.instruction,'instruction_kind':p.instruction_kind,
              'capture_note':p.capture.note if p.capture else '', 'transcript':p.capture.transcript if p.capture else '',
              'uploaded_at':p.created_at.isoformat(),'state':p.state,'used_in':str(p.chosen_piece_id) if p.chosen_piece_id else None,
-             'ai_edit':p.ai_edit,'preferred':str(p.id) in preferred} for p in rows]
+             'ai_edit':p.ai_edit,'preferred':str(p.id) in preferred,
+             **({'description':p.description} if seen and p.description else {})} for p in rows]
 
 
 def previews(rows):
@@ -214,8 +219,10 @@ def _photo(piece,photo,choice,index,client,public,private):
     elif instruction and not edited:reason+='; sale el original'
     elif framing:reason+='; ya tiene el tamaño de LinkedIn: sale tal cual' if ready else '; sale tal cual'
     alt=(choice.get('alt') or '').strip()
-    if not alt or len(alt)>1500 or guardas.private_leaks(alt,private,own=_own(piece)) or guardas.invented_experience(alt,public,own=_own(piece),post=piece.final_text):
-        raise ValueError('Foto sin texto alternativo público válido')
+    from . import galeria_fotos
+    hard,notes=alt_issues(alt,str(photo.id) in galeria_fotos.fixed_ids(piece),public,private,_own(piece),piece.final_text)
+    if not alt or len(alt)>1500 or hard:raise ValueError('Foto sin texto alternativo público válido')
+    if notes:reason+='; nota: el texto alternativo suena a experiencia; se apoya en lo que el equipo vio en la foto'
     row=PieceImage(piece=piece,source_photo=photo,position=index,kind='foto',mime=mime,width=width,height=height,
                    sha256=sha(output),alt=alt,edited=edited,cropped=bool(cropped),ai_edit=photo.ai_edit,reason=reason,review=review)
     if edited:row.image.save('edicion.png',ContentFile(output),save=False)
@@ -229,6 +236,17 @@ def _photo(piece,photo,choice,index,client,public,private):
     photo.state='editada' if edited else 'elegida';photo.chosen_piece=piece;photo.chosen_for=piece.slot_date
     photo.save(update_fields=['state','chosen_piece','chosen_for'])
     return row
+
+
+def alt_issues(alt,seen,public,private,own=(),post=''):
+    """(hard, notes) of a photo's alt. A private leak always stops it. The first-person wording guard
+    (guardas.invented_experience) stops it too, unless `seen`: the photo is one the piece was built on (its id is in the
+    brief's photo_evidence, galeria_fotos.py), so what it shows was described and travelled with the text. Then the
+    wording is only a note and just a figure about his work that no fact holds stays hard (01/01/2027: a photo was
+    dropped for a small reference to it). Every other photo, and every piece with the switch off, keeps the rule of before."""
+    hard=guardas.private_leaks(alt,private,own=own);experience=guardas.invented_experience(alt,public,own=own,post=post)
+    if not seen:return hard+experience,[]
+    return hard+guardas.invented_figures(alt,public,own=own),experience
 
 
 DESIGN_SYSTEM='''Eres el diseñador editorial. Devuelve únicamente datos para las plantillas del manual,
@@ -709,6 +727,11 @@ def issues(piece,expected=None):
         except (ValueError,OSError):errors.append('Documento no disponible')
     from .editor_visual import freshness_issues
     errors+=freshness_issues(piece)
+    # A piece built on his photos goes out with exactly those photos (galeria_fotos.missing): the last gate says so too,
+    # whatever route brought the piece here (a block he overrode, a rework, a fallback card).
+    from . import galeria_fotos
+    gone=galeria_fotos.missing(piece)
+    if gone:errors.append(gone)
     return errors
 
 

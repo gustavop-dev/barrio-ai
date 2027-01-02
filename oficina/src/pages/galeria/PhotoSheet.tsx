@@ -6,7 +6,7 @@ import { Sheet } from '../../capture/Sheet';
 import { IconCerrar } from '../../components/icons';
 import { Badge, Button, ConfirmModal, ErrorRetry, FilterChip, Note, useToast } from '../../components/ui';
 import { AIEditControl } from '../../components/ui/AIEditControl';
-import { inUseWarning, photoName, photoPatch, photoTone, PROFILE_CONSENT, PROFILE_ROLES, profilePhotoPatch } from './photo';
+import { inUseWarning, photoDescription, photoName, photoPatch, photoTone, PROFILE_CONSENT, PROFILE_ROLES, profilePhotoPatch } from './photo';
 
 export interface PhotoSheetProps {
   photo: PhotoOutput;
@@ -89,6 +89,8 @@ export function PhotoSheet({ photo, onClose, variant = 'galeria', onOpenViewer, 
     });
   };
 
+  // What the team saw in the photo, read-only and only in the Galería (the phone's Perfil sheet stays as it was).
+  const seen = profileOnly ? null : photoDescription(photo);
   const alt = photo.note ? `Foto: ${photo.note}` : profileOnly ? 'Foto' : 'Foto de la galería';
 
   return (
@@ -111,6 +113,25 @@ export function PhotoSheet({ photo, onClose, variant = 'galeria', onOpenViewer, 
           <Badge tone={photoTone(photo.tone)}>{photo.label}</Badge>
           <span className="t-detalle text-suave">{photo.used_in?.text || 'Todavía sin usar'}</span>
         </div>
+        {seen ? (
+          <section className="gal-seen" aria-label="Lo que ve el equipo">
+            <p className="section-label">Lo que ve el equipo</p>
+            {seen.pending ? (
+              <p className="t-detalle text-suave">Pendiente de describir. El equipo la mira en su próxima ronda.</p>
+            ) : (
+              <>
+                <p className="t-detalle">{seen.text}</p>
+                {seen.angles.length ? (
+                  <ul className="gal-seen-angles t-detalle text-suave" aria-label="Ángulos posibles">
+                    {seen.angles.map((angle) => (
+                      <li key={angle}>{angle}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </>
+            )}
+          </section>
+        ) : null}
         <form
           className="gal-form"
           onSubmit={(event) => {

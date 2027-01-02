@@ -20,7 +20,7 @@ from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
 
-from . import (capturas, compuertas, editor_visual, editorial, guardas, identidad, imagenes, miembros, operador, orientacion, orquestacion,
+from . import (capturas, compuertas, editor_visual, editorial, galeria_fotos, guardas, identidad, imagenes, miembros, operador, orientacion, orquestacion,
                urgente)
 from .grafo import load_graph
 from .models import ActionExecution, ActionProposal, Capture, ConnectorAccount, CycleLedger, EditorialPiece, GalleryPhoto, Job
@@ -271,8 +271,9 @@ def _apply(capture, piece, old):
     # His own words in the ideas the piece used stay a backing for what he tells about himself (editorial.owner_captures).
     # A piece prepared before brief['own_captures'] gives none here (legacy=False): its requests stay the ones of before.
     own = editorial.owner_captures(piece, legacy=False)
-    decision, model = editorial._call_stage(piece, 'retoque', editorial.with_own(dict(memory, comment=capture.text,
-        text=piece.final_text, brief=frozen, claims=claims, image=_image_context(piece), sources=piece.signals, **extra), own))
+    # photo_evidence: what is visible in the photos a piece was built on (only such a piece; galeria_fotos.py).
+    decision, model = editorial._call_stage(piece, 'retoque', galeria_fotos.with_photos(editorial.with_own(dict(memory, comment=capture.text,
+        text=piece.final_text, brief=frozen, claims=claims, image=_image_context(piece), sources=piece.signals, **extra), own), piece))
     kind = decision.get('decision')
     record = {'capture': str(capture.id), 'decision': kind, 'reason': decision.get('reason', ''),
               'changes': decision.get('changes') or [], 'summary': decision.get('summary_for_gustavo', ''), 'model': model,
@@ -293,6 +294,10 @@ def _apply(capture, piece, old):
                 raise ValueError('La edición de la foto no pasó la revisión visual (' + '; '.join(attempts)[:300] + ')')
             route = record['fallback'] = 'infografia'
         record['image_changed'] = True
+    if route in ('infografia', 'carrusel') and galeria_fotos.fixed_ids(piece):
+        # A post built on his photos talks about them and was judged with them: a rework may edit them, never put an
+        # infographic or a carousel in their place.
+        raise ValueError('El post nació de sus fotos y habla de ellas: no se cambia su imagen por una infografía o un carrusel')
     if route in ('infografia', 'carrusel'):
         # «carrusel»: he asked for one, so the image becomes a carousel whatever it was; «infografia» redesigns it.
         _redesign(piece, public, private, client, [instruction], kind='carrusel' if route == 'carrusel' else None)
@@ -301,6 +306,9 @@ def _apply(capture, piece, old):
         record['design_recheck'] = _recheck_design(piece, public, private, client)
     if kind in ('imagen', 'ambos', 'texto') and not (record['text_changed'] or record['image_changed']):
         raise ValueError('El director no dejó un cambio que aplicar')
+    gone = galeria_fotos.missing(piece)
+    if gone:
+        raise ValueError(gone)
     editor_visual.bind(piece, public, private, rework=str(capture.id))
     problems = imagenes.issues(piece, imagenes.manifest(piece))
     if problems:

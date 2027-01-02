@@ -637,6 +637,10 @@ Las reglas son las del tablero «Infografías hechas con IA · reglas» (`Infogr
   4. **Dado** un fallo después de reemplazar la versión, **cuando** termina, **entonces** la pieza queda bloqueada con el motivo, como un retoque fallido.
 - **Cobertura QA:** `test_infografias_libres.RedoBrandCardsTests`.
 
+## Fotos descritas por el equipo
+
+Con `GALLERY_PHOTO_IDEAS_ENABLED` ([GAL-10](galeria.md#gal-10), apagado por defecto): cada candidata de `gallery` lleva `description` cuando el equipo ya la miró ([GAL-09](galeria.md#gal-09)); una pieza construida sobre fotos que Gustavo subió sin texto sale con esas fotos y no con otra imagen (`galeria_fotos.fix_choice`, `missing`); y el alt de una foto descrita no la descarta por sonar a experiencia (`imagenes.alt_issues`: queda como nota; la fuga privada y la cifra que no consta siguen descartándola). Una foto sin descripción conserva la regla de antes.
+
 ## Retiradas
 
 Ninguna.

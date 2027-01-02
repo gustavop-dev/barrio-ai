@@ -253,6 +253,10 @@ Notificaciones push (y `OPERATOR_ALERT_WEBHOOK`):
 4. **Despliegue.** `up -d` aplica la migración `0007_publicacion_diaria`. Después, con la sesión iniciada en la PWA, hay que abrir `https://<BARRIO_DOMAIN>/api/v1/linkedin/oauth/start`; el botón de Ajustes debe apuntar ahí. Para comprobarlo, `GET /api/v1/linkedin/status` debe mostrar `connected: true`.
 5. **Encendido.** Con `LIVE_LINKEDIN_OFFICIAL=true` y `OPERATOR_AUTOPILOT=true`, el autopiloto prepara la pieza del día siguiente. Cada unos 60 días toca reconectar; la push avisa con 7 días de margen.
 
+## Fotos que arrancan un post
+
+`editorial._context` añade `photo_ideas_from_gustavo` al director cuando `GALLERY_PHOTO_IDEAS_ENABLED` está encendido y hay grupos de fotos sin texto ya descritos (`galeria_fotos.photo_ideas`). Si el brief usa uno, `_run` guarda `photo_group` y `photo_evidence`, fija la imagen a esas fotos y pasa `photo_evidence` a cada etapa posterior; `_visual` bloquea la pieza si ninguna de esas fotos puede salir. Detalle en [capturas-galeria.md](capturas-galeria.md) y [GAL-10](../../../docs/funcionalidades/galeria.md#gal-10).
+
 ## Límites y pendientes
 
 - Solo texto. Imágenes, carruseles y vídeo (CONT-04) llegan en una fase posterior.

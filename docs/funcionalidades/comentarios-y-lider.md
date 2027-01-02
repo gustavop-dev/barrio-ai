@@ -217,6 +217,10 @@ El equipo observa los posts de los referentes de Gustavo, escribe comentarios en
 - **Lo que gana sobre el curso:** el curso dice «la IA propone, tú decides; nunca comentes con bots» (LI-07-M007-K05). Gana la decisión de Gustavo: los agentes redactan y publican con reglas fijas y la revisión del líder, dentro de los topes, y él puede pasar INT-03 a `approval` u `off`. El rango es 25–40 (LI-07-M001-K04), no el 25–35 «sin emojis» del prompt 7.2; se prohíbe el aplauso, no todo emoji.
 - **Cobertura QA:** `tests/test_comentario_calentamiento.py` (caso completo con funciones de producción, reglas, procedimiento, activación y registro) y el camino de punta a punta de [BAR-19](red.md#bar-19). Línea base y resultado en `agentes-linkedin/infra/docs/linea-base-comentario-calentamiento.md`.
 
+## Posts que nacen de fotos
+
+Para un post construido sobre fotos que Gustavo subió sin texto ([GAL-10](galeria.md#gal-10)), el líder recibe `fotos_del_post` (lo que se ve en cada foto) y su pregunta `inventa` cuenta eso, y una inferencia pequeña y natural, como respaldo; un cliente, una cifra, un resultado, una fecha o quiénes son las personas, no. Cualquier otro post conserva el estado y la pregunta de antes. Los umbrales de `inventa` no cambian aquí.
+
 ## Retiradas
 
 Ninguna.
